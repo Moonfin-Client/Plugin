@@ -1014,7 +1014,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     ];
 
     // Fallback pickers leave auto out because an empty value already means no fallback.
-    function fillLanguageSelect(view, selector, excludeAuto) {
+    function fillLanguageSelect(view, selector, excludeAuto, includeOriginal) {
         var select = view.querySelector(selector);
         if (!select || select.dataset.filled) return;
         select.dataset.filled = 'true';
@@ -1025,6 +1025,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             var label = LANGUAGE_OPTIONS[i][1];
             html += '<option value="' + esc(code) + '">'
                 + esc(code === 'auto' ? label : label + ' (' + code + ')') + '</option>';
+            if (code === 'auto' && includeOriginal) {
+                html += '<option value="originallanguage">Original Language</option>';
+            }
         }
         select.innerHTML = html;
     }
@@ -3037,7 +3040,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         setSelectValue(view, '#DefaultControlsHideDelay', defaults.controlsHideDelay != null ? String(defaults.controlsHideDelay) : '', 'Configured delay');
         setSelectValue(view, '#DefaultHdrControlsDimming', defaults.hdrControlsDimming != null ? String(defaults.hdrControlsDimming) : '', 'Configured dimming');
 
-        fillLanguageSelect(view, '#DefaultDefaultAudioLanguage');
+        fillLanguageSelect(view, '#DefaultDefaultAudioLanguage', false, true);
         fillLanguageSelect(view, '#DefaultDefaultSubtitleLanguage');
         fillLanguageSelect(view, '#DefaultFallbackAudioLanguage', true);
         fillLanguageSelect(view, '#DefaultFallbackSubtitleLanguage', true);
