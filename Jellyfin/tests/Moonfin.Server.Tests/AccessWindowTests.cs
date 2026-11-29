@@ -53,7 +53,7 @@ public sealed class AccessWindowTests
     [Fact]
     public void Allowed_ClosesTheSecondAfterTheEndHour()
     {
-        // Monday 2026-11-16 19:00; Jellyfin still allows 20:00:00 itself
+        // Monday 2026-11-16 19:00. Jellyfin still allows 20:00:00 itself
         var window = AccessWindowController.Evaluate([Entry("Weekday", 8, 20)], At(2026, 11, 16, 19), Utc);
 
         Assert.True(window.Allowed);
@@ -122,7 +122,7 @@ public sealed class AccessWindowTests
     [Fact]
     public void AnEndPastMidnight_ClosesAtMidnight()
     {
-        // Jellyfin stores hours as given; Monday 08:00-25:00 ends when Monday does
+        // Jellyfin stores hours as given, so Monday 08:00-25:00 ends when Monday does
         var window = AccessWindowController.Evaluate([Entry("Monday", 8, 25)], At(2026, 11, 16, 19), Utc);
 
         Assert.True(window.Allowed);
@@ -147,7 +147,7 @@ public sealed class AccessWindowTests
             return;
         }
 
-        // Sunday 2026-11-01 00:30 EDT (04:30Z); 03:00 EST is 08:00Z, three and a half hours on
+        // Sunday 2026-11-01 00:30 EDT (04:30Z). 03:00 EST is 08:00Z, three and a half hours on
         var window = AccessWindowController.Evaluate([Entry("Sunday", 3, 12)], At(2026, 11, 1, 4, 30), newYork);
 
         Assert.False(window.Allowed);
@@ -163,7 +163,7 @@ public sealed class AccessWindowTests
             return;
         }
 
-        // Sunday 2026-03-08 01:00 EST (06:00Z). 02:30 never happens; at 07:00Z the clock jumps
+        // Sunday 2026-03-08 01:00 EST (06:00Z). 02:30 never happens, since at 07:00Z the clock jumps
         // from 02:00 EST to 03:00 EDT, inside 02:30-04:00
         var window = AccessWindowController.Evaluate([Entry("Sunday", 2.5, 4)], At(2026, 3, 8, 6), newYork);
 
@@ -172,7 +172,7 @@ public sealed class AccessWindowTests
     }
 
     [Fact]
-    public void FallBack_SplitsAPeriodEndingInTheRepeatedHour()
+    public void FallBack_OpensAgainInTheRepeatedHour()
     {
         var newYork = Named("America/New_York");
         if (newYork == null)
@@ -182,45 +182,11 @@ public sealed class AccessWindowTests
 
         // Sunday 2026-11-01 00:00-01:30: 04:00Z-05:30Z on EDT, then the clock goes back to 01:00 EST
         // at 06:00Z and reads 01:00-01:30 again until 06:30Z
-        var periods = AccessWindowController.BuildPeriods([Entry("Sunday", 0, 1.5)], At(2026, 11, 1, 0), At(2026, 11, 2, 0), newYork);
+        var entries = new[] { Entry("Sunday", 0, 1.5) };
 
-        Assert.Equal(
-            [new AccessPeriod(At(2026, 11, 1, 4), At(2026, 11, 1, 5, 30).AddTicks(1)), new AccessPeriod(At(2026, 11, 1, 6), At(2026, 11, 1, 6, 30).AddTicks(1))],
-            periods);
-    }
-
-    [Fact]
-    public void BuildPeriods_CoversTheRangeAskedFor()
-    {
-        // Two weeks from Monday 2026-11-16: ten weekdays, the last cut off at the range's end
-        var periods = AccessWindowController.BuildPeriods([Entry("Weekday", 8, 20)], At(2026, 11, 16, 0), At(2026, 11, 27, 12), Utc);
-
-        Assert.Equal(10, periods.Count);
-        Assert.Equal(new AccessPeriod(At(2026, 11, 16, 8), At(2026, 11, 16, 20).AddTicks(1)), periods[0]);
-        Assert.Equal(new AccessPeriod(At(2026, 11, 27, 8), At(2026, 11, 27, 12)), periods[^1]);
-    }
-
-    [Fact]
-    public void BuildPeriods_FindsBothChangesInAYear()
-    {
-        var newYork = Named("America/New_York");
-        if (newYork == null)
-        {
-            return;
-        }
-
-        // All of 2026, EST at both ends; Sundays 02:30-04:00 local
-        var periods = AccessWindowController.BuildPeriods([Entry("Sunday", 2.5, 4)], At(2026, 1, 1, 0), At(2027, 1, 1, 0), newYork);
-
-        Assert.Equal(52, periods.Count);
-        // EST: 07:30Z-09:00Z
-        Assert.Contains(new AccessPeriod(At(2026, 3, 1, 7, 30), At(2026, 3, 1, 9).AddTicks(1)), periods);
-        // Spring forward: 02:30 never comes, the clock jumps to 03:00 EDT at 07:00Z
-        Assert.Contains(new AccessPeriod(At(2026, 3, 8, 7), At(2026, 3, 8, 8).AddTicks(1)), periods);
-        // EDT: 06:30Z-08:00Z
-        Assert.Contains(new AccessPeriod(At(2026, 7, 5, 6, 30), At(2026, 7, 5, 8).AddTicks(1)), periods);
-        // Fall back at 06:00Z: 02:30-04:00 EST
-        Assert.Contains(new AccessPeriod(At(2026, 11, 1, 7, 30), At(2026, 11, 1, 9).AddTicks(1)), periods);
+        Assert.Equal(3601, AccessWindowController.Evaluate(entries, At(2026, 11, 1, 4, 30), newYork).SecondsUntilClose);
+        Assert.Equal(900, AccessWindowController.Evaluate(entries, At(2026, 11, 1, 5, 45), newYork).SecondsUntilOpen);
+        Assert.Equal(1201, AccessWindowController.Evaluate(entries, At(2026, 11, 1, 6, 10), newYork).SecondsUntilClose);
     }
 
     [Fact]
@@ -241,21 +207,34 @@ public sealed class AccessWindowTests
     }
 
     [Fact]
+    public void ATickLeftByAClockChange_IsFoundFromAnySecond()
+    {
+        var chatham = Named("Pacific/Chatham");
+        if (chatham == null)
+        {
+            return;
+        }
+
+        // On 2026-04-05 the clock goes back from 03:45 to 02:45 at 14:00Z, after Sunday's 02:30-02:45 has
+        // passed, so 02:45:00 comes round again for a single tick, which Jellyfin still lets in
+        var entries = new[] { Entry("Sunday", 2.5, 2.75) };
+
+        Assert.Equal(2460, AccessWindowController.Evaluate(entries, At(2026, 4, 4, 13, 19), chatham).SecondsUntilOpen);
+        Assert.Equal(2445, AccessWindowController.Evaluate(entries, At(2026, 4, 4, 13, 19).AddSeconds(15), chatham).SecondsUntilOpen);
+    }
+
+    [Fact]
     public void AFractionalEnd_ClosesAtJellyfinsTick()
     {
         // Jellyfin still lets the user in at 08:02:24 exactly for an end of 8.04, where the hours times
         // the ticks in an hour rounds to just below that tick
-        var monday = At(2026, 11, 16, 0);
-        var periods = AccessWindowController.BuildPeriods([Entry("Monday", 8, 8.04)], monday, monday.AddDays(1), Utc);
-
-        Assert.Equal(new AccessPeriod(At(2026, 11, 16, 8), At(2026, 11, 16, 8, 2).AddSeconds(24).AddTicks(1)), Assert.Single(periods));
         Assert.Equal(2, AccessWindowController.Evaluate([Entry("Monday", 8, 8.04)], At(2026, 11, 16, 8, 2).AddSeconds(23), Utc).SecondsUntilClose);
     }
 
     [Fact]
     public void AbsurdHours_AreSkippedWithoutBreakingTheRest()
     {
-        // Jellyfin stores the hours as given; these never let the user in, and mustn't stop the valid entry
+        // Jellyfin stores the hours as given. These never let the user in, and mustn't stop the valid entry
         var entries = new[]
         {
             Entry("Monday", 8, -100_000_000), Entry("Monday", 100_000_000, 200_000_000),
@@ -266,122 +245,6 @@ public sealed class AccessWindowTests
         Assert.True(window.Allowed);
         // The end hour is included, so it closes a tick after 17:00, rounded up to the next second
         Assert.Equal(5 * 3600 + 1, window.SecondsUntilClose);
-    }
-
-    [Fact]
-    public void LookAhead_MustBePositive()
-    {
-        Assert.Throws<ArgumentOutOfRangeException>(() => AccessWindowController.Evaluate([Entry("Weekday", 8, 20)], At(2026, 11, 16, 12), Utc, TimeSpan.Zero));
-    }
-
-    [Fact]
-    public void LookAhead_LeavesOutChangesBeyondIt()
-    {
-        // Friday 21:00, opens Monday 08:00: 59 hours on, past a two-day look-ahead
-        var window = AccessWindowController.Evaluate([Entry("Weekday", 8, 20)], At(2026, 11, 20, 21), Utc, TimeSpan.FromDays(2));
-
-        Assert.False(window.Allowed);
-        Assert.Null(window.SecondsUntilOpen);
-    }
-
-    [Fact]
-    public void LookAhead_LeavesOutAChangeExactlyAtItsEnd()
-    {
-        // Friday 21:00, opens Monday 08:00, exactly 59 hours on: left out at 59 hours, given a tick later
-        var friday = At(2026, 11, 20, 21);
-        var entries = new[] { Entry("Weekday", 8, 20) };
-
-        Assert.Null(AccessWindowController.Evaluate(entries, friday, Utc, TimeSpan.FromHours(59)).SecondsUntilOpen);
-        Assert.Equal(59 * 3600, AccessWindowController.Evaluate(entries, friday, Utc, TimeSpan.FromHours(59).Add(TimeSpan.FromTicks(1))).SecondsUntilOpen);
-    }
-
-    public static IEnumerable<object[]> Zones() =>
-        new[] { "America/New_York", "Australia/Sydney", "Europe/London", "Asia/Kolkata", "Pacific/Chatham" }
-            .Select(id => new object[] { id });
-
-    private static readonly ScheduleEntry[][] Schedules =
-    [
-        [Entry("Weekday", 8, 20)],
-        [Entry("Everyday", 7.5, 21.5)],
-        [Entry("Monday", 20, 24), Entry("Tuesday", 0, 8)],
-        [Entry("Saturday", 1.5, 3), Entry("Sunday", 1.5, 3), Entry("Weekend", 2, 2.5)],
-        [Entry("Sunday", 0, 24), Entry("Wednesday", 2, 3)],
-        [Entry("Everyday", 0, 24)],
-        [Entry("Monday", 8, 25), Entry("Friday", -1, 3)],
-        [Entry("Sunday", 0, 1.5)],
-    ];
-
-    /// <summary>
-    /// Evaluate agrees with a scan of Jellyfin's rule a minute at a time, refined to the tick,
-    /// over weeks that hold each zone's daylight saving changes.
-    /// </summary>
-    [Theory]
-    [MemberData(nameof(Zones))]
-    public void AgreesWithAScan(string zoneId)
-    {
-        var zone = Named(zoneId);
-        if (zone == null)
-        {
-            return;
-        }
-
-        var starts = new[] { At(2026, 3, 7, 0), At(2026, 3, 28, 0), At(2026, 4, 4, 0), At(2026, 9, 26, 0), At(2026, 10, 24, 0), At(2026, 10, 31, 0) };
-        foreach (var entries in Schedules)
-        {
-            foreach (var weekStart in starts)
-            {
-                for (var now = weekStart; now < weekStart.AddDays(2); now = now.AddMinutes(97))
-                {
-                    var window = AccessWindowController.Evaluate(entries, now, zone);
-                    var allowed = IsAllowed(entries, now, zone);
-                    var expected = Scan(entries, now, zone, allowed);
-
-                    Assert.Equal(allowed, window.Allowed);
-                    Assert.Equal(allowed ? expected : null, window.SecondsUntilClose);
-                    Assert.Equal(allowed ? null : expected, window.SecondsUntilOpen);
-                }
-            }
-        }
-    }
-
-    // Jellyfin's rule (UserEntityExtensions.IsParentalScheduleAllowed) copied as written, in the
-    // server's zone; IsAllowed_AgreesWithJellyfin ties it to Jellyfin's own code
-    private static bool IsAllowed(IReadOnlyList<ScheduleEntry> entries, DateTimeOffset instant, TimeZoneInfo zone)
-    {
-        var local = TimeZoneInfo.ConvertTime(instant, zone).DateTime;
-        var hour = local.TimeOfDay.TotalHours;
-        return entries.Count == 0 || entries.Any(e => e.Covers(local.DayOfWeek) && hour >= e.StartHour && hour <= e.EndHour);
-    }
-
-    private static long? Scan(IReadOnlyList<ScheduleEntry> entries, DateTimeOffset now, TimeZoneInfo zone, bool allowed)
-    {
-        for (var minute = 1; minute <= AccessWindowController.DefaultLookAhead.TotalMinutes; minute++)
-        {
-            var probe = now.AddMinutes(minute);
-            if (IsAllowed(entries, probe, zone) == allowed)
-            {
-                continue;
-            }
-
-            var low = probe.AddMinutes(-1);
-            var high = probe;
-            while (high.UtcTicks - low.UtcTicks > 1)
-            {
-                var middle = low.AddTicks((high.UtcTicks - low.UtcTicks) / 2);
-                if (IsAllowed(entries, middle, zone) == allowed)
-                {
-                    low = middle;
-                }
-                else
-                {
-                    high = middle;
-                }
-            }
-
-            return (long)Math.Ceiling((high - now).TotalSeconds);
-        }
-
-        return null;
     }
 
     // Jellyfin 10.10's own check of one entry, User.IsParentalScheduleAllowed(AccessSchedule, DateTime),
@@ -402,14 +265,22 @@ public sealed class AccessWindowTests
     private static Jellyfin.Data.Entities.AccessSchedule JellyfinSchedule(ScheduleEntry entry) =>
         new(Enum.Parse<Jellyfin.Data.Enums.DynamicDayOfWeek>(entry.Day), entry.StartHour, entry.EndHour, Guid.Empty);
 
-    private static readonly ScheduleEntry[][] JellyfinCases = Schedules.Concat(
+    private static readonly ScheduleEntry[][] JellyfinCases =
     [
+        [Entry("Weekday", 8, 20)],
+        [Entry("Everyday", 7.5, 21.5)],
+        [Entry("Monday", 20, 24), Entry("Tuesday", 0, 8)],
+        [Entry("Saturday", 1.5, 3), Entry("Sunday", 1.5, 3), Entry("Weekend", 2, 2.5)],
+        [Entry("Sunday", 0, 24), Entry("Wednesday", 2, 3)],
+        [Entry("Everyday", 0, 24)],
+        [Entry("Monday", 8, 25), Entry("Friday", -1, 3)],
+        [Entry("Sunday", 0, 1.5)],
         [Entry("Sunday", 0, 0)],
         [Entry("Saturday", 23.5, 24), Entry("Weekend", 12, 12.5)],
         [Entry("Wednesday", 22, 6)],
         [Entry("Thursday", 6.25, 18.75), Entry("Tuesday", 0, 24)],
         [],
-    ]).ToArray();
+    ];
 
     public static IEnumerable<object[]> JellyfinSchedules() =>
         Enumerable.Range(0, JellyfinCases.Length).Select(i => new object[] { i });
@@ -449,7 +320,7 @@ public sealed class AccessWindowTests
 
         foreach (var moment in moments)
         {
-            var ours = IsAllowed(entries, new DateTimeOffset(moment, TimeSpan.Zero), Utc);
+            var ours = AccessWindowController.IsAllowed(entries, new DateTimeOffset(moment, TimeSpan.Zero), Utc);
             Assert.True(JellyfinAllows(entries, moment) == ours, $"{moment:ddd HH:mm:ss}: Jellyfin and IsAllowed differ ({string.Join(", ", entries)})");
         }
     }

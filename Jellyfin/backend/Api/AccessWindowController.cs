@@ -11,7 +11,7 @@ namespace Moonfin.Server.Api;
 /// <summary>
 /// Whether the signed in user's access schedule lets them in right now, and how long until that
 /// changes. Jellyfin judges the schedule against the server's local time, so a client in another
-/// time zone can't work this out itself; this answers it with the same rule Jellyfin enforces,
+/// time zone can't work this out itself. This answers it with the same rule Jellyfin enforces,
 /// as relative durations a client can set a timer from without knowing the server's clock.
 /// </summary>
 [ApiController]
@@ -100,38 +100,39 @@ public class AccessWindowController : ControllerBase
 
     // Long enough to find any change. The schedule repeats every week, but a daylight saving change can
     // skip one week's window entirely (Sunday 02:30-02:45 never happens on New York's spring-forward
-    // night), and no two such changes come in consecutive weeks. So the next change is at most two
-    // weeks and an hour away, and nothing changes ever if nothing changes in that time.
-    internal static readonly TimeSpan DefaultLookAhead = TimeSpan.FromDays(15);
+    // night), so the next change can be two weeks away.
+    private static readonly TimeSpan LookAhead = TimeSpan.FromDays(15);
 
     /// <summary>
-    /// The access window at <paramref name="now"/> for a server in <paramref name="zone"/>: allowed
-    /// when there are no entries or <paramref name="now"/> falls in one of the schedule's periods,
-    /// with the time until that period ends or the next one starts. The time is left out unless it
-    /// comes before the end of <paramref name="lookAhead"/>, which must be positive.
+    /// The access window at <paramref name="now"/> for a server in <paramref name="zone"/>, with the
+    /// time until it changes, left out when it doesn't change within <see cref="LookAhead"/>. It steps
+    /// through whole minutes of UTC and then narrows down to the tick. The hours Jellyfin's dashboard
+    /// offers and the clock changes all land on whole minutes, so every window is found, even the
+    /// single tick a clock change can bring round again at an entry's end.
     /// </summary>
-    internal static AccessWindowResponse Evaluate(IReadOnlyList<ScheduleEntry> entries, DateTimeOffset now, TimeZoneInfo zone, TimeSpan? lookAhead = null)
+    internal static AccessWindowResponse Evaluate(IReadOnlyList<ScheduleEntry> entries, DateTimeOffset now, TimeZoneInfo zone)
     {
-        if (entries.Count == 0)
-        {
-            return new AccessWindowResponse { Allowed = true };
-        }
-
-        var span = lookAhead ?? DefaultLookAhead;
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(span, TimeSpan.Zero, nameof(lookAhead));
-        now = now.ToUniversalTime();
-        var limit = now + span;
-        var periods = BuildPeriods(entries, now, limit, zone);
-        var current = periods.Find(p => p.Start <= now && now < p.End);
-        var allowed = current != default;
-        var change = allowed ? current.End : periods.Find(p => p.Start > now).Start;
-
+        var allowed = IsAllowed(entries, now, zone);
         var response = new AccessWindowResponse { Allowed = allowed };
-        // A period cut off at the limit doesn't end there, and no next period means no opening
-        if (change > now && change < limit)
+        var low = now;
+        var thisMinute = now.UtcTicks - (now.UtcTicks % TimeSpan.TicksPerMinute);
+        for (var minute = 1; entries.Count > 0 && minute <= LookAhead.TotalMinutes; minute++)
         {
+            var high = new DateTimeOffset(thisMinute + (minute * TimeSpan.TicksPerMinute), TimeSpan.Zero);
+            if (IsAllowed(entries, high, zone) == allowed)
+            {
+                low = high;
+                continue;
+            }
+
+            while (high.UtcTicks - low.UtcTicks > 1)
+            {
+                var middle = low.AddTicks((high.UtcTicks - low.UtcTicks) / 2);
+                (low, high) = IsAllowed(entries, middle, zone) == allowed ? (middle, high) : (low, middle);
+            }
+
             // Rounded up, so a timer set from it never fires before the change
-            var seconds = (long)Math.Ceiling((change - now).TotalSeconds);
+            var seconds = (long)Math.Ceiling((high - now).TotalSeconds);
             if (allowed)
             {
                 response.SecondsUntilClose = seconds;
@@ -140,140 +141,25 @@ public class AccessWindowController : ControllerBase
             {
                 response.SecondsUntilOpen = seconds;
             }
+
+            break;
         }
 
         return response;
     }
 
     /// <summary>
-    /// The schedule as UTC periods between <paramref name="from"/> and <paramref name="to"/> for a
-    /// server in <paramref name="zone"/>, sorted, and merged where they overlap or touch, judged the
-    /// way Jellyfin judges it (UserEntityExtensions.IsParentalScheduleAllowed): an entry lets the
-    /// user in on its days while the server's local hour is between its start and end, both
-    /// included. While the zone's UTC offset holds, the local time is UTC plus that offset, so each
-    /// entry's hours are shifted by the offset and cut to that stretch. That way an hour skipped by
-    /// daylight saving drops out and a repeated one counts twice.
+    /// Jellyfin's rule (UserEntityExtensions.IsParentalScheduleAllowed) on the server's clock: allowed
+    /// with no entries, or when an entry covers the local day and the local hour is between its start
+    /// and end, both included.
     /// </summary>
-    internal static List<AccessPeriod> BuildPeriods(IReadOnlyList<ScheduleEntry> entries, DateTimeOffset from, DateTimeOffset to, TimeZoneInfo zone)
+    internal static bool IsAllowed(IReadOnlyList<ScheduleEntry> entries, DateTimeOffset instant, TimeZoneInfo zone)
     {
-        var periods = new List<AccessPeriod>();
-        foreach (var (start, end, offset) in OffsetStretches(from.ToUniversalTime(), to.ToUniversalTime(), zone))
-        {
-            for (var day = (start + offset).Date; day <= (end + offset).Date; day = day.AddDays(1))
-            {
-                foreach (var entry in entries.Where(e => e.Covers(day.DayOfWeek)))
-                {
-                    // Jellyfin's comparisons with a NaN hour are always false, so the entry never lets them in
-                    if (double.IsNaN(entry.StartHour) || double.IsNaN(entry.EndHour))
-                    {
-                        continue;
-                    }
-
-                    // Jellyfin compares the local hour of the day, 0 up to 24, with the hours as stored,
-                    // so an end past 24 lasts to midnight and a start below 0 is midnight
-                    var open = FirstTick(entry.StartHour, hour => hour >= entry.StartHour);
-                    var close = FirstTick(entry.EndHour, hour => hour > entry.EndHour);
-                    var midnight = day.Ticks - offset.Ticks;
-                    var period = new AccessPeriod(
-                        Later(start, new DateTimeOffset(midnight + open, TimeSpan.Zero)),
-                        Earlier(end, new DateTimeOffset(midnight + close, TimeSpan.Zero)));
-                    if (period.Start < period.End)
-                    {
-                        periods.Add(period);
-                    }
-                }
-            }
-        }
-
-        periods.Sort((a, b) => a.Start.CompareTo(b.Start));
-        var merged = new List<AccessPeriod>();
-        foreach (var period in periods)
-        {
-            if (merged.Count > 0 && period.Start <= merged[^1].End)
-            {
-                merged[^1] = merged[^1] with { End = Later(merged[^1].End, period.End) };
-            }
-            else
-            {
-                merged.Add(period);
-            }
-        }
-
-        return merged;
+        var local = TimeZoneInfo.ConvertTime(instant, zone).DateTime;
+        var hour = local.TimeOfDay.TotalHours;
+        return entries.Count == 0 || entries.Any(e => e.Covers(local.DayOfWeek) && hour >= e.StartHour && hour <= e.EndHour);
     }
-
-    // Clock changes are never closer together than this. The closest in today's rules are Morocco's
-    // around Ramadan, about five weeks apart; two weeks leaves room for a rule changed at short notice.
-    private static readonly TimeSpan OffsetChangeSpacing = TimeSpan.FromDays(14);
-
-    /// <summary>
-    /// Splits the time from <paramref name="from"/> to <paramref name="to"/> into stretches with one UTC
-    /// offset each, cut wherever the server's clock goes forward or back.
-    /// </summary>
-    /// <remarks>
-    /// .NET can't tell us when the next clock change is, so this searches for it. It steps through the
-    /// time in pieces of <see cref="OffsetChangeSpacing"/>. A piece that short holds one change at most,
-    /// so if the offset at its end differs from its start there is exactly one change in it, and a
-    /// binary search finds the tick it happens at.
-    /// </remarks>
-    private static IEnumerable<(DateTimeOffset Start, DateTimeOffset End, TimeSpan Offset)> OffsetStretches(DateTimeOffset from, DateTimeOffset to, TimeZoneInfo zone)
-    {
-        var start = from;
-        var offset = zone.GetUtcOffset(from);
-        for (var piece = from; piece < to; piece += OffsetChangeSpacing)
-        {
-            var low = piece;
-            var high = Earlier(piece + OffsetChangeSpacing, to);
-            if (zone.GetUtcOffset(high) == offset)
-            {
-                // Same offset at both ends: no change in this piece
-                continue;
-            }
-
-            // Narrow down to the first tick with the new offset
-            while (high.UtcTicks - low.UtcTicks > 1)
-            {
-                var middle = low.AddTicks((high.UtcTicks - low.UtcTicks) / 2);
-                (low, high) = zone.GetUtcOffset(middle) == offset ? (middle, high) : (low, middle);
-            }
-
-            yield return (start, high, offset);
-            start = high;
-            offset = zone.GetUtcOffset(high);
-        }
-
-        yield return (start, to, offset);
-    }
-
-    /// <summary>
-    /// The first tick of the day at which the hour as Jellyfin reads it (TimeOfDay.TotalHours) passes
-    /// <paramref name="passes"/>, or the day's end when none does. The estimate from
-    /// <paramref name="hours"/> can be a tick out from rounding (an end of 8.04 still lets the user in
-    /// at 08:02:24 exactly), so it's moved a tick at a time to where the comparison turns.
-    /// </summary>
-    private static long FirstTick(double hours, Func<double, bool> passes)
-    {
-        var tick = (long)Math.Clamp(Math.Ceiling(hours * TimeSpan.TicksPerHour), 0, TimeSpan.TicksPerDay);
-        while (tick > 0 && passes(TimeSpan.FromTicks(tick - 1).TotalHours))
-        {
-            tick--;
-        }
-
-        while (tick < TimeSpan.TicksPerDay && !passes(TimeSpan.FromTicks(tick).TotalHours))
-        {
-            tick++;
-        }
-
-        return tick;
-    }
-
-    private static DateTimeOffset Earlier(DateTimeOffset a, DateTimeOffset b) => a < b ? a : b;
-
-    private static DateTimeOffset Later(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
 }
-
-/// <summary>A time in which the schedule lets the user in, from Start up to but not including End.</summary>
-internal readonly record struct AccessPeriod(DateTimeOffset Start, DateTimeOffset End);
 
 /// <summary>One access schedule entry: a day name as Jellyfin's DynamicDayOfWeek writes it, and the hours.</summary>
 internal readonly record struct ScheduleEntry(string Day, double StartHour, double EndHour)
