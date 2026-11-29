@@ -105,8 +105,8 @@ type animeSettings struct {
 	placement, labelStyle string
 	// posterLook is "labels" or "original": how clients draw the pills over posters.
 	posterLook string
-	shown                 map[anime.Kind]bool
-	recap                 bool
+	shown      map[anime.Kind]bool
+	recap      bool
 }
 
 // posterLookOf keeps the poster pill look to the two values clients know.
