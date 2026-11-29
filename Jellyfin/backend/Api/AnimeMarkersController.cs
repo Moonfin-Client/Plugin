@@ -128,7 +128,13 @@ public class AnimeMarkersController : ControllerBase
             $"  series=\"{series.Name}\" filler={fillerEnabled} audio={audioEnabled}");
 
         var result = new SeriesMarkerResult();
-        if (fillerEnabled)
+        if (fillerEnabled && !_resolver.IsInLibrarySelection(series))
+        {
+            // The selection keeps the nightly scan to the chosen libraries, and a client
+            // asking about any other series has to get the same answer.
+            _diagnostics.Write("  filler skipped: this series is not in a selected library");
+        }
+        else if (fillerEnabled)
         {
             try
             {

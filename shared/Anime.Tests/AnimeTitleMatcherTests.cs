@@ -76,6 +76,31 @@ public class AnimeTitleMatcherTests
         Assert.Equal(expected, AnimeTitleMatcher.Normalize(input));
     }
 
+    [Theory]
+    [InlineData("닥터X: 하얀 마피아의 시대")]
+    [InlineData("ドクターX〜外科医・大門未知子〜")]
+    [InlineData("進撃の巨人")]
+    public void Normalize_GivesNoKeyForATitleInAnotherScript(string input)
+    {
+        Assert.Equal(string.Empty, AnimeTitleMatcher.Normalize(input));
+    }
+
+    [Fact]
+    public void Normalize_KeepsALatinTitleWithAStraySymbol()
+    {
+        Assert.Equal("saiki kusuo no nan", AnimeTitleMatcher.Normalize("Saiki Kusuo no Ψ-nan"));
+    }
+
+    [Fact]
+    public void Match_IgnoresTheLatinFragmentOfAForeignOriginalTitle()
+    {
+        var index = AnimeTitleMatcher.BuildIndex(new[] { new AnimeFillerShow { Slug = "x", Title = "X" } });
+
+        Assert.Null(AnimeTitleMatcher.Match(index, "Doctor X: Mafia in White", "닥터X: 하얀 마피아의 시대"));
+        Assert.Null(AnimeTitleMatcher.Match(index, "Doctor-X", "ドクターX〜外科医・大門未知子〜"));
+        Assert.NotNull(AnimeTitleMatcher.Match(index, "X"));
+    }
+
     [Fact]
     public void Variants_TreatsParenthesesAsAlternateNamesButNotYears()
     {
