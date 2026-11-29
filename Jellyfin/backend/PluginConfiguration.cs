@@ -260,6 +260,12 @@ public class PluginConfiguration : BasePluginConfiguration, IGamesConfig
     /// </summary>
     public string AnimeAudioLabelStyle { get; set; } = "full";
 
+    /// <summary>
+    /// How a client draws the anime pills over posters: "labels" in the poster labels' look,
+    /// so they match the labels beside them, or "original" in the pills' own look.
+    /// </summary>
+    public string AnimeMarkerPosterLook { get; set; } = "labels";
+
     // ---------------------------------------------------------------------
     // Which pills a client is allowed to draw
     // ---------------------------------------------------------------------

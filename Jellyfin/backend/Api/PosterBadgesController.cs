@@ -65,7 +65,7 @@ public class PosterBadgesController : ControllerBase
         // setting that would do nothing.
         if (string.IsNullOrWhiteSpace(ids))
         {
-            return Ok(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), items = new Dictionary<string, object>() });
+            return Ok(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = LookOf(defaults), items = new Dictionary<string, object>() });
         }
 
         // Capped so one request cant be turned into an unbounded amount of work.
@@ -80,7 +80,7 @@ public class PosterBadgesController : ControllerBase
         var viewer = userId.HasValue ? UserReflection.ResolveUser(HttpContext.RequestServices, userId.Value) : null;
         if (viewer == null)
         {
-            return Ok(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), items = answer });
+            return Ok(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = LookOf(defaults), items = answer });
         }
 
         var clock = Stopwatch.StartNew();
@@ -131,7 +131,7 @@ public class PosterBadgesController : ControllerBase
             }
         }
 
-        return Ok(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), items = answer });
+        return Ok(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = LookOf(defaults), items = answer });
     }
 
     /// <summary>
@@ -257,6 +257,18 @@ public class PosterBadgesController : ControllerBase
 
         return (item.Path, AnimeMediaStreamReader.GetStreams(_mediaSourceManager, item));
     }
+
+    /// <summary>
+    /// The admin's default look for a label. Clients draw their own labels in it, such
+    /// as the anime Subbed and Dubbed pills, so those match the poster labels beside them.
+    /// </summary>
+    private static object LookOf(PosterBadgeDefaults defaults) => new
+    {
+        style = defaults.Style,
+        opacity = defaults.Opacity,
+        size = defaults.Size,
+        shape = defaults.Shape
+    };
 
     /// <summary>The built-in labels, for the admin page to list.</summary>
     [HttpGet("Presets")]

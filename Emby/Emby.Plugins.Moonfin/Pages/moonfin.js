@@ -566,7 +566,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         { parent: 'WatchPartiesEnabled', fields: ['WatchPartyEveryoneControl', 'WatchPartyChat', 'WatchPartyReactions', 'WatchPartyAlerts', 'WatchPartyMaxMembers'] },
         { parent: 'AnimeMarkersEnabled', fields: ['AnimeMarkerRecapLookup', 'AnimeMarkerShowFiller', 'AnimeMarkerMaxAgeDays'] },
         { parent: 'AnimeAudioMarkersEnabled', fields: ['AnimeAudioMarkersMovies', 'AnimeAudioSeparateDualAudio', 'AnimeAudioLabelStyle'] },
-        { parent: ['AnimeMarkersEnabled', 'AnimeAudioMarkersEnabled'], fields: ['AnimeMarkerLibraryPicker', 'AnimeAudioTrustSelectedLibraries', 'AnimeMarkerPlacement', 'AnimeMarkerDiagBtn', 'AnimeMarkerPreviewName', 'AnimeMarkerVerboseLogging', 'AnimeMarkerLogBtn'] },
+        { parent: ['AnimeMarkersEnabled', 'AnimeAudioMarkersEnabled'], fields: ['AnimeMarkerLibraryPicker', 'AnimeAudioTrustSelectedLibraries', 'AnimeMarkerPlacement', 'AnimeMarkerPosterLook', 'AnimeMarkerDiagBtn', 'AnimeMarkerPreviewName', 'AnimeMarkerVerboseLogging', 'AnimeMarkerLogBtn'] },
         { parent: 'GamesEnabled', fields: ['GameCoresStatus', 'GameCoresFile', 'GameLibraryPicker', 'GamesRommUrl', 'GamesRommToken', 'GamesRommLibraryId', 'GamesRommTestBtn'] },
         { parent: 'DefaultNavbarPosition', off: ['top', 'left'], fields: ['DefaultBottomNavbarStyle', 'DefaultBottomNavbarTab1'] },
         { parent: 'DefaultNavbarPosition', off: ['left', 'bottom'], fields: ['DefaultTopNavbarStyle'] },
@@ -2919,6 +2919,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             view.querySelector('#AnimeAudioTrustSelectedLibraries').checked = config.AnimeAudioTrustSelectedLibraries === true;
             view.querySelector('#AnimeMarkerPlacement').value = config.AnimeMarkerPlacement || 'below';
             view.querySelector('#AnimeAudioLabelStyle').value = config.AnimeAudioLabelStyle || 'full';
+            view.querySelector('#AnimeMarkerPosterLook').value = config.AnimeMarkerPosterLook === 'original' ? 'original' : 'labels';
+            renderAnimePosterLookPreview(view);
             view.querySelector('#AnimeMarkerShowFiller').checked = config.AnimeMarkerShowFiller !== false;
             view.querySelector('#AnimeMarkerShowMixed').checked = config.AnimeMarkerShowMixed !== false;
             view.querySelector('#AnimeMarkerShowRecap').checked = config.AnimeMarkerShowRecap !== false;
@@ -3347,6 +3349,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             config.AnimeAudioTrustSelectedLibraries = view.querySelector('#AnimeAudioTrustSelectedLibraries').checked;
             config.AnimeMarkerPlacement = view.querySelector('#AnimeMarkerPlacement').value || 'below';
             config.AnimeAudioLabelStyle = view.querySelector('#AnimeAudioLabelStyle').value || 'full';
+            config.AnimeMarkerPosterLook = view.querySelector('#AnimeMarkerPosterLook').value || 'labels';
             config.AnimeMarkerShowFiller = view.querySelector('#AnimeMarkerShowFiller').checked;
             config.AnimeMarkerShowMixed = view.querySelector('#AnimeMarkerShowMixed').checked;
             config.AnimeMarkerShowRecap = view.querySelector('#AnimeMarkerShowRecap').checked;
@@ -5127,7 +5130,30 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         return rule.UserIds.length + ' of ' + labelUsers.length + ' selected';
     }
 
+    // The Anime markers poster pill beside a label in the default look above, drawn the way the
+    // apps draw it for the pick in "Pill look on posters".
+    function renderAnimePosterLookPreview(view) {
+        var box = view.querySelector('#AnimeMarkerPosterLookPreview');
+        if (!box) {
+            return;
+        }
+        var pick = view.querySelector('#AnimeMarkerPosterLook');
+        var wording = view.querySelector('#AnimeAudioLabelStyle');
+        var text = wording && wording.value === 'short' ? 'Dub' : 'Dubbed';
+        var d = posterBadgeDefaults;
+        var labelLook = { color: '#0284c7', style: d.Style, shape: d.Shape, size: d.Size, opacity: d.Opacity };
+        var pill = pick && pick.value === 'original'
+            ? '<span style="display:inline-block;background:#238636;color:#ffffff;font-size:10px;font-weight:700;letter-spacing:0.5px;padding:2px 6px;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,0.35);">' + text.toUpperCase() + '</span>'
+            : '<span class="labelsBadge" style="' + labelBadgeCss(Object.assign({}, labelLook, { color: '#238636' }), 11) + '">' + text + '</span>';
+        box.innerHTML = '<div style="position:relative;width:96px;height:140px;border-radius:6px;overflow:hidden;background:linear-gradient(160deg,#3b4a6b,#1b2133 60%,#0d0f17);">'
+            + '<div style="position:absolute;top:6px;left:6px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;">'
+            + pill
+            + '<span class="labelsBadge" style="' + labelBadgeCss(labelLook, 11) + '">1080p</span>'
+            + '</div></div>';
+    }
+    
     function renderLabelPreview(view) {
+        renderAnimePosterLookPreview(view);
         var poster = view.querySelector('#LabelsPoster');
         if (!poster) {
             return;
@@ -5518,6 +5544,13 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             renderLabelPreview(view);
             if (labelTestItem) {
                 scheduleLabelTest(view);
+            }
+        });
+
+        ['#AnimeMarkerPosterLook', '#AnimeAudioLabelStyle'].forEach(function(id) {
+            var field = page.querySelector(id);
+            if (field) {
+                field.addEventListener('change', function() { renderAnimePosterLookPreview(view); });
             }
         });
 

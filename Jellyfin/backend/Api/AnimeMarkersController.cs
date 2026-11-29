@@ -69,6 +69,9 @@ public class AnimeMarkersController : ControllerBase
     private static string LabelStyleOf(PluginConfiguration? configuration) =>
         configuration?.AnimeAudioLabelStyle is { Length: > 0 } value ? value : "full";
 
+    private static string PosterLookOf(PluginConfiguration? configuration) =>
+        configuration?.AnimeMarkerPosterLook == "original" ? "original" : "labels";
+
     private static TimeSpan CacheMaxAge =>
         TimeSpan.FromDays(Math.Max(1, MoonfinPlugin.Instance?.Configuration?.AnimeMarkerMaxAgeDays ?? 30));
 
@@ -228,7 +231,8 @@ public class AnimeMarkersController : ControllerBase
                 pair => new { audio = Present(pair.Value, separateDualAudio) }),
 
             placement = PlacementOf(configuration),
-            labelStyle = LabelStyleOf(configuration)
+            labelStyle = LabelStyleOf(configuration),
+            posterLook = PosterLookOf(configuration)
         });
     }
 
@@ -400,7 +404,7 @@ public class AnimeMarkersController : ControllerBase
             $"{notCandidate} outside the chosen libraries or not anime, {noAudioTags} with no audio language tags, " +
             $"{notFound} unknown ids)");
 
-        return Ok(new { enabled = true, items = answer, placement = PlacementOf(configuration), labelStyle = LabelStyleOf(configuration) });
+        return Ok(new { enabled = true, items = answer, placement = PlacementOf(configuration), labelStyle = LabelStyleOf(configuration), posterLook = PosterLookOf(configuration) });
     }
 
     /// <summary>
