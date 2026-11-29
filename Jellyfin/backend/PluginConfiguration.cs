@@ -102,11 +102,6 @@ public class PluginConfiguration : BasePluginConfiguration, IGamesConfig
     public bool MdblistOfficialListsEnabled { get; set; } = true;
 
     /// <summary>
-    /// Fetch and cache IMDb lists (curated charts) on a schedule so clients can show them as home rows.
-    /// </summary>
-    public bool ImdbListsEnabled { get; set; } = true;
-
-    /// <summary>
     /// Maximum number of items cached per official list. Caps cache size and API calls
     /// (250 covers charts like IMDb Top 250).
     /// </summary>
@@ -150,6 +145,9 @@ public class PluginConfiguration : BasePluginConfiguration, IGamesConfig
     /// recording settings only act while this is on.
     /// </summary>
     public bool LiveTvDetectIncompleteRecordings { get; set; } = true;
+
+    /// <summary>Tracks which users own each Live TV timer, series rule and recording, for My Recordings.</summary>
+    public bool LiveTvRecordingOwners { get; set; } = true;
 
     /// <summary>
     /// When a Live TV recording comes out incomplete, schedule the earliest later showing of the

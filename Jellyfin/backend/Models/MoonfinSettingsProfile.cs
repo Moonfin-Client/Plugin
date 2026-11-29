@@ -108,6 +108,12 @@ public class MoonfinSettingsProfile
     [JsonPropertyName("bottomNavbarStyle")]
     public string? BottomNavbarStyle { get; set; }
 
+    [JsonPropertyName("topNavbarStyle")]
+    public string? TopNavbarStyle { get; set; }
+
+    [JsonPropertyName("sidebarStyle")]
+    public string? SidebarStyle { get; set; }
+
     // Up to three tab ids, empty lets the client pick them from the nav button toggles.
     [JsonPropertyName("bottomNavbarTabs")]
     public List<string>? BottomNavbarTabs { get; set; }
@@ -253,6 +259,20 @@ public class MoonfinSettingsProfile
 
     [JsonPropertyName("mediaBarNewReleaseDays")]
     public int? MediaBarNewReleaseDays { get; set; }
+
+    /// <summary>
+    /// Which labels the bar shows, comma separated: newSeries, newSeason, newEpisodes, newMovie.
+    /// </summary>
+    [JsonPropertyName("mediaBarNewReleaseKinds")]
+    public string? MediaBarNewReleaseKinds { get; set; }
+
+    /// <summary>How many days after its release a movie stays new.</summary>
+    [JsonPropertyName("mediaBarNewMovieDays")]
+    public int? MediaBarNewMovieDays { get; set; }
+
+    /// <summary>Whether the new movie label shows the movie's tagline under it.</summary>
+    [JsonPropertyName("mediaBarNewMovieDetail")]
+    public bool? MediaBarNewMovieDetail { get; set; }
 
     [JsonPropertyName("mediaBarCollectionIds")]
     public List<string>? MediaBarCollectionIds { get; set; }
@@ -869,9 +889,6 @@ public class MoonfinSettingsProfile
 
     [JsonPropertyName("imdbLowestRatedMoviesEnabled")]
     public bool? ImdbLowestRatedMoviesEnabled { get; set; }
-
-    [JsonPropertyName("imdbTopEnglishMoviesEnabled")]
-    public bool? ImdbTopEnglishMoviesEnabled { get; set; }
 
     [JsonPropertyName("tmdbPopularMoviesEnabled")]
     public bool? TmdbPopularMoviesEnabled { get; set; }

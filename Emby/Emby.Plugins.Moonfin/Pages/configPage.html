@@ -2495,16 +2495,6 @@
                                 Cap on items cached per official list (default 250).
                             </div>
                         </div>
-                        <div class="checkboxContainer">
-                            <label>
-                                <input type="checkbox" id="ImdbListsEnabled" is="emby-checkbox" />
-                                <span>Enable IMDb chart home rows</span>
-                            </label>
-                            <div class="fieldDescription">
-                                Fetches IMDb charts (Top 250 movies/TV, Most Popular, and similar) on a schedule so clients
-                                can show them as home rows and custom rows can resolve the IMDb source. No API key required.
-                            </div>
-                        </div>
                     </div>
 
                     <div class="verticalSection">
@@ -2894,6 +2884,26 @@
                                     <option value="true">Yes</option>
                                     <option value="false">No</option>
                                 </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultTopNavbarStyle">Top Bar Style</label>
+                                <select id="DefaultTopNavbarStyle" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="classic">Classic</option>
+                                    <option value="tabline">Tabline</option>
+                                    <option value="atlas">Atlas</option>
+                                </select>
+                                <div class="fieldDescription">Devices with the Top navigation style.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultSidebarStyle">Sidebar Style</label>
+                                <select id="DefaultSidebarStyle" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="classic">Classic</option>
+                                    <option value="reel">Reel</option>
+                                    <option value="mosaic">Mosaic</option>
+                                </select>
+                                <div class="fieldDescription">Devices with the Left navigation style.</div>
                             </div>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultBottomNavbarStyle">Bottom Bar Style</label>
@@ -3816,7 +3826,7 @@
                                 <div class="fieldDescription">Flag series in the media bar with a new season or new episodes that aired recently.</div>
                             </div>
                             <div class="inputContainer">
-                                <label class="inputLabel inputLabelUnfocused" for="DefaultMediaBarNewReleaseDays">New Release Window</label>
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultMediaBarNewReleaseDays">New Episode Window</label>
                                 <select id="DefaultMediaBarNewReleaseDays" is="emby-select">
                                     <option value="">Not set (user decides)</option>
                                     <option value="7">7 days</option>
@@ -3826,6 +3836,38 @@
                                     <option value="90">90 days</option>
                                 </select>
                                 <div class="fieldDescription">How long after an episode airs it still counts as new, for the banner and the New Seasons &amp; Episodes source.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultMediaBarNewReleaseKinds">New Release Labels</label>
+                                <select id="DefaultMediaBarNewReleaseKinds" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="newSeries,newSeason,newEpisodes,newMovie">Series and movies</option>
+                                    <option value="newSeries,newSeason,newEpisodes">Series only</option>
+                                    <option value="newMovie">Movies only</option>
+                                </select>
+                                <div class="fieldDescription">Which titles get a label: new series, new seasons and new episodes, new movies.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultMediaBarNewMovieDays">New Movie Window</label>
+                                <select id="DefaultMediaBarNewMovieDays" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="30">30 days</option>
+                                    <option value="60">60 days</option>
+                                    <option value="90">90 days</option>
+                                    <option value="120">120 days</option>
+                                    <option value="180">180 days</option>
+                                    <option value="365">365 days</option>
+                                </select>
+                                <div class="fieldDescription">How long after its release a movie stays new. Cinema releases reach servers months later, so this is longer than the series window.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultMediaBarNewMovieDetail">New Movie Tagline</label>
+                                <select id="DefaultMediaBarNewMovieDetail" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">Under the New Movie label, show the movie's tagline in the server's metadata language. With none, the label stays on its own.</div>
                             </div>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Excluded Genres</label>
@@ -5280,6 +5322,15 @@
                     <section class="moonfinTabPanel" data-tab="livetv">
                     <div class="verticalSection">
                         <h3 class="sectionTitle">Live TV Recordings</h3>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input type="checkbox" id="LiveTvRecordingOwners" is="emby-checkbox" />
+                                <span>Track who records each Live TV recording (My Recordings)</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Remembers which users scheduled each recording, so Moonfin can show a My Recordings list and who else records a show.
+                            </div>
+                        </div>
                         <div class="checkboxContainer checkboxContainer-withDescription">
                             <label class="emby-checkbox-label">
                                 <input type="checkbox" id="LiveTvDetectIncompleteRecordings" is="emby-checkbox" />

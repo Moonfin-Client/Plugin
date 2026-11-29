@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
@@ -32,26 +31,26 @@ namespace Emby.Plugins.Moonfin.Api
         private const int MdbListPageSize = 100;
         private const int MdbListMaxItems = 500;
 
-        // One gate per chart so a burst of clients on an expired chart triggers a single fetch.
-        private static readonly ConcurrentDictionary<string, SemaphoreSlim> ImdbFetchGates =
-            new ConcurrentDictionary<string, SemaphoreSlim>(StringComparer.OrdinalIgnoreCase);
+        // IMDb blocks other sites from reading its charts, so each one comes from the MDBList list that mirrors it.
+        private static readonly Dictionary<string, (string Username, string Listname, string Mediatype)> ImdbCharts = new()
+        {
+            ["imdb_top_250_movies"] = ("snoak", "imdb-top-250-movies", "movie"),
+            ["imdb_top_250_tv_shows"] = ("snoak", "imdb-top-250-shows", "show"),
+            ["imdb_most_popular_movies"] = ("official", "moviemeter", "movie"),
+            ["imdb_most_popular_tv_shows"] = ("official", "moviemeter", "show"),
+            ["imdb_lowest_rated_movies"] = ("carpenter_", "imdb-charts-bottom-100-films", "movie")
+        };
 
         private readonly IAuthorizationContext _authContext;
 
         public IRequest Request { get; set; } = null!;
         public IHttpResultFactory ResultFactory { get; set; } = null!;
 
-        private ImdbChartFetcher ImdbFetcher => Plugin.Instance?.ImdbChartFetcher
-            ?? throw new InvalidOperationException("ImdbChartFetcher not initialized");
-
         private MoonfinSettingsService Settings => Plugin.Instance?.SettingsService
             ?? throw new InvalidOperationException("MoonfinSettingsService not initialized");
 
         private CustomRowCacheService Cache => Plugin.Instance?.CustomRowCache
             ?? throw new InvalidOperationException("CustomRowCacheService not initialized");
-
-        private ImdbListsCacheService ImdbCache => Plugin.Instance?.ImdbListsCache
-            ?? throw new InvalidOperationException("ImdbListsCacheService not initialized");
 
         private TmdbRatingService Ratings => Plugin.Instance?.TmdbRatings
             ?? throw new InvalidOperationException("TmdbRatingService not initialized");
@@ -90,19 +89,6 @@ namespace Emby.Plugins.Moonfin.Api
             // The caches are shared, so the user's own parental limit is applied to a copy on the way out.
             var limit = RatingLimits.ForUser(user);
 
-            if (source == "imdb")
-            {
-                try
-                {
-                    var imdbItems = await FetchImdbList(type, userId.Value).ConfigureAwait(false);
-                    return Json(new { success = true, items = RatingLimits.Filter(limit, imdbItems) });
-                }
-                catch (Exception ex)
-                {
-                    return Json(500, new { error = ex.Message });
-                }
-            }
-
             Dictionary<string, string> parsedParams;
             try
             {
@@ -124,6 +110,19 @@ namespace Emby.Plugins.Moonfin.Api
                     .ToDictionary(kv => kv.Key, kv => kv.Value);
             }
 
+            if (source == "imdb")
+            {
+                if (!ImdbCharts.TryGetValue(type, out var chart))
+                    return Json(400, new { error = "Unsupported IMDb chart: " + type });
+                source = "mdblist";
+                parsedParams = new Dictionary<string, string>
+                {
+                    ["username"] = chart.Username,
+                    ["listname"] = chart.Listname,
+                    ["mediatype"] = chart.Mediatype
+                };
+            }
+
             var language = NormalizeLanguage(request.Language);
             var langKey = language == null ? null : Uri.EscapeDataString(language.ToLowerInvariant());
             var canonicalParams = JsonSerializer.Serialize(
@@ -134,9 +133,7 @@ namespace Emby.Plugins.Moonfin.Api
             if (await UsesPersonalKeyAsync(source, userId.Value).ConfigureAwait(false))
                 cacheKey += ":" + userId.Value.ToString("N");
 
-            // IMDb charts keep their own daily cache, which the sync task refreshes, so a copy
-            // kept here could be from before the last refresh.
-            if (!refresh && source != "imdb")
+            if (!refresh)
             {
                 var cached = Cache.TryGet(cacheKey, CacheTtl);
                 if (cached != null)
@@ -405,94 +402,111 @@ namespace Emby.Plugins.Moonfin.Api
                 throw new ArgumentException("TMDB requires id parameter.");
 
             var isCollection = type == "movie_collection";
-            var url = isCollection
-                ? BuildTmdbCollectionUrl(listId!, language)
-                : BuildTmdbListUrl(listId!, language);
-
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            MoonfinHttp.ApplyTmdbAuth(request, apiKey!);
-
-            using var response = await client.SendAsync(request).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-                throw new Exception($"TMDB API returned status {(int)response.StatusCode}");
-
-            var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-            using var document = JsonDocument.Parse(json);
-            var root = document.RootElement;
-
             var items = new List<CustomRowItem>();
             int rank = 1;
 
-            if (isCollection)
+            // TMDB sends a list 20 titles a page and a collection whole.
+            for (var page = 1; items.Count < MdbListMaxItems; page++)
             {
-                if (root.TryGetProperty("parts", out var partsProp) && partsProp.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var part in partsProp.EnumerateArray())
-                    {
-                        var partId = part.TryGetProperty("id", out var idProp) ? idProp.GetInt64().ToString() : null;
-                        var title = part.TryGetProperty("title", out var titleProp) ? titleProp.GetString() ?? "Unknown" : "Unknown";
-                        var dateStr = part.TryGetProperty("release_date", out var rdProp) ? rdProp.GetString() : null;
-                        int? year = ParseYear(dateStr);
+                var url = isCollection
+                    ? BuildTmdbCollectionUrl(listId!, language)
+                    : BuildTmdbListUrl(listId!, language, page);
 
-                        if (!string.IsNullOrEmpty(partId))
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                MoonfinHttp.ApplyTmdbAuth(request, apiKey!);
+
+                using var response = await client.SendAsync(request).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
+                    throw new Exception($"TMDB API returned status {(int)response.StatusCode}");
+
+                var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                using var document = JsonDocument.Parse(json);
+                var root = document.RootElement;
+
+                if (isCollection)
+                {
+                    if (root.TryGetProperty("parts", out var partsProp) && partsProp.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var part in partsProp.EnumerateArray())
                         {
-                            var posterPath = part.TryGetProperty("poster_path", out var pProp) ? pProp.GetString() : null;
-                            var backdropPath = part.TryGetProperty("backdrop_path", out var bProp) ? bProp.GetString() : null;
-                            items.Add(new CustomRowItem
+                            var partId = part.TryGetProperty("id", out var idProp) ? idProp.GetInt64().ToString() : null;
+                            var title = part.TryGetProperty("title", out var titleProp) ? titleProp.GetString() ?? "Unknown" : "Unknown";
+                            var dateStr = part.TryGetProperty("release_date", out var rdProp) ? rdProp.GetString() : null;
+                            int? year = ParseYear(dateStr);
+
+                            if (!string.IsNullOrEmpty(partId))
                             {
-                                Id = long.TryParse(partId, out var lbTmdbId) ? lbTmdbId : (long?)null,
-                                Name = title,
-                                Type = "Movie",
-                                ProductionYear = year,
-                                Rank = rank++,
-                                ProviderIds = new CustomRowItemProviderIds { Tmdb = partId },
-                                PosterUrl = posterPath,
-                                BackdropUrl = backdropPath
-                            });
+                                var posterPath = part.TryGetProperty("poster_path", out var pProp) ? pProp.GetString() : null;
+                                var backdropPath = part.TryGetProperty("backdrop_path", out var bProp) ? bProp.GetString() : null;
+                                items.Add(new CustomRowItem
+                                {
+                                    Id = long.TryParse(partId, out var lbTmdbId) ? lbTmdbId : (long?)null,
+                                    Name = title,
+                                    Type = "Movie",
+                                    ProductionYear = year,
+                                    Rank = rank++,
+                                    ProviderIds = new CustomRowItemProviderIds { Tmdb = partId },
+                                    PosterUrl = posterPath,
+                                    BackdropUrl = backdropPath
+                                });
+                            }
                         }
                     }
+                    break;
                 }
-            }
-            else
-            {
-                if (root.TryGetProperty("items", out var itemsProp) && itemsProp.ValueKind == JsonValueKind.Array)
+
+                if (!root.TryGetProperty("items", out var itemsProp)
+                    || itemsProp.ValueKind != JsonValueKind.Array
+                    || itemsProp.GetArrayLength() == 0)
                 {
-                    foreach (var item in itemsProp.EnumerateArray())
+                    break;
+                }
+
+                foreach (var item in itemsProp.EnumerateArray())
+                {
+                    var itemId = item.TryGetProperty("id", out var idProp) ? idProp.GetInt64().ToString() : null;
+                    var title = item.TryGetProperty("title", out var titleProp) ? titleProp.GetString() : null;
+                    if (string.IsNullOrEmpty(title) && item.TryGetProperty("name", out var nameProp))
+                        title = nameProp.GetString();
+                    title = title ?? "Unknown";
+
+                    var dateStr = item.TryGetProperty("release_date", out var rdProp) ? rdProp.GetString() : null;
+                    if (string.IsNullOrEmpty(dateStr) && item.TryGetProperty("first_air_date", out var fadProp))
+                        dateStr = fadProp.GetString();
+
+                    int? year = ParseYear(dateStr);
+
+                    var mediaType = item.TryGetProperty("media_type", out var mtProp) ? mtProp.GetString() : null;
+                    var finalType = mediaType == "tv" ? "Series" : "Movie";
+
+                    if (!string.IsNullOrEmpty(itemId))
                     {
-                        var itemId = item.TryGetProperty("id", out var idProp) ? idProp.GetInt64().ToString() : null;
-                        var title = item.TryGetProperty("title", out var titleProp) ? titleProp.GetString() : null;
-                        if (string.IsNullOrEmpty(title) && item.TryGetProperty("name", out var nameProp))
-                            title = nameProp.GetString();
-                        title = title ?? "Unknown";
-
-                        var dateStr = item.TryGetProperty("release_date", out var rdProp) ? rdProp.GetString() : null;
-                        if (string.IsNullOrEmpty(dateStr) && item.TryGetProperty("first_air_date", out var fadProp))
-                            dateStr = fadProp.GetString();
-
-                        int? year = ParseYear(dateStr);
-
-                        var mediaType = item.TryGetProperty("media_type", out var mtProp) ? mtProp.GetString() : null;
-                        var finalType = mediaType == "tv" ? "Series" : "Movie";
-
-                        if (!string.IsNullOrEmpty(itemId))
+                        var posterPath = item.TryGetProperty("poster_path", out var pProp) ? pProp.GetString() : null;
+                        var backdropPath = item.TryGetProperty("backdrop_path", out var bProp) ? bProp.GetString() : null;
+                        items.Add(new CustomRowItem
                         {
-                            var posterPath = item.TryGetProperty("poster_path", out var pProp) ? pProp.GetString() : null;
-                            var backdropPath = item.TryGetProperty("backdrop_path", out var bProp) ? bProp.GetString() : null;
-                            items.Add(new CustomRowItem
-                            {
-                                Id = long.TryParse(itemId, out var lbTmdbId) ? lbTmdbId : (long?)null,
-                                Name = title,
-                                Type = finalType,
-                                ProductionYear = year,
-                                Rank = rank++,
-                                ProviderIds = new CustomRowItemProviderIds { Tmdb = itemId },
-                                PosterUrl = posterPath,
-                                BackdropUrl = backdropPath
-                            });
-                        }
+                            Id = long.TryParse(itemId, out var lbTmdbId) ? lbTmdbId : (long?)null,
+                            Name = title,
+                            Type = finalType,
+                            ProductionYear = year,
+                            Rank = rank++,
+                            ProviderIds = new CustomRowItemProviderIds { Tmdb = itemId },
+                            PosterUrl = posterPath,
+                            BackdropUrl = backdropPath
+                        });
                     }
                 }
+
+                var totalPages = root.TryGetProperty("total_pages", out var pagesProp)
+                    && pagesProp.ValueKind == JsonValueKind.Number
+                    ? pagesProp.GetInt32()
+                    : 1;
+                if (page >= totalPages)
+                    break;
             }
+
+            if (items.Count > MdbListMaxItems)
+                items.RemoveRange(MdbListMaxItems, items.Count - MdbListMaxItems);
 
             return items;
         }
@@ -728,28 +742,6 @@ namespace Emby.Plugins.Moonfin.Api
             return items;
         }
 
-        private async Task<List<CustomRowItem>> FetchImdbList(string type, Guid userId)
-        {
-            var items = await LoadImdbList(type).ConfigureAwait(false);
-            ImdbListsCacheService.DropPosterBackdrops(items);
-
-            // The sync task fills ratings with the admin key. This covers a chart it fetched before
-            // a key was set, or one fetched on demand here.
-            if (items.Count > 0 && !ImdbCache.RatingsFilled(type))
-            {
-                var apiKey = await ResolveTmdbKey(userId).ConfigureAwait(false);
-                if (!string.IsNullOrWhiteSpace(apiKey))
-                {
-                    await Ratings.FillRatingsAsync(items, apiKey, CancellationToken.None).ConfigureAwait(false);
-                    await Thumbs.FillDetailsAsync(items, apiKey, CancellationToken.None).ConfigureAwait(false);
-                    ImdbCache.MarkRatingsFilled(type);
-                    await ImdbCache.FlushAsync().ConfigureAwait(false);
-                }
-            }
-
-            return items;
-        }
-
         /// <summary>
         /// Whether this user's row is fetched with a key of their own. Such a row can't share the
         /// cache entry everyone else reads, since a private list is only visible to that key.
@@ -763,38 +755,6 @@ namespace Emby.Plugins.Moonfin.Api
             var ownTmdbKey = !string.IsNullOrWhiteSpace(resolved.TmdbApiKey) && resolved.TmdbApiKey != config?.TmdbApiKey;
             var ownMdblistKey = !string.IsNullOrWhiteSpace(resolved.MdblistApiKey) && resolved.MdblistApiKey != config?.MdblistApiKey;
             return source == "mdblist" ? ownMdblistKey || ownTmdbKey : ownTmdbKey;
-        }
-
-        private async Task<List<CustomRowItem>> LoadImdbList(string type)
-        {
-            var cached = ImdbCache.TryGetItems(type, TimeSpan.FromDays(1));
-            if (cached != null && cached.Count > 0) return cached;
-
-            var gate = ImdbFetchGates.GetOrAdd(type, _ => new SemaphoreSlim(1, 1));
-            await gate.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                var refreshed = ImdbCache.TryGetItems(type, TimeSpan.FromDays(1));
-                if (refreshed != null && refreshed.Count > 0) return refreshed;
-
-                try
-                {
-                    var items = await ImdbFetcher.FetchChartAsync(type, CancellationToken.None).ConfigureAwait(false);
-                    if (items != null && items.Count > 0)
-                    {
-                        ImdbCache.SetItems(type, items);
-                        await ImdbCache.FlushAsync().ConfigureAwait(false);
-                        return items;
-                    }
-                }
-                catch { /* fall through to stale cache */ }
-
-                return ImdbCache.TryGetItems(type, TimeSpan.FromDays(30)) ?? new List<CustomRowItem>();
-            }
-            finally
-            {
-                gate.Release();
-            }
         }
 
         private async Task<string?> ResolveMdblistKey(Guid userId)
@@ -890,12 +850,16 @@ namespace Emby.Plugins.Moonfin.Api
             return url;
         }
 
-        internal static string BuildTmdbListUrl(string listId, string? language)
+        internal static string BuildTmdbListUrl(string listId, string? language, int page = 1)
         {
             var url = $"https://api.themoviedb.org/3/list/{Uri.EscapeDataString(listId)}";
             if (!string.IsNullOrWhiteSpace(language))
             {
                 url += $"?language={Uri.EscapeDataString(language)}";
+            }
+            if (page > 1)
+            {
+                url += (url.Contains('?') ? "&" : "?") + $"page={page}";
             }
             return url;
         }
