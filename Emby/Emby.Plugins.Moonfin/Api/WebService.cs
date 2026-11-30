@@ -48,6 +48,10 @@ namespace Emby.Plugins.Moonfin.Api
                 [".otf"] = "font/otf",
             };
 
+        // Emby doesn't compress static files, and the app's own code is most of a first visit.
+        private static readonly HashSet<string> CompressedExtensions =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".js", ".mjs", ".wasm" };
+
         public IRequest Request { get; set; } = null!;
         public IHttpResultFactory ResultFactory { get; set; } = null!;
 
@@ -168,6 +172,13 @@ namespace Emby.Plugins.Moonfin.Api
                 var ext = Path.GetExtension(fullPath).ToLowerInvariant();
                 if (ContentTypes.TryGetValue(ext, out var contentType))
                 {
+                    if (CompressedExtensions.Contains(ext))
+                    {
+                        Request.Response.AddHeader("Vary", "Accept-Encoding");
+                        var encoding = CompressedFileResult.PickEncoding(Request.Headers["Accept-Encoding"]);
+                        if (encoding != null) return ServeCompressed(fullPath, contentType, encoding);
+                    }
+
                     return ResultFactory.GetStaticFileResult(Request, new StaticFileResultOptions
                     {
                         Path = fullPath,
@@ -181,6 +192,23 @@ namespace Emby.Plugins.Moonfin.Api
             Request.Response.AddHeader("Pragma", "no-cache");
             Request.Response.AddHeader("Expires", "0");
             return ResultFactory.GetResult(Request, ToStream(html), "text/html; charset=utf-8", null);
+        }
+
+        private object ServeCompressed(string fullPath, string contentType, string encoding)
+        {
+            var file = new FileInfo(fullPath);
+            var etag = $"\"{file.LastWriteTimeUtc.Ticks:x}-{file.Length:x}-{encoding}\"";
+
+            // The quotes are part of the tag, so this also matches a weak tag or one in a list.
+            if (Request.Headers["If-None-Match"]?.Contains(etag) == true)
+            {
+                Request.Response.AddHeader("ETag", etag);
+                Request.Response.AddHeader("Cache-Control", "public");
+                Request.Response.StatusCode = 304;
+                return null!;
+            }
+
+            return new CompressedFileResult(fullPath, contentType, encoding, etag);
         }
 
         /// <summary>
