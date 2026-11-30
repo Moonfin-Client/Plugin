@@ -36,7 +36,7 @@ namespace Emby.Plugins.Moonfin.Api
             if (Plugin.Instance?.Configuration?.EnableSettingsSync != true)
                 return Json(503, new { error = "Settings sync is disabled" });
 
-            var themes = await ThemeStore.ListThemesAsync().ConfigureAwait(false);
+            var themes = await ThemeStore.ListThemesAsync(asVersion1: !(request.SchemaVersion >= 2)).ConfigureAwait(false);
             return Json(themes);
         }
 
@@ -45,7 +45,7 @@ namespace Emby.Plugins.Moonfin.Api
             if (Plugin.Instance?.Configuration?.EnableSettingsSync != true)
                 return Json(503, new { error = "Settings sync is disabled" });
 
-            var theme = await ThemeStore.GetThemeAsync(request.ThemeId ?? string.Empty).ConfigureAwait(false);
+            var theme = await ThemeStore.GetThemeAsync(request.ThemeId ?? string.Empty, asVersion1: !(request.SchemaVersion >= 2)).ConfigureAwait(false);
             if (!theme.HasValue) return Json(404, new { error = "Theme not found" });
             return Json(theme.Value);
         }
@@ -55,37 +55,43 @@ namespace Emby.Plugins.Moonfin.Api
             return Json(new { items = ThemeStore.GetThemeIndex() });
         }
 
+        // Every refused upload answers with the same shape, so the admin page can list the problems.
+        private object Rejected(string error, params string[] errors) =>
+            Json(400, new { error, errors = errors.Length > 0 ? errors : new[] { error } });
+
         public async Task<object> Post(UploadThemeRequest request)
         {
             JsonElement payload;
             try
             {
                 var inputStream = request.RequestStream;
-                if (inputStream == null) return Json(400, new { error = "No body provided." });
+                if (inputStream == null) return Rejected("No body provided.");
 
                 using var ms = new MemoryStream();
-                await inputStream.CopyToAsync(ms).ConfigureAwait(false);
-                if (ms.Length == 0) return Json(400, new { error = "No body provided." });
+                if (!await GamesService.CopyCappedAsync(inputStream, ms, MoonfinThemeStore.MaxThemeBytes).ConfigureAwait(false))
+                    return Rejected("Theme validation failed.", $"Theme JSON exceeds max size ({MoonfinThemeStore.MaxThemeBytes} bytes).");
+
+                if (ms.Length == 0) return Rejected("No body provided.");
 
                 using var doc = JsonDocument.Parse(ms.ToArray());
                 payload = doc.RootElement.Clone();
             }
             catch (JsonException)
             {
-                return Json(400, new { error = "Invalid JSON body." });
+                return Rejected("Invalid JSON body.");
             }
 
             if (payload.ValueKind != JsonValueKind.Object)
-                return Json(400, new { error = "Theme payload must be a JSON object." });
+                return Rejected("Theme payload must be a JSON object.");
 
             var userId = AuthHelpers.GetCurrentUserId(Request, _authContext);
             var saveResult = await ThemeStore.SaveThemeAsync(payload, userId).ConfigureAwait(false);
 
             if (saveResult.Entry == null)
-                return Json(400, new { error = "Theme validation failed.", errors = saveResult.Errors });
+                return Rejected("Theme validation failed.", saveResult.Errors.ToArray());
 
             Settings.BroadcastSystemEvent("themesChanged");
-            return Json(new { success = true, item = saveResult.Entry });
+            return Json(new { success = true, item = saveResult.Entry, warnings = saveResult.Warnings });
         }
 
         public async Task<object> Delete(DeleteThemeRequest request)

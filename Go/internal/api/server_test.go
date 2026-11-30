@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/Moonfin-Client/Plugin/Go/internal/store"
+	"github.com/Moonfin-Client/Plugin/Go/internal/themes"
 )
 
 type fakeCatalog struct{}
@@ -472,6 +473,15 @@ func TestDetailsBlurRoundTrip(t *testing.T) {
 	if code, _ := call(t, s, userMain, "POST", "/Moonfin/Settings/detailsScreenBlur", `{"detailsScreenBlur":"lots"}`, nil); code != 400 {
 		t.Fatalf("non-numeric blur = %d", code)
 	}
+	// Smart-TV still pushes the old int field, so the string field every app syncs wins.
+	call(t, s, userMain, "POST", "/Moonfin/Settings/Profile/mobile", `{"profile":{"detailsScreenBlur":"5","detailsBackdropBlur":30}}`, nil)
+	if _, got := call(t, s, userMain, "GET", "/Moonfin/Settings/detailsScreenBlur/mobile", "", nil); got["DetailsScreenBlur"] != "5" {
+		t.Fatalf("detailsScreenBlur must win over detailsBackdropBlur: %v", got)
+	}
+	call(t, s, userMain, "POST", "/Moonfin/Settings/Profile/desktop", `{"profile":{"detailsBackdropBlur":15}}`, nil)
+	if _, got := call(t, s, userMain, "GET", "/Moonfin/Settings/detailsScreenBlur/desktop", "", nil); got["DetailsScreenBlur"] != "15" {
+		t.Fatalf("an old client's detailsBackdropBlur must still be read: %v", got)
+	}
 	if _, got := call(t, s, userMain, "GET", "/Moonfin/Settings/detailsScreenOpacity", "", nil); got["DetailsScreenOpacity"] != 90.0 {
 		t.Fatalf("default opacity = %v", got)
 	}
@@ -722,7 +732,7 @@ func TestThemes(t *testing.T) {
 	if code, _ := call(t, s, adminMain, "POST", "/Moonfin/Admin/Themes", theme(t, "moonfin", "Mine"), nil); code != 400 {
 		t.Fatal("a built-in theme id must be refused")
 	}
-	big := `{"id":"big","displayName":"` + strings.Repeat("x", maxThemeBytes) + `"}`
+	big := `{"id":"big","displayName":"` + strings.Repeat("x", themes.MaxBytes) + `"}`
 	if code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/Themes", big, nil); code != 400 || !strings.Contains(fmt.Sprint(got["errors"]), "exceeds max size") {
 		t.Fatalf("an oversized theme must say it's too big: %d %v", code, got)
 	}
@@ -763,6 +773,75 @@ func TestThemes(t *testing.T) {
 	}
 	if code, _ := call(t, s, adminMain, "DELETE", "/Moonfin/Admin/Themes/t3", "", nil); code != 404 {
 		t.Fatal("deleting a missing theme must answer 404")
+	}
+}
+
+func TestThemeVersions(t *testing.T) {
+	s := newTestServer()
+	var m map[string]any
+	_ = json.Unmarshal([]byte(theme(t, "dusk", "Dusk")), &m)
+	m["schemaVersion"], m["navSurface"], m["edgeGlow"] = 2, "glass", true
+	m["layout"] = map[string]any{"tv": map[string]any{"navbarPosition": "left"}}
+	body, _ := json.Marshal(m)
+	code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/Themes", string(body), nil)
+	if _, isList := got["warnings"].([]any); code != 200 || !isList {
+		t.Fatalf("a version 2 upload must pass and list its warnings: %d %v", code, got)
+	}
+	if code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/Themes", "{nope", nil); code != 400 || got["error"] == nil || len(got["errors"].([]any)) == 0 {
+		t.Fatalf("bad JSON must answer with error and errors: %d %v", code, got)
+	}
+
+	list := func(query map[string]any) map[string]any {
+		var out []map[string]any
+		if err := json.Unmarshal(readAll(t, serve(context.Background(), s, userMain, "GET", "/Moonfin/Themes", "", query)), &out); err != nil || len(out) != 1 {
+			t.Fatalf("themes = %v %v", out, err)
+		}
+		return out[0]
+	}
+	byID := func(query map[string]any) map[string]any {
+		_, got := call(t, s, userMain, "GET", "/Moonfin/Themes/dusk", "", query)
+		return got
+	}
+	for name, got := range map[string]map[string]any{"list": list(nil), "by id": byID(nil)} {
+		if got["schemaVersion"] != 1.0 || got["transparentNavbarSurface"] != true || got["edgeGlow"] != true || got["layout"] == nil {
+			t.Errorf("%s: a 3.1 app must get the version 1 copy with every key kept, got %v", name, got)
+		}
+	}
+	for name, got := range map[string]map[string]any{"list": list(map[string]any{"schemaVersion": 2}), "by id": byID(map[string]any{"schemaVersion": "2"})} {
+		if _, added := got["transparentNavbarSurface"]; got["schemaVersion"] != 2.0 || added {
+			t.Errorf("%s: schemaVersion=2 must get the stored file, got %v", name, got)
+		}
+	}
+}
+
+func TestReservedThemeIDs(t *testing.T) {
+	s := newTestServer()
+	for _, id := range []string{"moonfin", "neon_pulse", "glass", "8bit_hero"} {
+		if code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/Themes", theme(t, id, "Mine"), nil); code != 400 || !strings.Contains(fmt.Sprint(got["errors"]), "built-in") {
+			t.Fatalf("%s must be refused as a built-in id: %d %v", id, code, got)
+		}
+	}
+
+	// A glass theme uploaded before the id was reserved.
+	ctx := context.Background()
+	set, _ := s.loadThemes(ctx)
+	set.Items = append(set.Items, themeEntry{ID: "glass", DisplayName: "Old Glass", FileName: "glass.json"})
+	set.Themes["glass"] = json.RawMessage(theme(t, "glass", "Old Glass"))
+	if err := s.saveThemes(ctx, set); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := call(t, s, userMain, "GET", "/Moonfin/Themes/glass", "", nil); code != 404 {
+		t.Fatalf("apps must never get a theme under a reserved id, got %d", code)
+	}
+	resp := serve(ctx, s, userMain, "GET", "/Moonfin/Themes", "", nil)
+	if body := strings.TrimSpace(string(readAll(t, resp))); body != "[]" {
+		t.Fatalf("the list must leave out a reserved id, got %s", body)
+	}
+	if _, admin := call(t, s, adminMain, "GET", "/Moonfin/Admin/Themes", "", nil); len(admin["items"].([]any)) != 1 {
+		t.Fatalf("admins must still see it so they can delete it: %v", admin)
+	}
+	if code, _ := call(t, s, adminMain, "DELETE", "/Moonfin/Admin/Themes/glass", "", nil); code != 200 {
+		t.Fatalf("an old upload under a reserved id must stay deletable, got %d", code)
 	}
 }
 

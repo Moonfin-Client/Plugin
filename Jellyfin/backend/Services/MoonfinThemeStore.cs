@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Moonfin.Server.Models;
 
@@ -12,13 +13,7 @@ namespace Moonfin.Server.Services;
 /// </summary>
 public sealed class MoonfinThemeStore
 {
-    private const int MaxThemeBytes = 256 * 1024;
-
-    private static readonly HashSet<string> ReservedThemeIds = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "moonfin",
-        "neon_pulse"
-    };
+    internal const int MaxThemeBytes = 256 * 1024;
 
     private static readonly SemaphoreSlim ThemeWriteLock = new(1, 1);
 
@@ -27,21 +22,24 @@ public sealed class MoonfinThemeStore
     private readonly ILogger<MoonfinThemeStore> _logger;
 
     public MoonfinThemeStore(MoonfinThemeValidator validator, ILogger<MoonfinThemeStore> logger)
+        : this(validator, logger, Path.Combine(MoonfinPlugin.ResolveDataFolderPath(), "themes"))
+    {
+    }
+
+    internal MoonfinThemeStore(MoonfinThemeValidator validator, ILogger<MoonfinThemeStore> logger, string themesPath)
     {
         _validator = validator;
         _logger = logger;
-
-        var root = MoonfinPlugin.Instance?.DataFolderPath
-            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Jellyfin", "plugins", "Moonfin");
-        _themesPath = Path.Combine(root, "themes");
+        _themesPath = Path.GetFullPath(themesPath);
 
         EnsureDirectory();
     }
 
     /// <summary>
-    /// List all uploaded theme payloads for client sync consumption.
+    /// List all uploaded theme payloads for client sync consumption. With asVersion1 each theme
+    /// comes as the version 1 copy that 3.1 apps read.
     /// </summary>
-    public async Task<IReadOnlyList<JsonElement>> ListThemesAsync()
+    public async Task<IReadOnlyList<JsonElement>> ListThemesAsync(bool asVersion1 = false)
     {
         EnsureDirectory();
 
@@ -51,9 +49,10 @@ public sealed class MoonfinThemeStore
         if (index.Count == 0)
         {
             foreach (var path in Directory.EnumerateFiles(_themesPath, "*.json", SearchOption.TopDirectoryOnly)
+                .Where(path => !MoonfinThemeValidator.IsReservedThemeId(Path.GetFileNameWithoutExtension(path)))
                 .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
             {
-                var theme = await ReadThemeFileAsync(path).ConfigureAwait(false);
+                var theme = await ReadThemeFileAsync(path, asVersion1).ConfigureAwait(false);
                 if (theme.HasValue)
                 {
                     result.Add(theme.Value);
@@ -65,8 +64,14 @@ public sealed class MoonfinThemeStore
 
         foreach (var item in index.OrderBy(entry => entry.DisplayName, StringComparer.OrdinalIgnoreCase))
         {
+            // An upload from before an id was reserved stays listed for admins to delete, but apps never get it.
+            if (MoonfinThemeValidator.IsReservedThemeId(item.Id))
+            {
+                continue;
+            }
+
             var path = ResolveThemePath(item);
-            var theme = await ReadThemeFileAsync(path).ConfigureAwait(false);
+            var theme = await ReadThemeFileAsync(path, asVersion1).ConfigureAwait(false);
             if (theme.HasValue)
             {
                 result.Add(theme.Value);
@@ -80,22 +85,22 @@ public sealed class MoonfinThemeStore
     }
 
     /// <summary>
-    /// Get one uploaded theme payload by ID.
+    /// Get one uploaded theme payload by ID, as its version 1 copy when asVersion1 is set.
     /// </summary>
-    public async Task<JsonElement?> GetThemeAsync(string themeId)
+    public async Task<JsonElement?> GetThemeAsync(string themeId, bool asVersion1 = false)
     {
         EnsureDirectory();
 
         var normalizedId = NormalizeThemeId(themeId);
-        if (string.IsNullOrEmpty(normalizedId))
+        if (!MoonfinThemeValidator.IsValidThemeId(normalizedId) || MoonfinThemeValidator.IsReservedThemeId(normalizedId))
         {
             return null;
         }
 
         var indexEntry = GetIndexEntries().FirstOrDefault(entry => string.Equals(entry.Id, normalizedId, StringComparison.OrdinalIgnoreCase));
-        var path = indexEntry != null ? ResolveThemePath(indexEntry) : Path.Combine(_themesPath, normalizedId + ".json");
+        var path = indexEntry != null ? ResolveThemePath(indexEntry) : ThemeFilePath(normalizedId + ".json");
 
-        return await ReadThemeFileAsync(path).ConfigureAwait(false);
+        return await ReadThemeFileAsync(path, asVersion1).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -114,24 +119,19 @@ public sealed class MoonfinThemeStore
     /// <summary>
     /// Save or replace an uploaded theme.
     /// </summary>
-    public async Task<(UploadedThemeEntry? Entry, IReadOnlyList<string> Errors)> SaveThemeAsync(JsonElement themePayload, Guid? uploadedByUserId)
+    public async Task<(UploadedThemeEntry? Entry, IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings)> SaveThemeAsync(JsonElement themePayload, Guid? uploadedByUserId)
     {
-        var validation = _validator.Validate(themePayload);
-        if (!validation.IsValid)
-        {
-            return (null, validation.Errors);
-        }
-
-        if (ReservedThemeIds.Contains(validation.ThemeId))
-        {
-            return (null, ["id conflicts with a protected built-in theme."]);
-        }
-
         var rawJson = themePayload.GetRawText();
         var utf8Bytes = Encoding.UTF8.GetBytes(rawJson);
         if (utf8Bytes.Length > MaxThemeBytes)
         {
-            return (null, [$"Theme JSON exceeds max size ({MaxThemeBytes} bytes)."]);
+            return (null, [$"Theme JSON exceeds max size ({MaxThemeBytes} bytes)."], []);
+        }
+
+        var validation = _validator.Validate(themePayload);
+        if (!validation.IsValid)
+        {
+            return (null, validation.Errors, []);
         }
 
         var checksum = Convert.ToHexString(SHA256.HashData(utf8Bytes)).ToLowerInvariant();
@@ -144,7 +144,7 @@ public sealed class MoonfinThemeStore
         await ThemeWriteLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            await File.WriteAllTextAsync(targetPath, rawJson).ConfigureAwait(false);
+            await AtomicFile.WriteAllTextAsync(targetPath, rawJson).ConfigureAwait(false);
 
             var config = MoonfinPlugin.Instance?.Configuration;
             if (config == null)
@@ -158,7 +158,7 @@ public sealed class MoonfinThemeStore
                     UploadedAtUtc = uploadTime,
                     UploadedByUserId = uploadedByUserId?.ToString(),
                     ChecksumSha256 = checksum
-                }, Array.Empty<string>());
+                }, Array.Empty<string>(), validation.Warnings);
             }
 
             config.UploadedThemes ??= new List<UploadedThemeEntry>();
@@ -182,12 +182,12 @@ public sealed class MoonfinThemeStore
 
             PersistPluginConfiguration(config);
 
-            return (CloneEntry(existing), Array.Empty<string>());
+            return (CloneEntry(existing), Array.Empty<string>(), validation.Warnings);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to save theme {ThemeId}", validation.ThemeId);
-            return (null, ["Failed to save theme file."]);
+            return (null, ["Failed to save theme file."], []);
         }
         finally
         {
@@ -200,8 +200,9 @@ public sealed class MoonfinThemeStore
     /// </summary>
     public async Task<bool> DeleteThemeAsync(string themeId)
     {
+        // Reserved ids stay deletable, so an admin can remove an upload from before they were reserved.
         var normalizedId = NormalizeThemeId(themeId);
-        if (string.IsNullOrEmpty(normalizedId))
+        if (!MoonfinThemeValidator.IsValidThemeId(normalizedId))
         {
             return false;
         }
@@ -220,12 +221,13 @@ public sealed class MoonfinThemeStore
                     string.Equals(entry.Id, normalizedId, StringComparison.OrdinalIgnoreCase));
             }
 
-            var path = match != null ? ResolveThemePath(match) : Path.Combine(_themesPath, normalizedId + ".json");
+            var path = match != null ? ResolveThemePath(match) : ThemeFilePath(normalizedId + ".json");
             var removedAny = false;
 
-            if (File.Exists(path))
+            if (path != null && File.Exists(path))
             {
                 File.Delete(path);
+                AtomicFile.DeleteWithSidecars(path);
                 removedAny = true;
             }
 
@@ -248,9 +250,9 @@ public sealed class MoonfinThemeStore
         }
     }
 
-    private async Task<JsonElement?> ReadThemeFileAsync(string path)
+    private async Task<JsonElement?> ReadThemeFileAsync(string? path, bool asVersion1)
     {
-        if (!File.Exists(path))
+        if (path == null || !File.Exists(path))
         {
             return null;
         }
@@ -258,7 +260,7 @@ public sealed class MoonfinThemeStore
         try
         {
             var json = await File.ReadAllTextAsync(path).ConfigureAwait(false);
-            using var doc = JsonDocument.Parse(json);
+            using var doc = JsonDocument.Parse(asVersion1 ? ToVersion1(json) : json);
             return doc.RootElement.Clone();
         }
         catch (Exception ex)
@@ -266,6 +268,27 @@ public sealed class MoonfinThemeStore
             _logger.LogWarning(ex, "Failed to parse theme JSON at {ThemePath}", path);
             return null;
         }
+    }
+
+    /// <summary>
+    /// The version 1 copy SCHEMA.md describes. Every key stays, so 3.1 apps keep the colors and
+    /// skip what they don't know.
+    /// </summary>
+    internal static string ToVersion1(string json)
+    {
+        if (JsonNode.Parse(json) is not JsonObject theme)
+        {
+            return json;
+        }
+
+        theme["schemaVersion"] = 1;
+        var navSurface = theme["navSurface"] is JsonValue value && value.TryGetValue<string>(out var surface) ? surface : null;
+        if (navSurface is "transparent" or "glass" && !theme.ContainsKey("transparentNavbarSurface"))
+        {
+            theme["transparentNavbarSurface"] = true;
+        }
+
+        return theme.ToJsonString();
     }
 
     private static UploadedThemeEntry CloneEntry(UploadedThemeEntry source)
@@ -315,12 +338,23 @@ public sealed class MoonfinThemeStore
         }
     }
 
-    private string ResolveThemePath(UploadedThemeEntry entry)
+    private string? ResolveThemePath(UploadedThemeEntry entry)
     {
         var fileName = string.IsNullOrWhiteSpace(entry.FileName)
             ? entry.Id + ".json"
             : entry.FileName;
-        return Path.Combine(_themesPath, fileName);
+        return ThemeFilePath(fileName);
+    }
+
+    /// <summary>
+    /// The full path of a file directly inside the themes folder, or null when the name would
+    /// resolve anywhere else.
+    /// </summary>
+    private string? ThemeFilePath(string fileName)
+    {
+        var path = Path.GetFullPath(Path.Combine(_themesPath, fileName));
+        var folder = Path.GetDirectoryName(path);
+        return string.Equals(folder, Path.TrimEndingDirectorySeparator(_themesPath), StringComparison.Ordinal) ? path : null;
     }
 
     private List<UploadedThemeEntry> GetIndexEntries()
