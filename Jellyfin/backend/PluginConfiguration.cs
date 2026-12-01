@@ -74,8 +74,8 @@ public class PluginConfiguration : BasePluginConfiguration, IGamesConfig
     public int CalendarCacheMinutes { get; set; } = 5;
 
     /// <summary>
-    /// Also reads the 4K Sonarr and Radarr servers set up in Seerr for the calendar. When Seerr only
-    /// has 4K servers they're read either way.
+    /// Also reads the 4K Sonarr and Radarr servers set up in Seerr for the calendar. When Seerr has
+    /// only 4K servers for Sonarr or for Radarr, those are read either way.
     /// </summary>
     public bool ArrInclude4kServers { get; set; } = true;
 
