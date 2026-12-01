@@ -604,7 +604,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         { parent: 'DefaultDetailScreenStyle', off: ['classic', 'spotlight', 'nouveau', 'minimalist', 'stage', 'premiere', 'quickLook', 'frost'], fields: ['DefaultDetailExpandedTabs'] },
         { parent: 'DefaultThemeMusicEnabled', fields: ['DefaultThemeMusicVolume', 'DefaultThemeMusicOnHomeRows', 'DefaultThemeMusicLoop'] },
         { parent: 'DefaultSubtitleMode', off: ['none'], fields: ['DefaultDefaultSubtitleLanguage', 'DefaultFallbackSubtitleLanguage', 'DefaultPreferSdhSubtitles', 'DefaultPreferTextSubtitles', 'DefaultPreferExternalSubtitles'] },
-        { parent: 'DefaultQuickSubtitleToggle', fields: ['DefaultQuickSubtitleToggleToast'] },
         { parent: 'DefaultSegmentActionOutro', off: ['doNothing', 'skip'], fields: ['DefaultReplaceSkipOutroWithNextUp'] },
         { parent: ['DefaultSegmentActionIntro', 'DefaultSegmentActionRecap', 'DefaultSegmentActionPreview', 'DefaultSegmentActionCommercial', 'DefaultSegmentActionOutro'], off: ['doNothing', 'skip'], fields: ['DefaultMediaSegmentAutoHide'] },
         { parent: 'DefaultCinemaModeEnabled', fields: ['DefaultCinemaModeEpisodesEnabled'] }
