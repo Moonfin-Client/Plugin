@@ -29,8 +29,21 @@ Link related issues or tickets separated by commas.
 - [ ] Seerr integration
 - [ ] Games / Emulators
 - [ ] Custom home rows
+- [ ] Watch Parties
+- [ ] Calendar (Sonarr / Radarr)
+- [ ] Smart Search
+- [ ] Anime markers
+- [ ] Themes
+- [ ] Server messages
 - [ ] Web Client (Go to Moonfin-Core repo)
 - [ ] Other / shared
+
+## Server
+- [ ] Jellyfin
+- [ ] Emby
+- [ ] Plex (Moonbase for Plex)
+- [ ] Silo
+- [ ] Not server-specific
 
 ## Changes Made
 List the key changes included in this PR.
@@ -55,7 +68,7 @@ Does this need matching changes in a client repo (Core, Smart-TV, Roku)?
 ## Testing
 Describe how this change was tested.
 
-- [ ] Built the plugin and deployed to a Jellyfin server
+- [ ] Built Moonbase and installed it on a server (which one:)
 - [ ] Verified against a live client (which one:)
 - [ ] Manual testing completed
 - [ ] Not tested (explain why):
@@ -70,7 +83,10 @@ Include config page screenshots or request/response samples where relevant.
 
 ## Checklist
 - [ ] Code builds successfully
+- [ ] Tests pass (`dotnet test` for each plugin you touched, `make test` in `Go/` for Plex and Silo)
+- [ ] Jellyfin and Emby both got the change, or the description says why one didn't
 - [ ] Code follows project style and conventions
 - [ ] No unnecessary commented-out code
 - [ ] No new warnings introduced
 - [ ] Any new setting keys match the client-side keys exactly
+- [ ] If an AI assistant helped, the description says so

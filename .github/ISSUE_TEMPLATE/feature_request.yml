@@ -35,6 +35,12 @@ body:
         - Seerr integration
         - Games / Emulators
         - Custom home rows
+        - Watch Parties
+        - Calendar (Sonarr / Radarr)
+        - Smart Search
+        - Anime markers
+        - Themes
+        - Server messages
         - Web Client (Go to Moonfin-Core)
         - Other / not sure
     validations:
@@ -45,10 +51,13 @@ body:
     attributes:
       label: Server
       description: Which server(s) does this apply to?
+      multiple: true
       options:
         - Jellyfin
         - Emby
-        - Both / Not server-specific
+        - Plex (Moonbase for Plex)
+        - Silo
+        - All / Not server-specific
     validations:
       required: true
 

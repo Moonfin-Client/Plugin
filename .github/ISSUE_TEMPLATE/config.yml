@@ -3,3 +3,12 @@ contact_links:
   - name: Questions / Discussion
     url: https://github.com/Moonfin-Client/Plugin/discussions
     about: Please ask usage questions here instead of opening an issue.
+  - name: Phone, tablet, desktop, Android TV, Fire TV (Fire OS), Apple TV or web app
+    url: https://github.com/Moonfin-Client/Moonfin-Core/issues/new/choose
+    about: A problem in the app itself rather than on the server goes in the Moonfin-Core repo.
+  - name: Samsung, LG, Fire TV (Vega OS) or Xbox app
+    url: https://github.com/Moonfin-Client/Smart-TV/issues/new/choose
+    about: A problem in one of those apps goes in the Smart-TV repo.
+  - name: Roku app
+    url: https://github.com/Moonfin-Client/Roku/issues/new/choose
+    about: A problem in the Roku app goes in the Roku repo.
