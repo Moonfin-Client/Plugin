@@ -70,6 +70,11 @@ namespace Emby.Plugins.Moonfin.Api
                 // Emby ends a failed response as if it were complete. With no Content-Length, the
                 // browser would cache the cut-off file, so this drops the connection instead.
                 response.OutputWriter.Complete(ex);
+
+                // Frees the compressor now that the response is over. It can fail trying to write
+                // its ending, which shouldn't hide the real error.
+                try { await compressed.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception) { }
                 throw;
             }
         }
