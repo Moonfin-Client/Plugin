@@ -141,7 +141,7 @@ func (s *Server) handleBadgeItems(w http.ResponseWriter, r *http.Request) {
 	catalog, ok := s.catalog.(BadgeCatalog)
 	if len(rules) == 0 || !ok {
 		// Lets a client stop asking while this viewer has no rules.
-		writeJSON(w, http.StatusOK, M{"enabled": false, "version": version, "items": M{}})
+		writeJSON(w, http.StatusOK, M{"enabled": false, "version": version, "defaults": defaults.look(), "items": M{}})
 		return
 	}
 	items := M{}

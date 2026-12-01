@@ -66,9 +66,6 @@ namespace Emby.Plugins.Moonfin.Api
         private static string LabelStyleOf(PluginConfiguration? configuration) =>
             string.IsNullOrEmpty(configuration?.AnimeAudioLabelStyle) ? "full" : configuration!.AnimeAudioLabelStyle;
 
-        private static string PosterLookOf(PluginConfiguration? configuration) =>
-            configuration?.AnimeMarkerPosterLook == "original" ? "original" : "labels";
-
         private static TimeSpan CacheMaxAge =>
             TimeSpan.FromDays(Math.Max(1, Plugin.Instance?.Configuration?.AnimeMarkerMaxAgeDays ?? 30));
 
@@ -207,8 +204,7 @@ namespace Emby.Plugins.Moonfin.Api
                     pair => new { audio = AnimeAudioClassifier.Collapse(pair.Value, separateDualAudio) }),
 
                 placement = PlacementOf(configuration),
-                labelStyle = LabelStyleOf(configuration),
-                posterLook = PosterLookOf(configuration)
+                labelStyle = LabelStyleOf(configuration)
             });
         }
 
@@ -294,7 +290,7 @@ namespace Emby.Plugins.Moonfin.Api
                 $"{notCandidate} outside the chosen libraries or not anime, {noAudioTags} with no audio language tags, " +
                 $"{notFound} unknown ids)");
 
-            return Json(new { enabled = true, items = answer, placement = PlacementOf(configuration), labelStyle = LabelStyleOf(configuration), posterLook = PosterLookOf(configuration) });
+            return Json(new { enabled = true, items = answer, placement = PlacementOf(configuration), labelStyle = LabelStyleOf(configuration) });
         }
 
         /// <summary>

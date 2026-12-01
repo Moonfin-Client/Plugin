@@ -188,12 +188,6 @@ namespace Emby.Plugins.Moonfin
         /// <summary>"full" or "short" wording for the Anime markers pills.</summary>
         public string AnimeAudioLabelStyle { get; set; } = "full";
 
-        /// <summary>
-        /// How a client draws the anime pills over posters: "labels" in the poster labels' look,
-        /// or "original" in the pills' own look. The server only passes it along to clients.
-        /// </summary>
-        public string AnimeMarkerPosterLook { get; set; } = "labels";
-
         public bool AnimeMarkerShowFiller { get; set; } = true;
 
         public bool AnimeMarkerShowMixed { get; set; } = true;

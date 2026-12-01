@@ -67,7 +67,7 @@ namespace Emby.Plugins.Moonfin.Api
             if (rules.Count == 0)
             {
                 // Lets a client stop asking while this viewer has no rules.
-                return Json(new { enabled = false, version, items = new Dictionary<string, object>() });
+                return Json(new { enabled = false, version, defaults = LookOf(defaults), items = new Dictionary<string, object>() });
             }
 
             // No ids asks only whether this viewer gets any label, so a client can hide a

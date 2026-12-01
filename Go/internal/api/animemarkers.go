@@ -103,18 +103,8 @@ type animeSettings struct {
 	libraries             []string
 	maxAge                time.Duration
 	placement, labelStyle string
-	// posterLook is "labels" or "original": how clients draw the pills over posters.
-	posterLook string
-	shown      map[anime.Kind]bool
-	recap      bool
-}
-
-// posterLookOf keeps the poster pill look to the two values clients know.
-func posterLookOf(v any) string {
-	if str(v) == "original" {
-		return "original"
-	}
-	return "labels"
+	shown                 map[anime.Kind]bool
+	recap                 bool
 }
 
 // animeSettings reads the section's settings and turns the debug log on or off to match.
@@ -129,7 +119,6 @@ func (s *Server) animeSettings(ctx context.Context) animeSettings {
 		movies: on("AnimeAudioMarkersMovies"), separateDualAudio: on("AnimeAudioSeparateDualAudio"), trustLibraries: on("AnimeAudioTrustSelectedLibraries"),
 		maxAge:    time.Duration(max(1, wholeNumber(c["AnimeMarkerMaxAgeDays"], 30))) * 24 * time.Hour,
 		placement: cmp.Or(str(c["AnimeMarkerPlacement"]), "below"), labelStyle: cmp.Or(str(c["AnimeAudioLabelStyle"]), "full"),
-		posterLook: posterLookOf(c["AnimeMarkerPosterLook"]),
 		shown: map[anime.Kind]bool{anime.Filler: c["AnimeMarkerShowFiller"] != false, anime.Mixed: c["AnimeMarkerShowMixed"] != false,
 			anime.MangaCanon: on("AnimeMarkerShowMangaCanon"), anime.AnimeCanon: on("AnimeMarkerShowAnimeCanon")},
 		recap: c["AnimeMarkerShowRecap"] != false,
@@ -224,7 +213,7 @@ func (s *Server) handleAnimeSeries(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, M{
 		"enabled": true, "matched": result.slug != "", "slug": nilIfEmpty(result.slug), "title": nilIfEmpty(result.title),
 		"pending": result.pending, "recapKnown": result.recapKnown, "episodes": out, "seasons": seasons,
-		"placement": set.placement, "labelStyle": set.labelStyle, "posterLook": set.posterLook,
+		"placement": set.placement, "labelStyle": set.labelStyle,
 	})
 }
 
@@ -330,7 +319,7 @@ func (s *Server) handleAnimeItems(w http.ResponseWriter, r *http.Request) {
 	s.anime.src.Log.Printf("items  asked about %d, answered %d (skipped: %d series/folders, %d movies with the movie option off, "+
 		"%d outside the chosen libraries or not anime, %d with no audio language tags, %d unknown ids)",
 		len(ids), len(answer), seriesOrFolder, moviesSkipped, notCandidate, noAudioTags, notFound)
-	writeJSON(w, http.StatusOK, M{"enabled": true, "items": answer, "placement": set.placement, "labelStyle": set.labelStyle, "posterLook": set.posterLook})
+	writeJSON(w, http.StatusOK, M{"enabled": true, "items": answer, "placement": set.placement, "labelStyle": set.labelStyle})
 }
 
 // handleAnimeDiagnostics says how many series matched a show, how many wait on

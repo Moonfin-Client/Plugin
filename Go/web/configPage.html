@@ -5572,20 +5572,9 @@
                             </select>
                             <div class="fieldDescription">
                                 Full wording is longer while on Phones and Tablets a shorter label fits better.
+                                The pills are drawn in the default poster label style, so they match the labels
+                                on posters and thumbnails.
                             </div>
-                        </div>
-                        <div class="inputContainer">
-                            <label class="inputLabel inputLabelUnfocused" for="AnimeMarkerPosterLook">Pill look on posters</label>
-                            <select is="emby-select" id="AnimeMarkerPosterLook">
-                                <option value="labels">Follow the poster labels</option>
-                                <option value="original">Original anime look</option>
-                            </select>
-                            <div class="fieldDescription">
-                                Following the poster labels draws the pills on posters in the same style, shape, size and
-                                opacity as the labels beside them. The original look keeps the anime pills' own look.
-                                Episode lists and detail pages always use the outlined pills.
-                            </div>
-                            <div id="AnimeMarkerPosterLookPreview" aria-hidden="true" style="margin-top:0.6em;"></div>
                         </div>
                         <div class="inputContainer">
                             <label class="inputLabel inputLabelUnfocused" for="AnimeMarkerPlacement">Where to put the pills</label>
@@ -6603,7 +6592,7 @@
                 { parent: 'LiveTvDetectIncompleteRecordings', fields: ['LiveTvAutoRecordCompleteShowing', 'LiveTvDeleteIncompleteCopies', 'LiveTvIncompleteThresholdPercent'] },
                 { parent: 'AnimeMarkersEnabled', fields: ['AnimeMarkerRecapLookup', 'AnimeMarkerShowFiller', 'AnimeMarkerMaxAgeDays'] },
                 { parent: 'AnimeAudioMarkersEnabled', fields: ['AnimeAudioMarkersMovies', 'AnimeAudioSeparateDualAudio', 'AnimeAudioLabelStyle'] },
-                { parent: ['AnimeMarkersEnabled', 'AnimeAudioMarkersEnabled'], fields: ['AnimeMarkerLibraryPicker', 'AnimeAudioTrustSelectedLibraries', 'AnimeMarkerPlacement', 'AnimeMarkerPosterLook', 'AnimeMarkerDiagBtn', 'AnimeMarkerPreviewName', 'AnimeMarkerVerboseLogging', 'AnimeMarkerLogBtn'] },
+                { parent: ['AnimeMarkersEnabled', 'AnimeAudioMarkersEnabled'], fields: ['AnimeMarkerLibraryPicker', 'AnimeAudioTrustSelectedLibraries', 'AnimeMarkerPlacement', 'AnimeMarkerDiagBtn', 'AnimeMarkerPreviewName', 'AnimeMarkerVerboseLogging', 'AnimeMarkerLogBtn'] },
                 { parent: 'GamesEnabled', fields: ['GameCoresStatus', 'GameCoresFile', 'GameLibraryPicker', 'GamesRommUrl', 'GamesRommToken', 'GamesRommLibraryId', 'GamesRommTestBtn'] },
                 { parent: 'DefaultNavbarPosition', off: ['top', 'left'], fields: ['DefaultBottomNavbarStyle', 'DefaultBottomNavbarTab1'] },
                 { parent: 'DefaultNavbarPosition', off: ['left', 'bottom'], fields: ['DefaultTopNavbarStyle'] },
@@ -10294,30 +10283,7 @@
                 return rule.UserIds.length + ' of ' + labelUsers.length + ' selected';
             }
 
-            // The Anime markers poster pill beside a label in the default look above, drawn the way the
-            // apps draw it for the pick in "Pill look on posters".
-            function renderAnimePosterLookPreview() {
-                var box = document.querySelector('#AnimeMarkerPosterLookPreview');
-                if (!box) {
-                    return;
-                }
-                var pick = document.querySelector('#AnimeMarkerPosterLook');
-                var wording = document.querySelector('#AnimeAudioLabelStyle');
-                var text = wording && wording.value === 'short' ? 'Dub' : 'Dubbed';
-                var d = posterBadgeDefaults;
-                var labelLook = { color: '#0284c7', style: d.Style, shape: d.Shape, size: d.Size, opacity: d.Opacity };
-                var pill = pick && pick.value === 'original'
-                    ? '<span style="display:inline-block;background:#238636;color:#ffffff;font-size:10px;font-weight:700;letter-spacing:0.5px;padding:2px 6px;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,0.35);">' + text.toUpperCase() + '</span>'
-                    : '<span class="labelsBadge" style="' + labelBadgeCss(Object.assign({}, labelLook, { color: '#238636' }), 11) + '">' + text + '</span>';
-                box.innerHTML = '<div style="position:relative;width:96px;height:140px;border-radius:6px;overflow:hidden;background:linear-gradient(160deg,#3b4a6b,#1b2133 60%,#0d0f17);">'
-                    + '<div style="position:absolute;top:6px;left:6px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;">'
-                    + pill
-                    + '<span class="labelsBadge" style="' + labelBadgeCss(labelLook, 11) + '">1080p</span>'
-                    + '</div></div>';
-            }
-            
             function renderLabelPreview() {
-                renderAnimePosterLookPreview();
                 var poster = document.querySelector('#LabelsPoster');
                 if (!poster) {
                     return;
@@ -10708,13 +10674,6 @@
                     renderLabelPreview();
                     if (labelTestItem) {
                         scheduleLabelTest();
-                    }
-                });
-
-                ['#AnimeMarkerPosterLook', '#AnimeAudioLabelStyle'].forEach(function(id) {
-                    var field = page.querySelector(id);
-                    if (field) {
-                        field.addEventListener('change', function() { renderAnimePosterLookPreview(); });
                     }
                 });
 
@@ -11842,8 +11801,6 @@
                     document.querySelector('#AnimeAudioTrustSelectedLibraries').checked = config.AnimeAudioTrustSelectedLibraries === true;
                     document.querySelector('#AnimeMarkerPlacement').value = config.AnimeMarkerPlacement || 'below';
                     document.querySelector('#AnimeAudioLabelStyle').value = config.AnimeAudioLabelStyle || 'full';
-                    document.querySelector('#AnimeMarkerPosterLook').value = config.AnimeMarkerPosterLook === 'original' ? 'original' : 'labels';
-                    renderAnimePosterLookPreview();
                     document.querySelector('#AnimeMarkerShowFiller').checked = config.AnimeMarkerShowFiller !== false;
                     document.querySelector('#AnimeMarkerShowMixed').checked = config.AnimeMarkerShowMixed !== false;
                     document.querySelector('#AnimeMarkerShowRecap').checked = config.AnimeMarkerShowRecap !== false;
@@ -12802,7 +12759,6 @@
                         config.AnimeAudioTrustSelectedLibraries = document.querySelector('#AnimeAudioTrustSelectedLibraries').checked;
                         config.AnimeMarkerPlacement = document.querySelector('#AnimeMarkerPlacement').value || 'below';
                         config.AnimeAudioLabelStyle = document.querySelector('#AnimeAudioLabelStyle').value || 'full';
-                        config.AnimeMarkerPosterLook = document.querySelector('#AnimeMarkerPosterLook').value || 'labels';
                         config.AnimeMarkerShowFiller = document.querySelector('#AnimeMarkerShowFiller').checked;
                         config.AnimeMarkerShowMixed = document.querySelector('#AnimeMarkerShowMixed').checked;
                         config.AnimeMarkerShowRecap = document.querySelector('#AnimeMarkerShowRecap').checked;

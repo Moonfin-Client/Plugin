@@ -57,8 +57,9 @@ public class PosterBadgesController : ControllerBase
         var version = PosterBadgeMatcher.Version(config?.PosterBadgeRules, defaults);
         if (rules.Count == 0)
         {
-            // Lets a client stop asking while this viewer has no rules.
-            return Ok(new { enabled = false, version, items = new Dictionary<string, object>() });
+            // Lets a client stop asking while this viewer has no rules. The look still goes
+            // out, since the apps draw their own labels, like the anime pills, in it.
+            return Ok(new { enabled = false, version, defaults = LookOf(defaults), items = new Dictionary<string, object>() });
         }
 
         // No ids asks only whether this viewer gets any label, so a client can hide a
