@@ -626,6 +626,12 @@ public class MoonfinSettingsProfile
     [JsonPropertyName("preferExternalSubtitles")]
     public bool? PreferExternalSubtitles { get; set; }
 
+    [JsonPropertyName("quickSubtitleToggle")]
+    public bool? QuickSubtitleToggle { get; set; }
+
+    [JsonPropertyName("quickSubtitleToggleToast")]
+    public bool? QuickSubtitleToggleToast { get; set; }
+
     [JsonPropertyName("subtitlesUseEmbeddedStyles")]
     public bool? SubtitlesUseEmbeddedStyles { get; set; }
 
