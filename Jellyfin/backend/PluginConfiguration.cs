@@ -74,9 +74,8 @@ public class PluginConfiguration : BasePluginConfiguration, IGamesConfig
     public int CalendarCacheMinutes { get; set; } = 5;
 
     /// <summary>
-    /// Also reads the 4K Sonarr and Radarr servers set up in Seerr for the calendar and the download
-    /// queue. When Seerr only has 4K servers they're read either way. The stuck download check
-    /// always reads every server.
+    /// Also reads the 4K Sonarr and Radarr servers set up in Seerr for the calendar. When Seerr only
+    /// has 4K servers they're read either way.
     /// </summary>
     public bool ArrInclude4kServers { get; set; } = true;
 

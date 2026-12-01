@@ -373,7 +373,7 @@ public class SeerrProxyController : ControllerBase
 
     /// <summary>
     /// Drops a stuck Radarr download, blocklists the release and lets Radarr grab another one.
-    /// server is the queue item's server id; without it the Radarr holding the id is used.
+    /// server is the queue item's server id. Without it the Radarr holding the id is used.
     /// </summary>
     [HttpDelete("Radarr/Queue/{id:int}")]
     [Authorize(Policy = "RequiresElevation")]
@@ -383,7 +383,7 @@ public class SeerrProxyController : ControllerBase
     /// <summary>
     /// Drops a stuck Sonarr download, blocklists the release and lets Sonarr grab another one. Every
     /// episode of a season pack goes with it, since they share one download. server is the queue
-    /// item's server id; without it the Sonarr holding the id is used.
+    /// item's server id. Without it the Sonarr holding the id is used.
     /// </summary>
     [HttpDelete("Sonarr/Queue/{id:int}")]
     [Authorize(Policy = "RequiresElevation")]

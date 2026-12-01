@@ -295,7 +295,7 @@ public static class ArrCalendarMerge
 public static class ArrQueueMerge
 {
     /// <summary>
-    /// answers[i] is servers[i]'s answer; servers[0] is the primary. A single server's answer is
+    /// answers[i] is servers[i]'s answer, and servers[0] is the primary. A single server's answer is
     /// handed back untouched.
     /// </summary>
     public static ArrAnswer Combine(IReadOnlyList<ArrServerInfo> servers, IReadOnlyList<ArrAnswer> answers, bool isAdmin)

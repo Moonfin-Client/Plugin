@@ -60,11 +60,8 @@ public sealed class StuckQueue
 
     public JsonArray Records { get; }
 
-    /// <summary>The servers that couldn't be read; null stands for the primary.</summary>
+    /// <summary>The servers that couldn't be read. Null stands for the primary.</summary>
     public IReadOnlyList<string?> Unread { get; }
-
-    /// <summary>One server's whole queue, or null when it couldn't be read.</summary>
-    public static StuckQueue? Whole(JsonArray? records) => records == null ? null : new StuckQueue(records, Array.Empty<string?>());
 }
 
 /// <summary>A download that has been stuck long enough to tell people about.</summary>
@@ -401,15 +398,6 @@ public static class StuckDownloads
 
         return unread.Count == servers.Count ? null : new StuckQueue(all, unread);
     }
-
-    /// <summary>One whole queue per service, as a single server gives it.</summary>
-    internal static (Dictionary<string, StuckDownloadRecord> Next, List<StuckDownload> Due) Scan(
-        IReadOnlyDictionary<string, StuckDownloadRecord> previous,
-        JsonArray? radarr,
-        JsonArray? sonarr,
-        DateTime now,
-        TimeSpan stalledThreshold) =>
-        Scan(previous, StuckQueue.Whole(radarr), StuckQueue.Whole(sonarr), now, stalledThreshold);
 
     /// <summary>
     /// The store after this check, and the downloads to notify now. A null queue couldn't be read,

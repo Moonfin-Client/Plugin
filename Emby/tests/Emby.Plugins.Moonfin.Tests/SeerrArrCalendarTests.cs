@@ -39,7 +39,7 @@ public class SeerrArrCalendarTests
             ]
             """);
 
-        Assert.Equal("main", SeerrSessionService.SelectArrServer(servers).GetProperty("name").GetString());
+        Assert.Equal("main", ArrServers.Order(servers, include4k: true)[0].Element.GetProperty("name").GetString());
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public class SeerrArrCalendarTests
     {
         var servers = Json("""[{ "name": "only", "is4k": true }]""");
 
-        Assert.Equal("only", SeerrSessionService.SelectArrServer(servers).GetProperty("name").GetString());
+        Assert.Equal("only", ArrServers.Order(servers, include4k: true)[0].Element.GetProperty("name").GetString());
     }
 
     [Fact]

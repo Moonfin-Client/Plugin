@@ -616,7 +616,7 @@ namespace Emby.Plugins.Moonfin.Services
         public Task<SeerrProxyResponse> GetArrCalendarAsync(string service, DateTime start, DateTime end, bool unmonitored, int cacheMinutes)
         {
             var isSonarr = string.Equals(service, "sonarr", StringComparison.OrdinalIgnoreCase);
-            var include4k = Include4kServers;
+            var include4k = Plugin.Instance?.Configuration?.ArrInclude4kServers ?? true;
             return CalendarCache.GetOrFetchAsync(
                 ArrCalendarWindow.CacheKey(isSonarr, start, end, unmonitored, include4k),
                 cacheMinutes,
@@ -627,8 +627,6 @@ namespace Emby.Plugins.Moonfin.Services
 
         // The arr's own answer, shared by every user. Each user's annotation runs on top of it.
         private ArrCalendarCache<SeerrProxyResponse> CalendarCache { get; } = new ArrCalendarCache<SeerrProxyResponse>();
-
-        private static bool Include4kServers => Plugin.Instance?.Configuration?.ArrInclude4kServers ?? true;
 
         private async Task<SeerrProxyResponse> FetchArrCalendarFromSeerrAsync(string service, bool isSonarr, bool include4k, string query)
         {
@@ -656,13 +654,15 @@ namespace Emby.Plugins.Moonfin.Services
         }
 
         /// <summary>
-        /// The queue entries for one title on every Radarr or Sonarr set up in Seerr, read through the
-        /// same Seerr connection as the calendar. Never cached, since a download's state is what's being asked.
+        /// The queue entries for one title on every regular Radarr or Sonarr set up in Seerr, read through
+        /// the same Seerr connection as the calendar. The apps only show download status on HD requests,
+        /// so 4K servers are left out unless Seerr has nothing else. Never cached, since a download's
+        /// state is what's being asked.
         /// </summary>
         public async Task<SeerrProxyResponse> GetArrQueueAsync(string service, string? titleId, bool isAdmin)
         {
             var isSonarr = string.Equals(service, "sonarr", StringComparison.OrdinalIgnoreCase);
-            var (servers, error) = await ResolveArrServersAsync(service, isSonarr, Include4kServers).ConfigureAwait(false);
+            var (servers, error) = await ResolveArrServersAsync(service, isSonarr, include4k: false).ConfigureAwait(false);
             if (servers == null) return QueueError(error!);
 
             var answers = await Task.WhenAll(servers.Select(server =>
@@ -672,14 +672,14 @@ namespace Emby.Plugins.Moonfin.Services
 
         /// <summary>
         /// Drops a stuck download, blocklists its release and lets the arr grab another. Queue ids are
-        /// only unique within one server, so serverId names the server; without it the server holding
+        /// only unique within one server, so serverId names the server. Without it the server holding
         /// the id is used, and an id on more than one server is refused.
         /// </summary>
         public async Task<SeerrProxyResponse> RemoveArrQueueItemAsync(string service, int queueId, string? serverId = null)
         {
             var isSonarr = string.Equals(service, "sonarr", StringComparison.OrdinalIgnoreCase);
-            // The same servers the queue was read from, so a removal never looks at a server the caller can't see.
-            var (servers, error) = await ResolveArrServersAsync(service, isSonarr, Include4kServers).ConfigureAwait(false);
+            // The same servers the queue is read from, so a removal never touches a download the apps don't show.
+            var (servers, error) = await ResolveArrServersAsync(service, isSonarr, include4k: false).ConfigureAwait(false);
             if (servers == null) return QueueError(error!);
 
             ArrServerConnection? server;
@@ -824,16 +824,6 @@ namespace Emby.Plugins.Moonfin.Services
             public List<string> Bases { get; }
 
             public string ApiKey { get; }
-        }
-
-        /// <summary>
-        /// The primary server: the one a request without a server id goes to. Seerr marks a default
-        /// server for regular and for 4K requests, and the regular default holds the library users mean by upcoming.
-        /// </summary>
-        internal static JsonElement SelectArrServer(JsonElement servers)
-        {
-            var ordered = ArrServers.Order(servers, include4k: true);
-            return ordered.Count > 0 ? ordered[0].Element : servers[0];
         }
 
         private static bool IsTrue(JsonElement element, string property) =>
