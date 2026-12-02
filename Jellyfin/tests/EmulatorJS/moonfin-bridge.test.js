@@ -74,7 +74,7 @@ const emulator = {
   gamepad: { gamepads: {} },
   gamepadSelection: [],
   gamepadLabels: [],
-  controls: [[{ value2: '' }, { value2: 'BUTTON_1' }]],
+  controls: { 0: { 0: { value2: '' }, 1: { value2: 'BUTTON_1' } } },
   controlPopup: popup,
   controlMenu,
   checkGamepadInputs() {},
@@ -178,6 +178,13 @@ windowObject.moonfinControlInput('BACK', true, null);
 assert.equal(windowObject.moonfinControlsOpen(), false);
 assert.equal(messages.some(message => message.type === 'moonfin-controls-closed'), true);
 assert.equal(settingsSaved, 0);
+
+// Binding a gamepad button to one control takes it off the others and saves.
+windowObject.moonfinOpenControls();
+popupContainer.hidden = false;
+windowObject.moonfinControlInput('BUTTON_1', true, { id: 'pad-1', name: 'Pad' });
+assert.equal(emulator.controls[0][1].value2, '');
+assert.equal(settingsSaved, 1);
 
 // Escape must be claimed by the host, not acted on by EmulatorJS. Left to
 // EmulatorJS it ends the session behind the host's back, so the save-on-exit
