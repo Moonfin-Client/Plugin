@@ -93,19 +93,19 @@ func New(cfg Config) (*Companion, error) {
 		helper = smartsearch.New(cfg.SmartSearchHelper, cfg.DataDir)
 	}
 	c.api = api.NewServer(cfg.Version, api.Host{
-		Name:           "Plex",
-		KV:             store.FileKV{Dir: storeDir},
-		Catalog:        c,
-		Identify:       c.Identify,
-		SmartSearch:    helper,
-		FlagsDir:       cfg.FlagsDir,
-		Pins:           true,
-		WebServer:      cfg.PMS,
-		SeerrPlexLogin: true,
-		Notify:         true,
-		AnimeDir:       filepath.Join(cfg.DataDir, "anime"),
-		SeasonalDir:    filepath.Join(cfg.DataDir, "seasonal"),
-		SeasonalRules:  cfg.SeasonalRules,
+		Name:          "Plex",
+		KV:            store.FileKV{Dir: storeDir},
+		Catalog:       c,
+		Identify:      c.Identify,
+		SmartSearch:   helper,
+		FlagsDir:      cfg.FlagsDir,
+		Pins:          true,
+		WebServer:     cfg.PMS,
+		SeerrPlexUser: c.plexTVUserID,
+		Notify:        true,
+		AnimeDir:      filepath.Join(cfg.DataDir, "anime"),
+		SeasonalDir:   filepath.Join(cfg.DataDir, "seasonal"),
+		SeasonalRules: cfg.SeasonalRules,
 	})
 	c.startWatchParties()
 	return c, nil
@@ -288,6 +288,12 @@ func (c *Companion) plexTVUser(ctx context.Context, token string) (int, string, 
 		return 0, "", fmt.Errorf("plex.tv sent an unreadable user: %v", err)
 	}
 	return u.ID, cmp.Or(u.Username, u.Title), nil
+}
+
+// plexTVUserID names the plex.tv account a token belongs to.
+func (c *Companion) plexTVUserID(ctx context.Context, token string) (int, error) {
+	id, _, err := c.plexTVUser(ctx, token)
+	return id, err
 }
 
 func (c *Companion) sharedUser(ctx context.Context, token string) (int, string, error) {

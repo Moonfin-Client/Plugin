@@ -133,7 +133,6 @@ type seerrUser struct {
 	DisplayName string `json:"displayName"`
 	Avatar      string `json:"avatar"`
 	Permissions int    `json:"permissions"`
-	PlexID      int    `json:"plexId"`
 }
 
 func (s *Server) handleSeerrLogin(w http.ResponseWriter, r *http.Request) {
@@ -154,12 +153,24 @@ func (s *Server) handleSeerrLogin(w http.ResponseWriter, r *http.Request) {
 	var payload any
 	switch strings.ToLower(body.AuthType) {
 	case "plex":
-		if !s.seerrPlexLogin {
+		if s.seerrPlexUser == nil {
 			writeJSON(w, http.StatusBadRequest, M{"error": "Plex sign-in isn't available on " + s.name, "errorCode": "plex_unsupported"})
 			return
 		}
 		if body.AuthToken == "" {
 			writeJSON(w, http.StatusBadRequest, M{"error": "authToken is required"})
+			return
+		}
+		// The token decides which Seerr account signs in, so it has to be the
+		// caller's own. Seerr leaves plexId out of its reply, so plex.tv is asked.
+		account, err := s.seerrPlexUser(ctx, body.AuthToken)
+		if err != nil {
+			slog.WarnContext(ctx, "couldn't check the Plex token for Seerr", "user", caller.UserID, "error", err)
+			writeJSON(w, http.StatusUnauthorized, M{"error": "Plex didn't accept that sign-in.", "success": false})
+			return
+		}
+		if account != caller.UserID {
+			writeJSON(w, http.StatusForbidden, M{"error": "That Plex account isn't the one signed in to Moonbase.", "success": false})
 			return
 		}
 		endpoint, payload = "auth/plex", M{"authToken": body.AuthToken}
@@ -178,12 +189,6 @@ func (s *Server) handleSeerrLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.WarnContext(ctx, "Seerr sign-in failed", "user", caller.UserID, "error", err)
 		writeJSON(w, http.StatusUnauthorized, M{"error": err.Error(), "success": false})
-		return
-	}
-	// The token decides which Seerr account signs in, so it has to be the caller's own.
-	if endpoint == "auth/plex" && user.PlexID != caller.UserID {
-		seerrSignOut(ctx, cfg.SeerrURL, session)
-		writeJSON(w, http.StatusForbidden, M{"error": "That Plex account isn't the one signed in to Moonbase.", "success": false})
 		return
 	}
 	if err := s.putSeerrSession(ctx, caller, session); err != nil {

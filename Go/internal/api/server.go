@@ -40,9 +40,10 @@ type Host struct {
 	WebServer     string
 	// Web is the Moonfin Web bundle. Nil uses the one built in.
 	Web fs.FS
-	// SeerrPlexLogin lets callers sign in to Seerr with their Plex account,
-	// since UserID is their plex.tv account id.
-	SeerrPlexLogin bool
+	// SeerrPlexUser lets callers sign in to Seerr with their Plex account,
+	// since UserID is their plex.tv account id. It names the plex.tv account a
+	// token belongs to. Nil leaves Plex sign-in off.
+	SeerrPlexUser func(ctx context.Context, token string) (int, error)
 	// Notify holds the settings stream open and sends phone pushes. Silo
 	// buffers each plugin response, so it leaves this off.
 	Notify bool
@@ -93,8 +94,8 @@ type Server struct {
 	logUploads uploadBudgets
 
 	// seerrMu guards the stored Seerr sessions.
-	seerrMu        sync.Mutex
-	seerrPlexLogin bool
+	seerrMu       sync.Mutex
+	seerrPlexUser func(ctx context.Context, token string) (int, error)
 
 	notify      notifier
 	remindersMu sync.Mutex
@@ -108,7 +109,7 @@ func NewServer(version string, h Host) *Server {
 	}
 	s := &Server{version: version, name: h.Name, backURL: h.AdminBackURL, kv: h.KV, catalog: h.Catalog,
 		identify: h.Identify, flagsDir: h.FlagsDir, pins: h.Pins, mux: http.NewServeMux(), ext: newExternal(), arrCache: ttlCache{m: map[string]cached{}},
-		web: h.Web, webServer: h.WebServer, webPluginMode: h.WebPluginMode, seerrPlexLogin: h.SeerrPlexLogin}
+		web: h.Web, webServer: h.WebServer, webPluginMode: h.WebPluginMode, seerrPlexUser: h.SeerrPlexUser}
 	if s.web == nil {
 		s.web = bundledWeb()
 	}

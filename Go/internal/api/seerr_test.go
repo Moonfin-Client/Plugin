@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -24,9 +25,23 @@ type fakeSeerr struct {
 	lastQuery string
 }
 
+// fakeSeerrUsers are Seerr's accounts by Plex token. Like Seerr, the fake
+// leaves plexId out of what it sends back.
 var fakeSeerrUsers = map[string]seerrUser{
-	"tok-owner":  {ID: 1, DisplayName: "boss", Permissions: 2, PlexID: 1},
-	"tok-member": {ID: 7, DisplayName: "kid", Permissions: 32, PlexID: 42},
+	"tok-owner":  {ID: 1, DisplayName: "boss", Permissions: 2},
+	"tok-member": {ID: 7, DisplayName: "kid", Permissions: 32},
+}
+
+// fakePlexTV names the plex.tv account behind each token. tok-no-seerr is a
+// real Plex account that Seerr doesn't know.
+func fakePlexTV(_ context.Context, token string) (int, error) {
+	switch token {
+	case "tok-owner":
+		return 1, nil
+	case "tok-member", "tok-no-seerr":
+		return 42, nil
+	}
+	return 0, errors.New("plex.tv doesn't know this token")
 }
 
 func newFakeSeerr(t *testing.T) *fakeSeerr {
@@ -154,7 +169,7 @@ func (f *fakeSeerr) kill(name string) {
 func newSeerrServer(t *testing.T, seerr *fakeSeerr, plex bool) *Server {
 	h := testHost(store.NewMemKV())
 	if plex {
-		h.Name, h.SeerrPlexLogin = "Plex", true
+		h.Name, h.SeerrPlexUser = "Plex", fakePlexTV
 	}
 	s := NewServer("1.2.3", h)
 	if seerr != nil {
@@ -235,10 +250,13 @@ func TestSeerrPlexTokenHasToBeTheCallersOwn(t *testing.T) {
 	if _, got := call(t, s, plexOther, "GET", "/Moonfin/Seerr/Status", "", nil); got["authenticated"] != false {
 		t.Fatalf("status after a refused sign-in = %v", got)
 	}
-	if seerr.logouts != 1 {
-		t.Fatalf("the session Seerr opened has to be closed, logouts = %d", seerr.logouts)
+	if len(seerr.sessions) != 0 {
+		t.Fatalf("someone else's token reached Seerr, sessions = %v", seerr.sessions)
 	}
-	if code, got := plexSignIn(t, s, plexMember, "unknown"); code != 401 || got["error"] != "Something went wrong." {
+	if code, got := plexSignIn(t, s, plexMember, "unknown"); code != 401 || got["success"] != false || len(seerr.sessions) != 0 {
+		t.Fatalf("a token plex.tv rejects = %d %v", code, got)
+	}
+	if code, got := plexSignIn(t, s, plexMember, "tok-no-seerr"); code != 401 || got["error"] != "Something went wrong." {
 		t.Fatalf("a token Seerr rejects = %d %v", code, got)
 	}
 	if code, _ := call(t, s, plexMember, "POST", "/Moonfin/Seerr/Login", `{"authType":"plex"}`, nil); code != 400 {
