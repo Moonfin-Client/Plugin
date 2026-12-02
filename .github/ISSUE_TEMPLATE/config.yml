@@ -3,6 +3,9 @@ contact_links:
   - name: Questions / Discussion
     url: https://github.com/Moonfin-Client/Plugin/discussions
     about: Please ask usage questions here instead of opening an issue.
+  - name: Already have a fix?
+    url: https://github.com/Moonfin-Client/Plugin/blob/master/CONTRIBUTING.md#before-you-start
+    about: Skip the issue and open a pull request that describes the bug. New endpoints and settings profile changes still want an issue first, so the shape can be agreed on.
   - name: Phone, tablet, desktop, Android TV, Fire TV (Fire OS), Apple TV or web app
     url: https://github.com/Moonfin-Client/Moonfin-Core/issues/new/choose
     about: A problem in the app itself rather than on the server goes in the Moonfin-Core repo.
