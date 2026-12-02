@@ -2170,7 +2170,7 @@
                     <div class="verticalSection">
                         <h3 class="sectionTitle">Calendar</h3>
                         <div class="fieldDescription" style="margin-bottom: 1em;">
-                            The Calendar screen reads Sonarr and Radarr through the servers set up in Seerr, so it needs Seerr turned on above.
+                            The Calendar screen reads every Sonarr and Radarr server set up in Seerr, so it needs Seerr turned on above.
                             Each user only sees titles from the Jellyfin libraries they have access to.
                         </div>
                         <div class="inputContainer">
@@ -2194,6 +2194,14 @@
                             <label class="inputLabel inputLabelUnfocused" for="CalendarCacheMinutes">Cache minutes</label>
                             <input type="number" id="CalendarCacheMinutes" is="emby-input" min="0" max="1440" step="1" />
                             <div class="fieldDescription">How long an answer from Sonarr or Radarr is reused before they're asked again. 0 asks every time.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="ArrInclude4kServers">4K servers</label>
+                            <select id="ArrInclude4kServers" is="emby-select">
+                                <option value="true">Include</option>
+                                <option value="false">Leave out</option>
+                            </select>
+                            <div class="fieldDescription">Whether the calendar also shows titles from the 4K Sonarr and Radarr servers set up in Seerr. A movie or episode on several servers shows once. When Seerr has only 4K servers for Sonarr or for Radarr, those are read either way.</div>
                         </div>
                     </div>
 
@@ -2423,6 +2431,15 @@
                     <section class="moonfinTabPanel" data-tab="livetv">
                     <div class="verticalSection">
                         <h3 class="sectionTitle">Live TV Recordings</h3>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input type="checkbox" id="LiveTvRecordingOwners" is="emby-checkbox" />
+                                <span>Track who records each Live TV recording (My Recordings)</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Remembers which users scheduled each recording, so Moonfin can show a My Recordings list and who else records a show.
+                            </div>
+                        </div>
                         <div class="checkboxContainer checkboxContainer-withDescription">
                             <label class="emby-checkbox-label">
                                 <input type="checkbox" id="LiveTvDetectIncompleteRecordings" is="emby-checkbox" />
@@ -4459,6 +4476,16 @@
                                 </select>
                             </div>
                             <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultPersonalRatingIntervals">Rating Intervals</label>
+                                <select id="DefaultPersonalRatingIntervals" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="6">Whole stars (0–5, Stars only)</option>
+                                    <option value="11">Half stars / Whole numbers (0–10)</option>
+                                    <option value="21">Quarter stars / 0.5 steps (0–10)</option>
+                                    <option value="41">0.25 steps (0–10, Numeric only)</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultDetailsBackdropEnabled">Details Screen Backdrop</label>
                                 <select id="DefaultDetailsBackdropEnabled" is="emby-select">
                                     <option value="">Not set (user decides)</option>
@@ -6473,7 +6500,7 @@
             var FIELD_DEPENDENCIES = [
                 { parent: 'SeerrEnabled', fields: ['SeerrUrl', 'SeerrDisplayName', 'SeerrWebhookBlock', 'DefaultShowSeerrButton', 'DefaultSeerrHeading', 'DefaultSeerrBlockNsfw', 'DefaultSeerrShowMissingCollectionItems', 'DefaultShowSeerrAvailabilityBadges', 'DefaultSeerrBadgeStyle', 'DefaultSeerrDiscoveryList', 'DefaultRadarrCalendarShowCinema', 'DefaultRadarrCalendarShowDigital', 'DefaultRadarrCalendarShowPhysical', 'DefaultRadarrCalendarShowDate', 'DefaultRadarrCalendarHideDownloaded', 'DefaultSonarrCalendarShowDate', 'DefaultSonarrCalendarShowEpisodeInfo', 'DefaultSonarrCalendarHideDownloaded', 'DefaultMergeRadarrSonarrCalendars', 'DefaultSeerrRowsSortBy', 'DefaultSeerrRowsSortOrder'] },
                 { parent: 'SeerrEnabled', off: ['true'], fields: ['DefaultSeerrOffNote'] },
-                { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
+                { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'ArrInclude4kServers', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
                 { parent: 'StuckDownloadNotify', fields: ['StuckDownloadStalledHours'] },
                 { parent: 'MdblistOfficialListsEnabled', fields: ['MdblistOfficialListsMaxItems'] },
                 { parent: 'SmartSearchEnabled', fields: ['SmartSearchModel'] },
@@ -11605,6 +11632,7 @@
                     document.querySelector('#CalendarDaysBack').value = config.CalendarDaysBack != null ? config.CalendarDaysBack : 14;
                     document.querySelector('#CalendarDaysAhead').value = config.CalendarDaysAhead != null ? config.CalendarDaysAhead : 90;
                     document.querySelector('#CalendarCacheMinutes').value = config.CalendarCacheMinutes != null ? config.CalendarCacheMinutes : 5;
+                    document.querySelector('#ArrInclude4kServers').value = config.ArrInclude4kServers === false ? 'false' : 'true';
                     document.querySelector('#StuckDownloadNotify').checked = config.StuckDownloadNotify === true;
                     document.querySelector('#StuckDownloadStalledHours').value = config.StuckDownloadStalledHours != null ? config.StuckDownloadStalledHours : 6;
                     loadWebhookProvisioningStatus();
@@ -11621,6 +11649,7 @@
                     document.querySelector('#StudioLogosEnabled').checked = config.StudioLogosEnabled !== false;
                     document.querySelector('#StudioLogosMaxAgeDays').value = config.StudioLogosMaxAgeDays || 30;
                     document.querySelector('#LiveTvDetectIncompleteRecordings').checked = config.LiveTvDetectIncompleteRecordings !== false;
+                    document.querySelector('#LiveTvRecordingOwners').checked = config.LiveTvRecordingOwners !== false;
                     document.querySelector('#SmartSearchEnabled').checked = config.SmartSearchEnabled === true;
                     document.querySelector('#SmartSearchModel').value = config.SmartSearchModel || 'english';
                     document.querySelector('#WatchPartiesEnabled').checked = config.WatchPartiesEnabled !== false;
@@ -11974,6 +12003,7 @@
                     setNullableBoolSelect('#DefaultRadarrCalendarHideDownloaded', defaults.radarrCalendarHideDownloaded);
                     setNullableBoolSelect('#DefaultSonarrCalendarHideDownloaded', defaults.sonarrCalendarHideDownloaded);
                     setSelectValue('#DefaultPersonalRatingStyle', defaults.personalRatingStyle, 'Configured style');
+                    setSelectValue('#DefaultPersonalRatingIntervals', defaults.personalRatingIntervals == null ? null : String(defaults.personalRatingIntervals), 'Configured intervals');
                     setSelectValue('#DefaultPersonPageSortOption', defaults.personPageSortOption, 'Configured sort');
                     setSelectValue('#DefaultShuffleContentType', defaults.shuffleContentType, 'Configured content');
                     setSelectValue('#DefaultHomeRowsImageType', defaults.homeRowsImageType, 'Configured image type');
@@ -12559,6 +12589,7 @@
                         config.CalendarDaysBack = wholeNumberIn(document.querySelector('#CalendarDaysBack').value, 0, 365, 14);
                         config.CalendarDaysAhead = wholeNumberIn(document.querySelector('#CalendarDaysAhead').value, 0, 730, 90);
                         config.CalendarCacheMinutes = wholeNumberIn(document.querySelector('#CalendarCacheMinutes').value, 0, 1440, 5);
+                        config.ArrInclude4kServers = document.querySelector('#ArrInclude4kServers').value !== 'false';
                         config.StuckDownloadNotify = document.querySelector('#StuckDownloadNotify').checked;
                         config.StuckDownloadStalledHours = wholeNumberIn(document.querySelector('#StuckDownloadStalledHours').value, 1, 168, 6);
                         config.PushRelayEnabled = document.querySelector('#PushRelayEnabled').checked;
@@ -12575,6 +12606,7 @@
                         config.StudioLogosEnabled = document.querySelector('#StudioLogosEnabled').checked;
                         config.StudioLogosMaxAgeDays = parseInt(document.querySelector('#StudioLogosMaxAgeDays').value, 10) || 30;
                         config.LiveTvDetectIncompleteRecordings = document.querySelector('#LiveTvDetectIncompleteRecordings').checked;
+                        config.LiveTvRecordingOwners = document.querySelector('#LiveTvRecordingOwners').checked;
                         config.SmartSearchEnabled = document.querySelector('#SmartSearchEnabled').checked;
                         config.SmartSearchModel = document.querySelector('#SmartSearchModel').value || 'english';
                         config.WatchPartiesEnabled = document.querySelector('#WatchPartiesEnabled').checked;
@@ -13017,6 +13049,7 @@
                     ds.radarrCalendarHideDownloaded = getNullableBoolSelect('#DefaultRadarrCalendarHideDownloaded');
                     ds.sonarrCalendarHideDownloaded = getNullableBoolSelect('#DefaultSonarrCalendarHideDownloaded');
                     ds.personalRatingStyle = document.querySelector('#DefaultPersonalRatingStyle').value || null;
+                    ds.personalRatingIntervals = getNullableIntInput('#DefaultPersonalRatingIntervals');
                     ds.personPageSortOption = document.querySelector('#DefaultPersonPageSortOption').value || null;
                     ds.shuffleContentType = document.querySelector('#DefaultShuffleContentType').value || null;
                     ds.homeRowsImageType = document.querySelector('#DefaultHomeRowsImageType').value || null;
