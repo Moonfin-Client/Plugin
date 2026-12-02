@@ -10,7 +10,20 @@ public sealed class SmartReadinessTests : IDisposable
 
     public SmartReadinessTests() => Directory.CreateDirectory(_folder);
 
-    public void Dispose() => Directory.Delete(_folder, true);
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_folder, true);
+        }
+        catch (IOException) when (OperatingSystem.IsWindows())
+        {
+            // The encoder retains a memory map and has no disposal API.
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            Directory.Delete(_folder, true);
+        }
+    }
 
     private string IndexPath(string name) => Path.Combine(_folder, "smart-search", name + ".bin");
 
@@ -49,6 +62,42 @@ public sealed class SmartReadinessTests : IDisposable
         var engine = Engine();
         Assert.True(engine.Ready);
         Assert.Equal(catalog ? 1 : 0, engine.CatalogCount);
+    }
+
+    [Fact]
+    public void RebuildingEmptyLibraryCreatesReadyIndex()
+    {
+        // A tiny zero-layer encoder exercises the real rebuild without downloading a model.
+        var folder = Path.Combine(_folder, "smart-search", "models", SmartModel.English.Id);
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "config.json"),
+            """{"hidden_size":2,"num_attention_heads":1,"intermediate_size":2,"layer_norm_eps":0.00001,"max_position_embeddings":8,"num_hidden_layers":0}""");
+        File.WriteAllLines(Path.Combine(folder, "vocab.txt"), new[] { "[UNK]", "[CLS]", "[SEP]" });
+        var header = System.Text.Encoding.UTF8.GetBytes("""
+            {
+              "embeddings.word_embeddings.weight":{"dtype":"F32","shape":[3,2],"data_offsets":[0,24]},
+              "embeddings.position_embeddings.weight":{"dtype":"F32","shape":[8,2],"data_offsets":[24,88]},
+              "embeddings.token_type_embeddings.weight":{"dtype":"F32","shape":[1,2],"data_offsets":[88,96]},
+              "embeddings.LayerNorm.weight":{"dtype":"F32","shape":[2],"data_offsets":[96,104]},
+              "embeddings.LayerNorm.bias":{"dtype":"F32","shape":[2],"data_offsets":[104,112]}
+            }
+            """);
+        using (var writer = new BinaryWriter(File.Create(Path.Combine(folder, "model.safetensors"))))
+        {
+            writer.Write((ulong)header.Length);
+            writer.Write(header);
+            writer.Write(new byte[112]);
+        }
+
+        var engine = Engine();
+        Assert.False(engine.Ready);
+        engine.RebuildLibrary(Array.Empty<(SmartEntry, string)>(), null, System.Threading.CancellationToken.None);
+
+        Assert.True(engine.Ready);
+        var index = SmartIndex.Load(IndexPath("library"));
+        Assert.Equal(SmartModel.English.Id, index.Model);
+        Assert.Empty(index.Entries);
+        Assert.True(Engine().Ready);
     }
 
     [Fact]
