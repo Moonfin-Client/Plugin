@@ -13,7 +13,7 @@ namespace Moonfin.Server.Services;
 
 /// <summary>
 /// Feeds the shared smart search engine from this Jellyfin library: movies, shows, the people
-/// credited on them, music artists and albums, and books.
+/// credited on them, music artists and albums, books and, when turned on, episodes.
 /// </summary>
 public class SmartSearchService
 {
@@ -149,6 +149,14 @@ public class SmartSearchService
         foreach (var book in Page([BaseItemKind.Book], cancellationToken))
         {
             library.AddBook(book.Id.ToString("N"), book.Name, book.ProductionYear ?? 0, GetPeople(book).Select(p => p.Name), book.Genres, book.Overview);
+        }
+
+        if (MoonfinPlugin.Instance?.Configuration?.SmartSearchEpisodes == true)
+        {
+            foreach (var episode in Page([BaseItemKind.Episode], cancellationToken).OfType<Episode>())
+            {
+                library.AddEpisode(episode.Id.ToString("N"), episode.Name, episode.ProductionYear ?? 0, episode.SeriesName, episode.Overview);
+            }
         }
 
         return library;

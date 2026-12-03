@@ -866,6 +866,8 @@ namespace Emby.Plugins.Moonfin.Api
                 catch { /* a card without played state beats no card */ }
             }
 
+            var episode = item as Episode;
+
             // PascalCase because clients read these as a BaseItemDto, the
             // shape the core item APIs return.
             return new
@@ -882,6 +884,10 @@ namespace Emby.Plugins.Moonfin.Api
                 CriticRating = item.CriticRating,
                 ImageTags = imageTags,
                 BackdropImageTags = backdropTags,
+                // Episode cards are labelled with their show, season and number.
+                SeriesName = episode?.SeriesName,
+                ParentIndexNumber = episode?.ParentIndexNumber,
+                IndexNumber = episode?.IndexNumber,
                 UserData = userData
             };
         }

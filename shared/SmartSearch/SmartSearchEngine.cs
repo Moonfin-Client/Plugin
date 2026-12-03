@@ -298,7 +298,12 @@ public sealed class SmartSearchEngine
                 e.MatchTitle = SmartQuery.NormalizeName(e.Title);
                 if (e.Kind != SmartQuery.Person)
                 {
-                    s.People.AddTitleWords(e.MatchTitle);
+                    // Episode titles would rule out too many surnames, since a big TV library has thousands.
+                    if (e.Kind != SmartQuery.Episode)
+                    {
+                        s.People.AddTitleWords(e.MatchTitle);
+                    }
+
                     s.Credit(e);
                 }
                 if (e.TmdbId.Length > 0)

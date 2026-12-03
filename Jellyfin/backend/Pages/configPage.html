@@ -2504,6 +2504,15 @@
                                 After that, nightly updates only index what changed and searches are about as fast with either model. Changing this rebuilds the index, which starts with the next search.
                             </div>
                         </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input type="checkbox" id="SmartSearchEpisodes" is="emby-checkbox" />
+                                <span>Include TV episodes</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Finds single episodes by their plot, like "the episode where Homer becomes a bodyguard". Big TV libraries make the build much longer and the index larger. Takes effect the next time the Moonfin Smart Search Index task runs.
+                            </div>
+                        </div>
                     </div>
                     </section>
                     <section class="moonfinTabPanel is-active" data-tab="defaults">
@@ -6503,7 +6512,7 @@
                 { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'ArrInclude4kServers', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
                 { parent: 'StuckDownloadNotify', fields: ['StuckDownloadStalledHours'] },
                 { parent: 'MdblistOfficialListsEnabled', fields: ['MdblistOfficialListsMaxItems'] },
-                { parent: 'SmartSearchEnabled', fields: ['SmartSearchModel'] },
+                { parent: 'SmartSearchEnabled', fields: ['SmartSearchModel', 'SmartSearchEpisodes'] },
                 { parent: 'WatchPartiesEnabled', fields: ['WatchPartyEveryoneControl', 'WatchPartyChat', 'WatchPartyReactions', 'WatchPartyAlerts', 'WatchPartyMaxMembers'] },
                 { parent: 'LiveTvDetectIncompleteRecordings', fields: ['LiveTvAutoRecordCompleteShowing', 'LiveTvDeleteIncompleteCopies', 'LiveTvIncompleteThresholdPercent'] },
                 { parent: 'AnimeMarkersEnabled', fields: ['AnimeMarkerRecapLookup', 'AnimeMarkerShowFiller', 'AnimeMarkerMaxAgeDays'] },
@@ -11652,6 +11661,7 @@
                     document.querySelector('#LiveTvRecordingOwners').checked = config.LiveTvRecordingOwners !== false;
                     document.querySelector('#SmartSearchEnabled').checked = config.SmartSearchEnabled === true;
                     document.querySelector('#SmartSearchModel').value = config.SmartSearchModel || 'english';
+                    document.querySelector('#SmartSearchEpisodes').checked = config.SmartSearchEpisodes === true;
                     document.querySelector('#WatchPartiesEnabled').checked = config.WatchPartiesEnabled !== false;
                     document.querySelector('#WatchPartyEveryoneControl').checked = config.WatchPartyEveryoneControl !== false;
                     document.querySelector('#WatchPartyChat').checked = config.WatchPartyChat !== false;
@@ -12609,6 +12619,7 @@
                         config.LiveTvRecordingOwners = document.querySelector('#LiveTvRecordingOwners').checked;
                         config.SmartSearchEnabled = document.querySelector('#SmartSearchEnabled').checked;
                         config.SmartSearchModel = document.querySelector('#SmartSearchModel').value || 'english';
+                        config.SmartSearchEpisodes = document.querySelector('#SmartSearchEpisodes').checked;
                         config.WatchPartiesEnabled = document.querySelector('#WatchPartiesEnabled').checked;
                         config.WatchPartyEveryoneControl = document.querySelector('#WatchPartyEveryoneControl').checked;
                         config.WatchPartyChat = document.querySelector('#WatchPartyChat').checked;
