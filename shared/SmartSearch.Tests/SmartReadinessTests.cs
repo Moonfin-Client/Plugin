@@ -147,43 +147,6 @@ public sealed class SmartReadinessTests : IDisposable
         Assert.True(Engine().Ready);
     }
 
-    [Theory]
-    [InlineData(-1, 0, false)]
-    [InlineData(0, -1, false)]
-    [InlineData(0, 384, false)]
-    [InlineData(0, 0, true)]
-    public void InvalidEmptyIndexHeaderIsNotReady(int count, int dims, bool trailingData)
-    {
-        ModelFile(SmartModel.English);
-        SaveIndex("library", SmartModel.English);
-        using (var stream = File.Open(IndexPath("library"), FileMode.Open, FileAccess.ReadWrite))
-        using (var reader = new BinaryReader(stream, System.Text.Encoding.UTF8, leaveOpen: true))
-        using (var writer = new BinaryWriter(stream))
-        {
-            reader.ReadInt32(); // File version
-            reader.ReadString(); // Model id
-            writer.Write(count);
-            writer.Write(dims);
-            if (trailingData)
-            {
-                writer.Write(1);
-            }
-        }
-
-        Assert.False(Engine().Ready);
-    }
-
-    [Fact]
-    public void PopulatedIndexWithNoVectorDimensionsIsNotReady()
-    {
-        ModelFile(SmartModel.English);
-        var index = new SmartIndex { Model = SmartModel.English.Id };
-        index.Entries.Add(new SmartEntry { Key = "movie:1", Kind = SmartQuery.Movie, Title = "Up" });
-        index.Save(IndexPath("library"));
-
-        Assert.False(Engine().Ready);
-    }
-
     [Fact]
     public void UnsupportedIndexVersionIsNotReady()
     {

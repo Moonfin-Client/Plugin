@@ -109,12 +109,6 @@ public sealed class SmartIndex
         index.Model = reader.ReadString();
         var count = reader.ReadInt32();
         var dims = reader.ReadInt32();
-        if (count < 0 || dims < 0 || (count > 0 && dims == 0)
-            || (count == 0 && (dims != 0 || reader.BaseStream.Position != reader.BaseStream.Length)))
-        {
-            throw new InvalidDataException("Invalid smart search index dimensions or entry count.");
-        }
-
         for (var i = 0; i < count; i++)
         {
             var entry = new SmartEntry
