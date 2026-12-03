@@ -99,7 +99,7 @@ public sealed class SmartQuery
         for (var i = 0; i < words.Count; i++)
         {
             // "star wars episode iv" is a movie title, not a request for episodes.
-            if (words[i] == "episode" && i + 1 < words.Count && EpisodeNumber.IsMatch(words[i + 1]))
+            if (words[i] is "episode" or "episodes" && i + 1 < words.Count && EpisodeNumber.IsMatch(words[i + 1]))
             {
                 continue;
             }

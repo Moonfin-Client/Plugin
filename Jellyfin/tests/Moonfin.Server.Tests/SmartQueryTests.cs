@@ -93,6 +93,8 @@ public sealed class SmartQueryTests
         Assert.Equal(new[] { SmartQuery.Episode }, SmartQuery.Parse("the simpsons episode where homer becomes a bodyguard", People(), Today).Kinds);
         Assert.Empty(SmartQuery.Parse("star wars episode iv", People(), Today).Kinds);
         Assert.Empty(SmartQuery.Parse("star wars episode 4", People(), Today).Kinds);
+        Assert.Empty(SmartQuery.Parse("star wars episodes 4", People(), Today).Kinds);
+        Assert.Equal(new[] { SmartQuery.Episode }, SmartQuery.Parse("episodes about space", People(), Today).Kinds);
     }
 
     [Fact]
@@ -102,10 +104,15 @@ public sealed class SmartQueryTests
         index.Entries.Add(new SmartEntry { Key = "movie", Kind = SmartQuery.Movie, Title = "movie", Vector = new float[384] });
         index.Entries.Add(new SmartEntry { Key = "episode", Kind = SmartQuery.Episode, Title = "episode", Vector = new float[384] });
 
-        string Top(string text) => index.Rank(new float[384], SmartQuery.Parse(text, People(), Today), SmartModel.English, true)[0].Entry.Key;
+        // How far the movie scores above the episode, since equal vectors would tie without the penalty.
+        float Lead(string text)
+        {
+            var hits = index.Rank(new float[384], SmartQuery.Parse(text, People(), Today), SmartModel.English, true);
+            return hits.Single(h => h.Entry.Key == "movie").Score - hits.Single(h => h.Entry.Key == "episode").Score;
+        }
 
-        Assert.Equal("movie", Top("man fights a bear"));
-        Assert.Equal("episode", Top("the episode where a man fights a bear"));
+        Assert.Equal(SmartIndex.EpisodePenalty, Lead("man fights a bear"), 3);
+        Assert.True(Lead("the episode where a man fights a bear") < 0);
     }
 
     [Fact]
