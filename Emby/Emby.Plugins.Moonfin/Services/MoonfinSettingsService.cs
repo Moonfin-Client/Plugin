@@ -384,6 +384,7 @@ namespace Emby.Plugins.Moonfin.Services
                 }
 
                 finalSettings.TailoredSettings = tailored;
+                PruneTailored(finalSettings);
                 StripServerWideKeys(finalSettings);
                 finalSettings.LastUpdated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 finalSettings.LastUpdatedBy = clientId ?? "unknown";
@@ -784,6 +785,13 @@ namespace Emby.Plugins.Moonfin.Services
                     written.Add(profile);
                 }
 
+                // Every device is cleared, including one whose profile the app dropped.
+                if (name == "global")
+                {
+                    foreach (var profile in MoonfinUserSettings.ValidProfiles)
+                        foreach (var key in unset) MarkTailored(settings, profile, key, false);
+                }
+
                 settings.LastUpdated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 settings.LastUpdatedBy = "admin-user-settings";
                 settings.SchemaVersion = 2;
@@ -810,6 +818,22 @@ namespace Emby.Plugins.Moonfin.Services
             if (keys.Count > 0) all[profileName] = keys;
             else all.Remove(profileName);
             settings.TailoredSettings = all.Count > 0 ? all : null;
+        }
+
+        /// <summary>Drops the marks whose profile no longer holds that setting, as after an app saved its whole file without it.</summary>
+        private static void PruneTailored(MoonfinUserSettings settings)
+        {
+            if (settings.TailoredSettings == null) return;
+            foreach (var entry in settings.TailoredSettings.ToList())
+            {
+                var profile = entry.Key == "global" ? settings.Global : settings.GetProfile(entry.Key);
+                foreach (var key in entry.Value.ToList())
+                {
+                    var prop = ProfileProps.FirstOrDefault(p => ProfileJsonNames[p.Name] == key);
+                    if (profile == null || prop == null || prop.GetValue(profile) == null)
+                        MarkTailored(settings, entry.Key, key, false);
+                }
+            }
         }
 
         private bool SameValue(object? a, object? b) =>

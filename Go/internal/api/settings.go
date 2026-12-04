@@ -799,6 +799,14 @@ func (s *Server) handleUserSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		written = append(written, p)
 	}
+	if profile == "global" {
+		// Every device is cleared, including one whose profile the app dropped.
+		for _, p := range settings.Profiles {
+			for _, k := range req.Unset {
+				settings.MarkTailored(env, p, k, false)
+			}
+		}
+	}
 	env["lastUpdated"] = time.Now().UnixMilli()
 	env["lastUpdatedBy"] = "admin-user-settings"
 	if err := s.saveJSON(ctx, e.key(), env); err != nil {

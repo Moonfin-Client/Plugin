@@ -423,6 +423,7 @@ public class MoonfinSettingsService
             }
 
             finalSettings.TailoredSettings = tailored;
+            PruneTailored(finalSettings);
 
             // Update metadata
             StripServerWideKeys(finalSettings);
@@ -1467,6 +1468,18 @@ public class MoonfinSettingsService
                 written.Add(profile);
             }
 
+            if (name == "global")
+            {
+                // Every device is cleared, including one whose profile the app dropped.
+                foreach (var profile in MoonfinUserSettings.ValidProfiles)
+                {
+                    foreach (var key in unset)
+                    {
+                        MarkTailored(settings, profile, key, false);
+                    }
+                }
+            }
+
             settings.LastUpdated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             settings.LastUpdatedBy = "admin-user-settings";
             settings.SchemaVersion = 2;
@@ -1505,6 +1518,28 @@ public class MoonfinSettingsService
         if (settings.TailoredSettings.Count == 0)
         {
             settings.TailoredSettings = null;
+        }
+    }
+
+    /// <summary>Drops the marks whose profile no longer holds that setting, as after an app saved its whole file without it.</summary>
+    private static void PruneTailored(MoonfinUserSettings settings)
+    {
+        if (settings.TailoredSettings == null)
+        {
+            return;
+        }
+
+        foreach (var (profileName, keys) in settings.TailoredSettings.ToList())
+        {
+            var profile = profileName == "global" ? settings.Global : settings.GetProfile(profileName);
+            foreach (var key in keys.ToList())
+            {
+                var prop = ProfileProps.FirstOrDefault(p => ProfileJsonNames[p.Name] == key);
+                if (profile == null || prop == null || prop.GetValue(profile) == null)
+                {
+                    MarkTailored(settings, profileName, key, false);
+                }
+            }
         }
     }
 

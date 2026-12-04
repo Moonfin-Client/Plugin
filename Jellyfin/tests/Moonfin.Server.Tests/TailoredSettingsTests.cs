@@ -71,6 +71,24 @@ public sealed class TailoredSettingsTests : IDisposable
     }
 
     [Fact]
+    public async Task MarksFollowTheValues()
+    {
+        var gran = await SeedAsync();
+        await _service.SetUserSettingsAsync(gran, "global", new MoonfinSettingsProfile { ClockBehavior = "inMenus" }, [], Config());
+
+        // The app saves its whole file without the mobile profile: its marks go with it.
+        await _service.SaveUserSettingsAsync(gran, new MoonfinUserSettings
+        {
+            Tv = new MoonfinSettingsProfile { ClockBehavior = "inMenus" },
+        }, "app", "replace");
+        Assert.Equal(["tv"], Read(gran).TailoredSettings!.Keys);
+
+        await _service.SaveProfileAsync(gran, "mobile", new MoonfinSettingsProfile { ClockBehavior = "always" }, "app", notifySettingsChanged: false);
+        await _service.SetUserSettingsAsync(gran, "global", new MoonfinSettingsProfile(), ["clockBehavior"], Config());
+        Assert.Null(Read(gran).TailoredSettings);
+    }
+
+    [Fact]
     public async Task ApplyingDefaultsKeepsTailoredSettings()
     {
         var gran = await SeedAsync();

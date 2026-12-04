@@ -1101,6 +1101,33 @@ func TestTailoredSettingsSurviveApplyDefaults(t *testing.T) {
 	}
 }
 
+func TestTailoredMarksFollowTheValues(t *testing.T) {
+	s := newTestServer()
+	for _, p := range []string{"tv", "mobile"} {
+		call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/"+p, `{"profile":{"posterSize":"small"}}`, nil)
+	}
+	admin := func(body string) {
+		if code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/UserSettings", body, nil); code != 200 {
+			t.Fatalf("%s = %d %v", body, code, got)
+		}
+	}
+	tailored := func() any {
+		_, env := call(t, s, userKids, "GET", "/Moonfin/Settings", "", nil)
+		return env["tailoredSettings"]
+	}
+	admin(`{"userId":"3~31","profile":"global","set":{"clockBehavior":"inMenus"}}`)
+	// The app saves its whole file without the mobile profile: its marks go with it.
+	call(t, s, userKids, "POST", "/Moonfin/Settings", `{"settings":{"tv":{"clockBehavior":"inMenus"}},"mergeMode":"replace"}`, nil)
+	if got := tailored(); !reflect.DeepEqual(got, map[string]any{"tv": []any{"clockBehavior"}}) {
+		t.Fatalf("marks after a whole-file save = %v", got)
+	}
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/mobile", `{"profile":{"clockBehavior":"always"}}`, nil)
+	admin(`{"userId":"3~31","profile":"global","unset":["clockBehavior"]}`)
+	if got := tailored(); got != nil {
+		t.Fatalf("Not set on all devices must clear every mark: %v", got)
+	}
+}
+
 func TestApplyDefaultsPicksProfilesTargetsAndKeys(t *testing.T) {
 	s := newTestServer()
 	call(t, s, userMain, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"clockBehavior":"inMenus"}}`, nil)

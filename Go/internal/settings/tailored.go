@@ -55,6 +55,20 @@ func MarkTailored(env M, profile, key string, on bool) {
 	all[profile] = stored
 }
 
+// PruneTailored drops the marks whose profile no longer holds that setting, as
+// after an app saved its whole file without it.
+func PruneTailored(env M) {
+	all, _ := env[TailoredKey].(M)
+	for profile := range all {
+		layer, _ := env[profile].(M)
+		for _, key := range Tailored(env, profile) {
+			if layer[key] == nil {
+				MarkTailored(env, profile, key, false)
+			}
+		}
+	}
+}
+
 // SameValue compares two setting values the way they're stored.
 func SameValue(a, b any) bool {
 	ja, _ := json.Marshal(a)
