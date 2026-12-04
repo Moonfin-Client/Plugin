@@ -830,11 +830,12 @@ namespace Emby.Plugins.Moonfin.Api
             return names.Count > 0 ? names : null;
         }
 
-        private static int ResolveBackdropBlur(MoonfinSettingsProfile profile)
+        // detailsScreenBlur is the field every current app syncs. detailsBackdropBlur only comes
+        // from older clients, and Smart-TV still pushes a stale one.
+        internal static int ResolveBackdropBlur(MoonfinSettingsProfile profile)
         {
-            if (profile.DetailsBackdropBlur.HasValue) return profile.DetailsBackdropBlur.Value;
             if (!string.IsNullOrWhiteSpace(profile.DetailsScreenBlur) && int.TryParse(profile.DetailsScreenBlur, out var v)) return v;
-            return 0;
+            return profile.DetailsBackdropBlur ?? 0;
         }
 
         private static bool HasBackdropImage(BaseItem item) => item.GetImageInfo(ImageType.Backdrop, 0) != null;

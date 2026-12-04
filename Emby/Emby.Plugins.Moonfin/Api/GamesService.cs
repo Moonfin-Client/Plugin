@@ -496,7 +496,7 @@ namespace Emby.Plugins.Moonfin.Api
         }
 
         /// <summary>Copies at most maxBytes. False when the source held more.</summary>
-        private static async Task<bool> CopyCappedAsync(Stream source, Stream destination, long maxBytes)
+        internal static async Task<bool> CopyCappedAsync(Stream source, Stream destination, long maxBytes)
         {
             var buffer = new byte[81920];
             long total = 0;

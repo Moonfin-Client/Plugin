@@ -5,13 +5,20 @@ namespace Emby.Plugins.Moonfin.Api
 {
     [Route("/Moonfin/Themes", "GET")]
     [Authenticated]
-    public class GetThemesRequest : IReturn<object> { }
+    public class GetThemesRequest : IReturn<object>
+    {
+        /// <summary>2 for the stored files. Without it apps get version 1 copies.</summary>
+        public int? SchemaVersion { get; set; }
+    }
 
     [Route("/Moonfin/Themes/{ThemeId}", "GET")]
     [Authenticated]
     public class GetThemeByIdRequest : IReturn<object>
     {
         public string? ThemeId { get; set; }
+
+        /// <summary>2 for the stored file. Without it apps get a version 1 copy.</summary>
+        public int? SchemaVersion { get; set; }
     }
 
     [Route("/Moonfin/Admin/Themes", "GET")]

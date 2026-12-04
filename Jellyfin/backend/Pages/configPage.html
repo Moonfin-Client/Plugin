@@ -3616,6 +3616,16 @@
                                     <option value="releaseDateAsc">Release Date (Oldest First)</option>
                                 </select>
                             </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="default">Source Default</option>
+                                    <option value="random">Random</option>
+                                    <option value="dateAddedDesc">Date Added (Newest First)</option>
+                                    <option value="dateAddedAsc">Date Added (Oldest First)</option>
+                                    <option value="releaseDateDesc">Release Date (Newest First)</option>
+                                    <option value="releaseDateAsc">Release Date (Oldest First)</option>
+                                </select>
+                            </div>
                             <div id="DefaultLibraryPickerSection">
                                 <div class="inputContainer">
                                     <label class="inputLabel inputLabelUnfocused">Default Libraries</label>
@@ -4267,6 +4277,13 @@
                                 </select>
                             </div>
                             <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="off">Off</option>
+                                    <option value="replace">Show Original Title</option>
+                                    <option value="parentheses">Show in Parentheses</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultLibraryCardTitles">Titles Under Posters</label>
                                 <select id="DefaultLibraryCardTitles" is="emby-select">
                                     <option value="">Not set (user decides)</option>
@@ -4538,6 +4555,25 @@
                                 <div class="fieldDescription">Check which action buttons to show on detail pages and use the arrows to set their order.</div>
                                 <div id="DefaultDetailButtonsList" style="max-height:260px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:6px;margin-top:6px;"></div>
                             </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultDetailButtonsMaxVisible">Action Buttons on Screen</label>
+                                <select id="DefaultDetailButtonsMaxVisible" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="0">Auto (Theme Default)</option>
+                                    <option value="1">1 (Play only)</option>
+                                    <option value="2">2</option>
+                                    <option value="3">3</option>
+                                    <option value="4">4</option>
+                                    <option value="5">5</option>
+                                    <option value="6">6</option>
+                                    <option value="7">7</option>
+                                    <option value="8">8</option>
+                                    <option value="9">9</option>
+                                    <option value="10">10</option>
+                                    <option value="-1">All (Horizontal Scroll)</option>
+                                </select>
+                                <div class="fieldDescription">How many action buttons show before the rest fold into More. Stage shows at most 5, and Quick Look and Frost at most 6.</div>
+                            </div>
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Metadata Row</h4>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Default Metadata Row &amp; Order</label>
@@ -4569,6 +4605,22 @@
                                 </select>
                             </div>
                             <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">Show the full release or air date instead of only the year.</div>
+                            </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="off">Off</option>
+                                    <option value="replace">Show Original Title</option>
+                                    <option value="subtitle">Show as Sub-Title</option>
+                                    <option value="parentheses">Show in Parentheses</option>
+                                </select>
+                                <div class="fieldDescription">Shows the original title on detail pages when it differs from the localized one.</div>
+                            </div>
+                            <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultDetailShowFullDate">Show Full Date</label>
                                 <select id="DefaultDetailShowFullDate" is="emby-select">
                                     <option value="">Not set (user decides)</option>
@@ -4589,6 +4641,36 @@
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultHideDetailsMediaDescription">Hide Description (Legacy)</label>
                                 <select id="DefaultHideDetailsMediaDescription" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
                                     <option value="">Not set (user decides)</option>
                                     <option value="true">Yes</option>
                                     <option value="false">No</option>
@@ -7291,6 +7373,7 @@
                 var isConfigured = !!((order && order.length) || (hidden && hidden.length));
 
                 container.innerHTML = '';
+                container.dataset.edited = 'false';
 
                 var bar = document.createElement('div');
                 bar.className = 'detailButtonPickerBar';
@@ -7324,6 +7407,7 @@
                         if (e.target.closest('.detailButtonClearBtn')) {
                             // Back to not set, so the push stops carrying a layout at all.
                             loadButtonPicker(selector, buttons, null, null, fixedOrder);
+                            container.dataset.edited = 'true';
                             return;
                         }
 
@@ -7335,15 +7419,18 @@
                             && row.previousElementSibling.classList.contains('detailButtonItem')) {
                             container.insertBefore(row, row.previousElementSibling);
                             setButtonPickerConfigured(container, true);
+                            container.dataset.edited = 'true';
                         } else if (btn.dataset.dir === 'down' && row.nextElementSibling) {
                             container.insertBefore(row.nextElementSibling, row);
                             setButtonPickerConfigured(container, true);
+                            container.dataset.edited = 'true';
                         }
                     });
 
                     container.addEventListener('change', function(e) {
                         if (e.target && e.target.type === 'checkbox') {
                             setButtonPickerConfigured(container, true);
+                            container.dataset.edited = 'true';
                         }
                     });
                 }
@@ -7361,6 +7448,19 @@
                 if (clear) {
                     clear.style.display = configured ? '' : 'none';
                 }
+            }
+
+            // One picker stands in for the Tv, Mobile and Desktop keys, and shows whichever is set
+            // first. Until the admin changes it, each key keeps the value it has, so differing
+            // layouts aren't flattened into one.
+            function collectFormFactorPicker(ds, selector, orderKey, hiddenKey) {
+                var container = document.querySelector(selector);
+                if (!container || container.dataset.edited !== 'true') return;
+                var value = getButtonPickerValue(selector);
+                ['Tv', 'Mobile', 'Desktop'].forEach(function(formFactor) {
+                    if (orderKey) ds[orderKey + formFactor] = value.order;
+                    ds[hiddenKey + formFactor] = value.hidden;
+                });
             }
 
             function getButtonPickerValue(selector) {
@@ -8692,6 +8792,7 @@
 
                 result.style.display = '';
                 result.style.color = color || 'rgba(255,255,255,0.85)';
+                result.style.whiteSpace = 'pre-line';
                 result.textContent = message;
             }
 
@@ -8725,7 +8826,23 @@
                 return [];
             }
 
+            // The App Theme default's built-in options, with the reserved id each one also writes as
+            // customThemeId so every app reads the pick.
+            var BUILT_IN_THEME_IDS = { moonfin: 'moonfin', neonPulse: 'neon_pulse', glass: 'glass', eightbitHero: '8bit_hero' };
+
+            function builtInThemeFor(id) {
+                return Object.keys(BUILT_IN_THEME_IDS).filter(function(key) { return BUILT_IN_THEME_IDS[key] === id; })[0] || null;
+            }
+
+            // The select value for a stored pick. A reserved customThemeId is a built-in pick.
+            function themeSelectValue(defaults) {
+                var id = defaults.customThemeId;
+                if (!id) return defaults.visualTheme;
+                return builtInThemeFor(id) || 'custom:' + id;
+            }
+
             // Uploaded themes join the App Theme default as "custom:<id>", stored as customThemeId.
+            // One under a reserved id can't be picked, since apps load the built-in theme instead.
             function fillUploadedThemes(items) {
                 var select = document.querySelector('#DefaultVisualTheme');
                 var group = document.querySelector('#MoonfinUploadedThemes');
@@ -8743,6 +8860,10 @@
                     var option = document.createElement('option');
                     option.value = 'custom:' + id;
                     option.textContent = item.displayName || item.DisplayName || id;
+                    if (builtInThemeFor(id)) {
+                        option.disabled = true;
+                        option.textContent += ' (id taken by a built-in theme)';
+                    }
                     group.appendChild(option);
                 });
                 group.hidden = !group.children.length;
@@ -8775,6 +8896,9 @@
                         + '<strong style="font-size:0.95em;color:rgba(255,255,255,0.95);">' + esc(displayName) + '</strong>'
                         + '</div>'
                         + '<div style="font-size:0.8em;color:rgba(255,255,255,0.65);margin-top:4px;">ID: <code>' + esc(id) + '</code></div>'
+                        + (builtInThemeFor(id)
+                            ? '<div style="font-size:0.8em;color:#f0ad4e;margin-top:4px;">This id now belongs to a built-in theme, so apps never load this upload. Delete it, then upload it again under another id.</div>'
+                            : '')
                         + '<div style="font-size:0.78em;color:rgba(255,255,255,0.52);margin-top:3px;">'
                         + 'Uploaded: ' + esc(formatThemeUploadedAt(uploadedAt))
                         + ' • Size: ' + esc(formatThemeSize(sizeBytes))
@@ -8860,7 +8984,12 @@
                     .then(function(payload) {
                         var item = payload.item || payload.Item || {};
                         var displayName = item.displayName || item.DisplayName || 'Theme';
-                        setThemeUploadResult('Uploaded "' + displayName + '" successfully.', '#52b54b');
+                        var warnings = Array.isArray(payload.warnings) ? payload.warnings : [];
+                        if (warnings.length) {
+                            setThemeUploadResult('Uploaded "' + displayName + '", with warnings. Apps still load it.\n- ' + warnings.join('\n- '), '#f0ad4e');
+                        } else {
+                            setThemeUploadResult('Uploaded "' + displayName + '" successfully.', '#52b54b');
+                        }
                         clearSelectedThemeFile();
                         loadAdminThemesList();
                     })
@@ -11712,10 +11841,11 @@
                 function populateDefaults(defaults) {
                     defaultsState.generation++;
                     setSelectValue('#DefaultInterfaceStyle', defaults.interfaceStyle, 'Configured style');
-                    setSelectValue('#DefaultVisualTheme', defaults.customThemeId ? 'custom:' + defaults.customThemeId : defaults.visualTheme, 'Configured theme');
+                    setSelectValue('#DefaultVisualTheme', themeSelectValue(defaults), 'Configured theme');
                     setSelectValue('#DefaultDetailScreenStyle', defaults.detailScreenStyle, 'Configured style');
                     setSelectValue('#DefaultDetailOriginalTitleMode', defaults.detailOriginalTitleMode, 'Configured mode');
                     setSelectValue('#DefaultLibraryOriginalTitleMode', defaults.libraryOriginalTitleMode, 'Configured mode');
+                    setSelectValue('#DefaultDetailButtonsMaxVisible', defaults.detailButtonsMaxVisible != null ? String(defaults.detailButtonsMaxVisible) : '', 'Configured count');
                     setNullableBoolSelect('#DefaultDetailExpandedTabs', defaults.detailExpandedTabs);
                     setNullableBoolSelect('#DefaultDetailShowTechnicalDetails', defaults.detailShowTechnicalDetails);
                     setNullableBoolSelect('#DefaultDetailShowFullDate', defaults.detailShowFullDate);
@@ -12670,9 +12800,11 @@
                         DEFAULTS_PROFILE_NAMES.slice(1).forEach(function(name) {
                             var profile = defaultsState.profiles[name];
                             // A built-in theme for a device has to clear an uploaded one set for all
-                            // devices, or the uploaded one would still win.
+                            // devices, or the uploaded one would still win. Its reserved id does that,
+                            // for a pick saved before built-in picks wrote one.
                             if (profile.visualTheme && !profile.customThemeId) {
-                                profile.customThemeId = defaultsState.profiles.global.customThemeId ? '' : null;
+                                profile.customThemeId = BUILT_IN_THEME_IDS[profile.visualTheme]
+                                    || (defaultsState.profiles.global.customThemeId ? '' : null);
                             }
                             config.DefaultDeviceSettings[name] = countSetDefaults(profile) > 0 ? profile : null;
                         });
@@ -12700,34 +12832,19 @@
                     var theme = document.querySelector('#DefaultVisualTheme').value;
                     var uploadedTheme = theme.indexOf('custom:') === 0;
                     ds.visualTheme = uploadedTheme ? null : theme || null;
-                    ds.customThemeId = uploadedTheme ? theme.slice(7) : null;
+                    ds.customThemeId = uploadedTheme ? theme.slice(7) : BUILT_IN_THEME_IDS[theme] || null;
                     ds.detailScreenStyle = document.querySelector('#DefaultDetailScreenStyle').value || null;
                     ds.detailOriginalTitleMode = document.querySelector('#DefaultDetailOriginalTitleMode').value || null;
                     ds.libraryOriginalTitleMode = document.querySelector('#DefaultLibraryOriginalTitleMode').value || null;
                     ds.detailExpandedTabs = getNullableBoolSelect('#DefaultDetailExpandedTabs');
                     ds.detailShowTechnicalDetails = getNullableBoolSelect('#DefaultDetailShowTechnicalDetails');
                     ds.detailShowFullDate = getNullableBoolSelect('#DefaultDetailShowFullDate');
+                    ds.detailButtonsMaxVisible = getNullableIntInput('#DefaultDetailButtonsMaxVisible');
                     ds.recommendationSystemSource = document.querySelector('#DefaultRecommendationSystemSource').value || null;
                     ds.recommendationsApplyParentalRatingCap = getNullableBoolSelect('#DefaultRecommendationsApplyParentalRatingCap');
-                    // Clients read a different key per form factor, so one arrangement covers all three.
-                    var metaVal = getButtonPickerValue('#DefaultDetailMetadataList');
-                    ds.detailMetadataOrderTv = metaVal.order;
-                    ds.detailMetadataOrderMobile = metaVal.order;
-                    ds.detailMetadataOrderDesktop = metaVal.order;
-                    ds.hiddenDetailMetadataTv = metaVal.hidden;
-                    ds.hiddenDetailMetadataMobile = metaVal.hidden;
-                    ds.hiddenDetailMetadataDesktop = metaVal.hidden;
-                    var btnVal = getButtonPickerValue('#DefaultDetailButtonsList');
-                    ds.detailButtonOrderTv = btnVal.order;
-                    ds.detailButtonOrderMobile = btnVal.order;
-                    ds.detailButtonOrderDesktop = btnVal.order;
-                    ds.hiddenDetailButtonsTv = btnVal.hidden;
-                    ds.hiddenDetailButtonsMobile = btnVal.hidden;
-                    ds.hiddenDetailButtonsDesktop = btnVal.hidden;
-                    var sectionVal = getButtonPickerValue('#DefaultDetailSectionsList');
-                    ds.hiddenDetailSectionsTv = sectionVal.hidden;
-                    ds.hiddenDetailSectionsMobile = sectionVal.hidden;
-                    ds.hiddenDetailSectionsDesktop = sectionVal.hidden;
+                    collectFormFactorPicker(ds, '#DefaultDetailMetadataList', 'detailMetadataOrder', 'hiddenDetailMetadata');
+                    collectFormFactorPicker(ds, '#DefaultDetailButtonsList', 'detailButtonOrder', 'hiddenDetailButtons');
+                    collectFormFactorPicker(ds, '#DefaultDetailSectionsList', null, 'hiddenDetailSections');
                     ds.focusColor = document.querySelector('#DefaultFocusColor').value || null;
                     ds.clockBehavior = document.querySelector('#DefaultClockBehavior').value || null;
                     ds.use24HourClock = getNullableBoolSelect('#DefaultUse24HourClock');
@@ -13077,13 +13194,7 @@
                     ds.epgMobileView = document.querySelector('#DefaultEpgMobileView').value || null;
                     ds.mediaBarOverlayColor = document.querySelector('#DefaultMediaBarOverlayColor').value || null;
                     ds.mediaBarOpacity = getNullableRangeInput('#DefaultMediaBarOpacity');
-                    var osdVal = getButtonPickerValue('#DefaultOsdButtonsList');
-                    ds.osdButtonOrderTv = osdVal.order;
-                    ds.osdButtonOrderMobile = osdVal.order;
-                    ds.osdButtonOrderDesktop = osdVal.order;
-                    ds.hiddenOsdButtonsTv = osdVal.hidden;
-                    ds.hiddenOsdButtonsMobile = osdVal.hidden;
-                    ds.hiddenOsdButtonsDesktop = osdVal.hidden;
+                    collectFormFactorPicker(ds, '#DefaultOsdButtonsList', 'osdButtonOrder', 'hiddenOsdButtons');
 
                 }
 

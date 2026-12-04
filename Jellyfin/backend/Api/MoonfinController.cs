@@ -971,20 +971,17 @@ public class MoonfinController : ControllerBase
         });
     }
 
-    private static int ResolveBackdropBlur(MoonfinSettingsProfile profile)
+    // detailsScreenBlur is the field every current app syncs. detailsBackdropBlur only comes
+    // from older clients, and Smart-TV still pushes a stale one.
+    internal static int ResolveBackdropBlur(MoonfinSettingsProfile profile)
     {
-        if (profile.DetailsBackdropBlur.HasValue)
-        {
-            return profile.DetailsBackdropBlur.Value;
-        }
-
         if (!string.IsNullOrWhiteSpace(profile.DetailsScreenBlur)
-            && int.TryParse(profile.DetailsScreenBlur, out var legacyBlur))
+            && int.TryParse(profile.DetailsScreenBlur, out var blur))
         {
-            return legacyBlur;
+            return blur;
         }
 
-        return 0;
+        return profile.DetailsBackdropBlur ?? 0;
     }
 
     /// <summary>

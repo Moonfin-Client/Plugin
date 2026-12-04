@@ -1161,6 +1161,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         var isConfigured = !!((order && order.length) || (hidden && hidden.length));
 
         container.innerHTML = '';
+        container.dataset.edited = 'false';
 
         var bar = document.createElement('div');
         bar.className = 'detailButtonPickerBar';
@@ -1194,6 +1195,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 if (e.target.closest('.detailButtonClearBtn')) {
                     // Back to not set, so the push stops carrying a layout at all.
                     loadButtonPicker(view, selector, buttons, null, null, fixedOrder);
+                    container.dataset.edited = 'true';
                     return;
                 }
 
@@ -1205,15 +1207,18 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     && row.previousElementSibling.classList.contains('detailButtonItem')) {
                     container.insertBefore(row, row.previousElementSibling);
                     setButtonPickerConfigured(container, true);
+                    container.dataset.edited = 'true';
                 } else if (btn.dataset.dir === 'down' && row.nextElementSibling) {
                     container.insertBefore(row.nextElementSibling, row);
                     setButtonPickerConfigured(container, true);
+                    container.dataset.edited = 'true';
                 }
             });
 
             container.addEventListener('change', function (e) {
                 if (e.target && e.target.type === 'checkbox') {
                     setButtonPickerConfigured(container, true);
+                    container.dataset.edited = 'true';
                 }
             });
         }
@@ -1231,6 +1236,19 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         if (clear) {
             clear.style.display = configured ? '' : 'none';
         }
+    }
+
+    // One picker stands in for the Tv, Mobile and Desktop keys, and shows whichever is set
+    // first. Until the admin changes it, each key keeps the value it has, so differing
+    // layouts aren't flattened into one.
+    function collectFormFactorPicker(view, d, selector, orderKey, hiddenKey) {
+        var container = view.querySelector(selector);
+        if (!container || container.dataset.edited !== 'true') return;
+        var value = getButtonPickerValue(view, selector);
+        ['Tv', 'Mobile', 'Desktop'].forEach(function (formFactor) {
+            if (orderKey) d[orderKey + formFactor] = value.order;
+            d[hiddenKey + formFactor] = value.hidden;
+        });
     }
 
     function getButtonPickerValue(view, selector) {
@@ -2612,6 +2630,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         if (!message) { result.style.display = 'none'; result.textContent = ''; return; }
         result.style.display = '';
         result.style.color = color || 'rgba(128,128,128,0.85)';
+        result.style.whiteSpace = 'pre-line';
         result.textContent = message;
     }
 
@@ -2628,7 +2647,23 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         return [];
     }
 
+    // The App Theme default's built-in options, with the reserved id each one also writes as
+    // customThemeId so every app reads the pick.
+    var BUILT_IN_THEME_IDS = { moonfin: 'moonfin', neonPulse: 'neon_pulse', glass: 'glass', eightbitHero: '8bit_hero' };
+
+    function builtInThemeFor(id) {
+        return Object.keys(BUILT_IN_THEME_IDS).filter(function (key) { return BUILT_IN_THEME_IDS[key] === id; })[0] || null;
+    }
+
+    // The select value for a stored pick. A reserved customThemeId is a built-in pick.
+    function themeSelectValue(defaults) {
+        var id = defaults.customThemeId;
+        if (!id) return defaults.visualTheme;
+        return builtInThemeFor(id) || 'custom:' + id;
+    }
+
     // Uploaded themes join the App Theme default as "custom:<id>", stored as customThemeId.
+    // One under a reserved id can't be picked, since apps load the built-in theme instead.
     function fillUploadedThemes(view, items) {
         var select = view.querySelector('#DefaultVisualTheme');
         var group = view.querySelector('#MoonfinUploadedThemes');
@@ -2646,6 +2681,10 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             var option = document.createElement('option');
             option.value = 'custom:' + id;
             option.textContent = item.displayName || item.DisplayName || id;
+            if (builtInThemeFor(id)) {
+                option.disabled = true;
+                option.textContent += ' (id taken by a built-in theme)';
+            }
             group.appendChild(option);
         });
         group.hidden = !group.children.length;
@@ -2672,6 +2711,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
                 '<strong style="font-size:0.95em;color:rgba(128,128,128,0.95);">' + esc(displayName) + '</strong></div>' +
                 '<div style="font-size:0.8em;color:rgba(128,128,128,0.65);margin-top:4px;">ID: <code>' + esc(id) + '</code></div>' +
+                (builtInThemeFor(id)
+                    ? '<div style="font-size:0.8em;color:#f0ad4e;margin-top:4px;">This id now belongs to a built-in theme, so apps never load this upload. Delete it, then upload it again under another id.</div>'
+                    : '') +
                 '<div style="font-size:0.78em;color:rgba(128,128,128,0.52);margin-top:3px;">' +
                 'Uploaded: ' + esc(formatThemeUploadedAt(uploadedAt)) +
                 ' &bull; Size: ' + esc(formatThemeSize(sizeBytes)) +
@@ -2730,7 +2772,12 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             .then(function (payload) {
                 var item = payload.item || payload.Item || {};
                 var displayName = item.displayName || item.DisplayName || 'Theme';
-                setThemeUploadResult(view, 'Uploaded "' + displayName + '" successfully.', '#52b54b');
+                var warnings = Array.isArray(payload.warnings) ? payload.warnings : [];
+                if (warnings.length) {
+                    setThemeUploadResult(view, 'Uploaded "' + displayName + '", with warnings. Apps still load it.\n- ' + warnings.join('\n- '), '#f0ad4e');
+                } else {
+                    setThemeUploadResult(view, 'Uploaded "' + displayName + '" successfully.', '#52b54b');
+                }
                 clearSelectedThemeFile(view);
                 loadAdminThemesList(view);
             })
@@ -2934,10 +2981,11 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     function populateDefaults(view, defaults) {
         defaultsState.generation++;
         setSelectValue(view, '#DefaultInterfaceStyle', defaults.interfaceStyle, 'Configured style');
-        setSelectValue(view, '#DefaultVisualTheme', defaults.customThemeId ? 'custom:' + defaults.customThemeId : defaults.visualTheme, 'Configured theme');
+        setSelectValue(view, '#DefaultVisualTheme', themeSelectValue(defaults), 'Configured theme');
         setSelectValue(view, '#DefaultDetailScreenStyle', defaults.detailScreenStyle, 'Configured style');
         setSelectValue(view, '#DefaultDetailOriginalTitleMode', defaults.detailOriginalTitleMode, 'Configured mode');
         setSelectValue(view, '#DefaultLibraryOriginalTitleMode', defaults.libraryOriginalTitleMode, 'Configured mode');
+        setSelectValue(view, '#DefaultDetailButtonsMaxVisible', defaults.detailButtonsMaxVisible != null ? String(defaults.detailButtonsMaxVisible) : '', 'Configured count');
         setNullableBoolSelect(view, '#DefaultDetailExpandedTabs', defaults.detailExpandedTabs);
         setNullableBoolSelect(view, '#DefaultDetailShowTechnicalDetails', defaults.detailShowTechnicalDetails);
         setNullableBoolSelect(view, '#DefaultDetailShowFullDate', defaults.detailShowFullDate);
@@ -3361,9 +3409,11 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             DEFAULTS_PROFILE_NAMES.slice(1).forEach(function (name) {
                 var profile = defaultsState.profiles[name];
                 // A built-in theme for a device has to clear an uploaded one set for all
-                // devices, or the uploaded one would still win.
+                // devices, or the uploaded one would still win. Its reserved id does that,
+                // for a pick saved before built-in picks wrote one.
                 if (profile.visualTheme && !profile.customThemeId) {
-                    profile.customThemeId = defaultsState.profiles.global.customThemeId ? '' : null;
+                    profile.customThemeId = BUILT_IN_THEME_IDS[profile.visualTheme]
+                        || (defaultsState.profiles.global.customThemeId ? '' : null);
                 }
                 config.DefaultDeviceSettings[name] = countSetDefaults(profile) > 0 ? profile : null;
             });
@@ -3385,34 +3435,19 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         var theme = view.querySelector('#DefaultVisualTheme').value;
         var uploadedTheme = theme.indexOf('custom:') === 0;
         d.visualTheme = uploadedTheme ? null : theme || null;
-        d.customThemeId = uploadedTheme ? theme.slice(7) : null;
+        d.customThemeId = uploadedTheme ? theme.slice(7) : BUILT_IN_THEME_IDS[theme] || null;
         d.detailScreenStyle = view.querySelector('#DefaultDetailScreenStyle').value || null;
         d.detailOriginalTitleMode = view.querySelector('#DefaultDetailOriginalTitleMode').value || null;
         d.libraryOriginalTitleMode = view.querySelector('#DefaultLibraryOriginalTitleMode').value || null;
         d.detailExpandedTabs = getNullableBoolSelect(view, '#DefaultDetailExpandedTabs');
         d.detailShowTechnicalDetails = getNullableBoolSelect(view, '#DefaultDetailShowTechnicalDetails');
         d.detailShowFullDate = getNullableBoolSelect(view, '#DefaultDetailShowFullDate');
+        d.detailButtonsMaxVisible = getNullableIntInput(view, '#DefaultDetailButtonsMaxVisible');
         d.recommendationSystemSource = view.querySelector('#DefaultRecommendationSystemSource').value || null;
         d.recommendationsApplyParentalRatingCap = getNullableBoolSelect(view, '#DefaultRecommendationsApplyParentalRatingCap');
-        var metaVal = getButtonPickerValue(view, '#DefaultDetailMetadataList');
-        d.detailMetadataOrderTv = metaVal.order;
-        d.detailMetadataOrderMobile = metaVal.order;
-        d.detailMetadataOrderDesktop = metaVal.order;
-        d.hiddenDetailMetadataTv = metaVal.hidden;
-        d.hiddenDetailMetadataMobile = metaVal.hidden;
-        d.hiddenDetailMetadataDesktop = metaVal.hidden;
-        var btnVal = getButtonPickerValue(view, '#DefaultDetailButtonsList');
-        // Clients read a different key per form factor, so one arrangement covers all three.
-        d.detailButtonOrderTv = btnVal.order;
-        d.detailButtonOrderMobile = btnVal.order;
-        d.detailButtonOrderDesktop = btnVal.order;
-        d.hiddenDetailButtonsTv = btnVal.hidden;
-        d.hiddenDetailButtonsMobile = btnVal.hidden;
-        d.hiddenDetailButtonsDesktop = btnVal.hidden;
-        var sectionVal = getButtonPickerValue(view, '#DefaultDetailSectionsList');
-        d.hiddenDetailSectionsTv = sectionVal.hidden;
-        d.hiddenDetailSectionsMobile = sectionVal.hidden;
-        d.hiddenDetailSectionsDesktop = sectionVal.hidden;
+        collectFormFactorPicker(view, d, '#DefaultDetailMetadataList', 'detailMetadataOrder', 'hiddenDetailMetadata');
+        collectFormFactorPicker(view, d, '#DefaultDetailButtonsList', 'detailButtonOrder', 'hiddenDetailButtons');
+        collectFormFactorPicker(view, d, '#DefaultDetailSectionsList', null, 'hiddenDetailSections');
         d.focusColor = view.querySelector('#DefaultFocusColor').value || null;
         d.clockBehavior = view.querySelector('#DefaultClockBehavior').value || null;
         d.use24HourClock = getNullableBoolSelect(view, '#DefaultUse24HourClock');
@@ -3726,13 +3761,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.epgMobileView = view.querySelector('#DefaultEpgMobileView').value || null;
         d.mediaBarOverlayColor = view.querySelector('#DefaultMediaBarOverlayColor').value || null;
         d.mediaBarOpacity = getNullableRangeInput(view, '#DefaultMediaBarOpacity');
-        var osdVal = getButtonPickerValue(view, '#DefaultOsdButtonsList');
-        d.osdButtonOrderTv = osdVal.order;
-        d.osdButtonOrderMobile = osdVal.order;
-        d.osdButtonOrderDesktop = osdVal.order;
-        d.hiddenOsdButtonsTv = osdVal.hidden;
-        d.hiddenOsdButtonsMobile = osdVal.hidden;
-        d.hiddenOsdButtonsDesktop = osdVal.hidden;
+        collectFormFactorPicker(view, d, '#DefaultOsdButtonsList', 'osdButtonOrder', 'hiddenOsdButtons');
 
     }
 
