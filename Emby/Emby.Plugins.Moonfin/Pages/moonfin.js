@@ -6545,10 +6545,10 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
     // Defaults the admin has set that this user's settings don't match, on any device they
     // have. Saving a user never pushes the defaults, so the tip points at Apply Defaults.
-    function unpushedDefaultLabels(view) {
+    function defaultGaps() {
         var user = defaultsState.user;
         var defaults = adminDefaults();
-        var labels = [];
+        var gaps = [];
         DEFAULTS_PROFILE_NAMES.forEach(function(name) {
             if (name !== 'global' && !user.settings[name]) return;
             // A device's unset defaults are held as nulls, which mustn't hide Global's.
@@ -6570,9 +6570,19 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 if (canonicalJson(wanted[key]) === canonicalJson(has[key])) return;
                 // All devices counts as having it when every device the user has agrees on it too.
                 if (name === 'global' && canonicalJson(wanted[key]) === canonicalJson(user.original.global[key])) return;
-                var label = settingFieldLabel(view, view.querySelector('#' + settingFieldId(key)), key);
-                if (labels.indexOf(label) === -1) labels.push(label);
+                // What the form shows there is the user's own when it's set.
+                var shown = name === 'global' ? user.original.global[key] : has[key];
+                gaps.push({ profile: name, key: key, own: isSetDefault(shown) });
             });
+        });
+        return gaps;
+    }
+
+    function unpushedDefaultLabels(view) {
+        var labels = [];
+        defaultGaps().forEach(function(gap) {
+            var label = settingFieldLabel(view, view.querySelector('#' + settingFieldId(gap.key)), gap.key);
+            if (labels.indexOf(label) === -1) labels.push(label);
         });
         return labels;
     }
@@ -6605,7 +6615,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
     function renderTailoredBadges(view) {
         Array.prototype.forEach.call(view.querySelectorAll('.moonfinTailoredBadge'), function(badge) {
-            badge.parentNode.classList.remove('is-tailored');
+            badge.parentNode.classList.remove('is-tailored', 'is-theirs');
             badge.remove();
         });
         tailoredKeys().forEach(function(key) {
@@ -6617,6 +6627,19 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             badge.title = 'Only ' + defaultsState.user.name + ' has this. Apply Defaults leaves it alone.';
             badge.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"/></svg>Tailored';
             box.classList.add('is-tailored');
+            box.insertBefore(badge, box.firstChild);
+        });
+        // What the user picked in the app over your default: Apply Defaults replaces it.
+        (defaultsState.user ? defaultGaps() : []).forEach(function(gap) {
+            if (gap.profile !== defaultsState.active || !gap.own) return;
+            var el = view.querySelector('#' + settingFieldId(gap.key));
+            var box = el && (el.closest('.inputContainer, .checkboxContainer, .selectContainer') || el.parentNode);
+            if (!box || box.querySelector('.moonfinTailoredBadge')) return;
+            var badge = document.createElement('span');
+            badge.className = 'moonfinTailoredBadge is-theirs';
+            badge.title = defaultsState.user.name + ' picked this in the app. Apply Defaults replaces it with your default.';
+            badge.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>Their choice';
+            box.classList.add('is-theirs');
             box.insertBefore(badge, box.firstChild);
         });
     }

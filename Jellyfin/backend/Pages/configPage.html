@@ -1840,6 +1840,17 @@
                 font-size: 14px;
             }
 
+            #MoonfinConfigPage .is-theirs {
+                position: relative;
+                padding-left: 12px;
+                border-left: 3px solid #4fc3c9;
+            }
+
+            #MoonfinConfigPage .moonfinTailoredBadge.is-theirs {
+                background: rgba(79, 195, 201, 0.18);
+                color: #9be3e7;
+            }
+
             #MoonfinConfigPage .moonfinResetTailored {
                 display: flex;
                 flex: 1 1 100%;
@@ -13545,10 +13556,10 @@
 
                 // Defaults the admin has set that this user's settings don't match, on any device they
                 // have. Saving a user never pushes the defaults, so the tip points at Apply Defaults.
-                function unpushedDefaultLabels() {
+                function defaultGaps() {
                     var user = defaultsState.user;
                     var defaults = adminDefaults();
-                    var labels = [];
+                    var gaps = [];
                     DEFAULTS_PROFILE_NAMES.forEach(function(name) {
                         if (name !== 'global' && !user.settings[name]) return;
                         // A device's unset defaults are held as nulls, which mustn't hide Global's.
@@ -13570,9 +13581,19 @@
                             if (canonicalJson(wanted[key]) === canonicalJson(has[key])) return;
                             // All devices counts as having it when every device the user has agrees on it too.
                             if (name === 'global' && canonicalJson(wanted[key]) === canonicalJson(user.original.global[key])) return;
-                            var label = settingFieldLabel(document.getElementById(settingFieldId(key)), key);
-                            if (labels.indexOf(label) === -1) labels.push(label);
+                            // What the form shows there is the user's own when it's set.
+                            var shown = name === 'global' ? user.original.global[key] : has[key];
+                            gaps.push({ profile: name, key: key, own: isSetDefault(shown) });
                         });
+                    });
+                    return gaps;
+                }
+
+                function unpushedDefaultLabels() {
+                    var labels = [];
+                    defaultGaps().forEach(function(gap) {
+                        var label = settingFieldLabel(document.getElementById(settingFieldId(gap.key)), gap.key);
+                        if (labels.indexOf(label) === -1) labels.push(label);
                     });
                     return labels;
                 }
@@ -13605,7 +13626,7 @@
 
                 function renderTailoredBadges() {
                     Array.prototype.forEach.call(document.querySelectorAll('.moonfinTailoredBadge'), function(badge) {
-                        badge.parentNode.classList.remove('is-tailored');
+                        badge.parentNode.classList.remove('is-tailored', 'is-theirs');
                         badge.remove();
                     });
                     tailoredKeys().forEach(function(key) {
@@ -13617,6 +13638,19 @@
                         badge.title = 'Only ' + defaultsState.user.name + ' has this. Apply Defaults leaves it alone.';
                         badge.innerHTML = '<span class="material-icons" aria-hidden="true">auto_awesome</span>Tailored';
                         box.classList.add('is-tailored');
+                        box.insertBefore(badge, box.firstChild);
+                    });
+                    // What the user picked in the app over your default: Apply Defaults replaces it.
+                    (defaultsState.user ? defaultGaps() : []).forEach(function(gap) {
+                        if (gap.profile !== defaultsState.active || !gap.own) return;
+                        var el = document.getElementById(settingFieldId(gap.key));
+                        var box = el && (el.closest('.inputContainer, .checkboxContainer, .selectContainer') || el.parentNode);
+                        if (!box || box.querySelector('.moonfinTailoredBadge')) return;
+                        var badge = document.createElement('span');
+                        badge.className = 'moonfinTailoredBadge is-theirs';
+                        badge.title = defaultsState.user.name + ' picked this in the app. Apply Defaults replaces it with your default.';
+                        badge.innerHTML = '<span class="material-icons" aria-hidden="true">person</span>Their choice';
+                        box.classList.add('is-theirs');
                         box.insertBefore(badge, box.firstChild);
                     });
                 }
