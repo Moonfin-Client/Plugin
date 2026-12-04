@@ -1255,6 +1255,7 @@ public class MoonfinSettingsService
         {
             // A reset starts over from the defaults but keeps what the admin tailored for this user.
             var old = keepTailored ? ReadSettingsWithRecovery(filePath) : null;
+            var kept = 0;
             if (old?.TailoredSettings is { Count: > 0 } marks)
             {
                 settings.TailoredSettings = marks;
@@ -1280,9 +1281,9 @@ public class MoonfinSettingsService
                         // A device default mustn't cover what's tailored for all devices.
                         var value = from == null ? null : prop.GetValue(from);
                         prop.SetValue(to, value);
-                        if (value != null && tailoredKept != null)
+                        if (value != null)
                         {
-                            tailoredKept.Count++;
+                            kept++;
                         }
                     }
 
@@ -1295,6 +1296,11 @@ public class MoonfinSettingsService
             var json = JsonSerializer.Serialize(settings, _jsonOptions);
             AtomicFile.WriteAllText(filePath, json);
             saveGeneration = NextSaveGeneration(userId);
+            // Counted only once the reset is written.
+            if (tailoredKept != null)
+            {
+                tailoredKept.Count += kept;
+            }
         }
         finally
         {
@@ -1450,6 +1456,10 @@ public class MoonfinSettingsService
             }
 
             settings = stored.NeedsMigration ? MigrateV1ToV2(stored) : stored;
+            // A layout edit updates the other devices' copies of its custom rows, as an app's save does.
+            var customSectionsBefore = set.HomeSections == null
+                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                : CustomHomeSectionIds(name == "global" ? settings.Global : settings.GetProfile(name));
             foreach (var profile in MoonfinUserSettings.ValidProfiles)
             {
                 var existing = profile == "global" ? settings.Global : settings.GetProfile(profile);
@@ -1479,6 +1489,15 @@ public class MoonfinSettingsService
                 MergeProfile(target, CloneProfile(set));
                 settings.SetProfile(profile, target);
                 written.Add(profile);
+            }
+
+            if (set.HomeSections != null)
+            {
+                var edited = name == "global" ? settings.Global : settings.GetProfile(name);
+                PropagateCustomHomeSectionsAcrossProfiles(
+                    settings,
+                    edited,
+                    RemovedCustomHomeSections(customSectionsBefore, CustomHomeSectionIds(edited)));
             }
 
             PruneTailored(settings);

@@ -496,7 +496,8 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 	global := push["global"]
 	writes := map[string][]byte{}
 	failed := 0
-	tailoredKept := 0
+	// Tailored values kept per stored key, counted only for writes that land.
+	kept := map[string]int{}
 	for _, e := range entries {
 		var env M
 		var old M
@@ -525,7 +526,6 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 				}
 			}
 			// A reset starts over from the defaults but keeps what the admin
-			// tailored for this user.
 			// tailored for this user, by the same rule as a merge.
 			if tailored, ok := old[settings.TailoredKey]; ok && !req.ResetTailored {
 				env[settings.TailoredKey] = tailored
@@ -539,7 +539,7 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 								env[p] = layer
 							}
 							layer[k] = v
-							tailoredKept++
+							kept[e.key()]++
 						} else if layer != nil {
 							// A device default mustn't cover what's tailored for all devices.
 							delete(layer, k)
@@ -569,7 +569,7 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 					}
 				}
 				layer, skipped := withoutTailored(layer, env, p)
-				tailoredKept += skipped
+				kept[e.key()] += skipped
 				if len(layer) > 0 {
 					env = settings.SaveProfile(env, p, clone(layer), by, serverKeys(cfg), time.Now())
 				}
@@ -593,6 +593,12 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 	if affected == 0 && failed > 0 {
 		storageFailed(w, r, fmt.Errorf("apply defaults failed for %d profiles", failed))
 		return
+	}
+	tailoredKept := 0
+	for key := range writes {
+		if !slices.Contains(notWritten, key) {
+			tailoredKept += kept[key]
+		}
 	}
 	writeJSON(w, http.StatusOK, M{"success": true, "overwrite": req.Overwrite, "usersAffected": affected,
 		"orphansDeleted": 0, "liveRefreshDeliveries": 0, "tailoredKept": tailoredKept})
@@ -767,6 +773,13 @@ func (s *Server) handleUserSettings(w http.ResponseWriter, r *http.Request) {
 	if len(set) == 0 && len(req.Unset) == 0 {
 		writeJSON(w, http.StatusBadRequest, M{"error": "At least one setting is required"})
 		return
+	}
+	// A key both set and unset has no single meaning.
+	for _, k := range req.Unset {
+		if _, has := set[k]; has {
+			writeJSON(w, http.StatusBadRequest, M{"error": k + " can't be both set and unset"})
+			return
+		}
 	}
 	for _, k := range settings.PersonalKeys {
 		if _, has := set[k]; has || slices.Contains(req.Unset, k) {

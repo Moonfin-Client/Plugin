@@ -163,4 +163,25 @@ public sealed class TailoredSettingsTests : IDisposable
         Assert.Null(Read(gran).Tv);
         Assert.Null(Read(gran).TailoredSettings);
     }
+
+    [Fact]
+    public async Task AdminLayoutEditUpdatesTheOtherDevicesCustomRows()
+    {
+        static MoonfinHomeSectionConfig Row(string text, bool enabled, int order) => new()
+        {
+            Kind = "pluginDynamic", Type = "none", Enabled = enabled, Order = order,
+            PluginSource = "custom", PluginSection = "row-1", PluginDisplayText = text,
+        };
+        var gran = Guid.NewGuid();
+        await _service.SaveProfileAsync(gran, "tv", new MoonfinSettingsProfile { HomeSections = [Row("Old", true, 0)] }, "app", notifySettingsChanged: false);
+        await _service.SaveProfileAsync(gran, "mobile", new MoonfinSettingsProfile { HomeSections = [Row("Old", false, 3)] }, "app", notifySettingsChanged: false);
+
+        await _service.SetUserSettingsAsync(gran, "tv", new MoonfinSettingsProfile { HomeSections = [Row("New", true, 0)] }, [], Config());
+
+        var mobile = Assert.Single(Read(gran).Mobile!.HomeSections!);
+        Assert.Equal("New", mobile.PluginDisplayText);
+        // On/off and position stay the device's own.
+        Assert.False(mobile.Enabled);
+        Assert.Equal(3, mobile.Order);
+    }
 }

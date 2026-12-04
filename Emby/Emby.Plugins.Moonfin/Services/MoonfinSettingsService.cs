@@ -1065,6 +1065,7 @@ namespace Emby.Plugins.Moonfin.Services
                 var filePath = GetUserSettingsPath(userId);
                 // A reset starts over from the defaults but keeps what the admin tailored for this user.
                 var old = keepTailored ? ReadSettingsWithRecovery(filePath) : null;
+                var kept = 0;
                 if (old?.TailoredSettings != null && old.TailoredSettings.Count > 0)
                 {
                     clean.TailoredSettings = old.TailoredSettings;
@@ -1082,7 +1083,7 @@ namespace Emby.Plugins.Moonfin.Services
                             // A device default mustn't cover what's tailored for all devices.
                             var value = from == null ? null : prop.GetValue(from);
                             prop.SetValue(to, value);
-                            if (value != null && tailoredKept != null) tailoredKept.Count++;
+                            if (value != null) kept++;
                         }
                         clean.SetProfile(profileName, to);
                     }
@@ -1092,6 +1093,8 @@ namespace Emby.Plugins.Moonfin.Services
                 var json = JsonSerializer.Serialize(clean, _jsonOptions);
                 await Task.Run(() => AtomicFile.WriteAllText(filePath, json)).ConfigureAwait(false);
                 saveGeneration = NextSaveGeneration(userId);
+                // Counted only once the reset is written.
+                if (tailoredKept != null) tailoredKept.Count += kept;
             }
             finally
             {

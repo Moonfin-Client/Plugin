@@ -682,6 +682,13 @@ public class MoonfinController : ControllerBase
             }
         }
 
+        // A key both set and unset has no single meaning.
+        var both = unset.FirstOrDefault(key => set.Keys.Contains(key, StringComparer.OrdinalIgnoreCase));
+        if (both != null)
+        {
+            return BadRequest(new { error = both + " can't be both set and unset" });
+        }
+
         MoonfinSettingsProfile values;
         try
         {

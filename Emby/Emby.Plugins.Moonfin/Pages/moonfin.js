@@ -6495,6 +6495,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         if (defaultsState.active === 'global' && !defaultsState.user) {
             defaultsState.baseline = null;
         } else {
+            // What the form was filled from, which a field put back to how it showed keeps.
+            defaultsState.populated = Object.assign({}, defaults);
             defaultsState.baseline = Object.assign({}, defaults);
             collectDefaults(view, defaultsState.baseline);
         }
@@ -6516,7 +6518,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 var value = canonicalJson(collected[key]);
                 // A user's settings aren't layered like defaults, so only real edits count.
                 if (defaultsState.user) {
-                    if (value === canonicalJson(baseline[key])) collected[key] = profile[key];
+                    if (value === canonicalJson(baseline[key])) collected[key] = defaultsState.populated[key];
                     return;
                 }
                 var untouched = !isSetDefault(profile[key]) && value === canonicalJson(baseline[key]);
@@ -6559,7 +6561,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     wanted.homeRowOrder = defaults[name].homeRowOrder;
                 }
             }
-            var has = name === 'global' ? user.original.global : Object.assign({}, user.settings.global, user.settings[name]);
+            var has = name === 'global' ? (user.settings.global || {}) : Object.assign({}, user.settings.global, user.settings[name]);
             Object.keys(wanted || {}).forEach(function(key) {
                 if (USER_PERSONAL_KEYS.indexOf(key) !== -1 || !isSetDefault(wanted[key])) return;
                 if (tailoredKeys(name).indexOf(key) !== -1) return;

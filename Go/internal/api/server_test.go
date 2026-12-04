@@ -1126,6 +1126,10 @@ func TestTailoredMarksFollowTheValues(t *testing.T) {
 	if got := tailored(); got != nil {
 		t.Fatalf("Not set on all devices must clear every mark: %v", got)
 	}
+	// One key both set and unset is refused, whatever its casing.
+	if code, _ := call(t, s, adminMain, "POST", "/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"global","set":{"posterSize":"extraLarge"},"unset":["PosterSize"]}`, nil); code != 400 {
+		t.Errorf("set and unset of one key = %d, want 400", code)
+	}
 }
 
 func TestTailoredReviewCases(t *testing.T) {
