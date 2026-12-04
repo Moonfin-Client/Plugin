@@ -55,6 +55,29 @@ func MarkTailored(env M, profile, key string, on bool) {
 	all[profile] = stored
 }
 
+// EffectiveTailored is what applying the defaults leaves alone in one
+// profile: its own tailored settings, those tailored for all devices, and the
+// whole home layout when any part of it is tailored, since it only moves as a
+// whole.
+func EffectiveTailored(env M, profile string) []string {
+	keys := Tailored(env, profile)
+	if profile != "global" {
+		for _, k := range Tailored(env, "global") {
+			if !slices.Contains(keys, k) {
+				keys = append(keys, k)
+			}
+		}
+	}
+	if slices.Contains(keys, "homeSections") || slices.Contains(keys, "homeRowOrder") {
+		for _, k := range []string{"homeSections", "homeRowOrder"} {
+			if !slices.Contains(keys, k) {
+				keys = append(keys, k)
+			}
+		}
+	}
+	return keys
+}
+
 // PruneTailored drops the marks whose profile no longer holds that setting, as
 // after an app saved its whole file without it.
 func PruneTailored(env M) {

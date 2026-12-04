@@ -1187,6 +1187,34 @@ func TestTailoredReviewCases(t *testing.T) {
 	}
 }
 
+func TestResetKeepsTailoredByTheMergeRules(t *testing.T) {
+	s := newTestServer()
+	saveConfig(t, s, map[string]any{
+		"DefaultUserSettings":   map[string]any{"posterSize": "large"},
+		"DefaultDeviceSettings": map[string]any{"desktop": map[string]any{"posterSize": "medium", "homeSections": []any{"resume"}, "homeRowOrder": []any{"resume"}}},
+	})
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/desktop", `{"profile":{"posterSize":"small"}}`, nil)
+	admin := func(path, body string) {
+		if code, got := call(t, s, adminMain, "POST", path, body, nil); code != 200 {
+			t.Fatalf("%s %s = %d %v", path, body, code, got)
+		}
+	}
+	resolved := func(profile string) map[string]any {
+		_, got := call(t, s, userKids, "GET", "/Moonfin/Settings/Resolved/"+profile, "", nil)
+		return got
+	}
+	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"global","set":{"posterSize":"extraLarge"}}`)
+	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"desktop","set":{"homeSections":["nextup"]}}`)
+	admin("/Moonfin/Admin/ApplyDefaults", `{"overwrite":true}`)
+	got := resolved("desktop")
+	if got["posterSize"] != "extraLarge" {
+		t.Errorf("a reset must keep what's tailored for all devices over a device default: %v", got["posterSize"])
+	}
+	if !reflect.DeepEqual(got["homeSections"], []any{"nextup"}) || got["homeRowOrder"] != nil && !reflect.DeepEqual(got["homeRowOrder"], []any{"nextup"}) {
+		t.Errorf("a reset must keep a tailored home layout whole: %v %v", got["homeSections"], got["homeRowOrder"])
+	}
+}
+
 func TestApplyDefaultsPicksProfilesTargetsAndKeys(t *testing.T) {
 	s := newTestServer()
 	call(t, s, userMain, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"clockBehavior":"inMenus"}}`, nil)

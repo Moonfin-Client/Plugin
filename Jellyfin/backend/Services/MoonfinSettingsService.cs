@@ -1258,24 +1258,31 @@ public class MoonfinSettingsService
             if (old?.TailoredSettings is { Count: > 0 } marks)
             {
                 settings.TailoredSettings = marks;
-                foreach (var (profileName, keys) in marks)
+                // The same rule as a merge: TailoredFor.
+                foreach (var profileName in MoonfinUserSettings.ValidProfiles)
                 {
+                    var keys = TailoredFor(old, profileName);
                     var from = profileName == "global" ? old.Global : old.GetProfile(profileName);
-                    if (from == null)
+                    var to = profileName == "global" ? settings.Global : settings.GetProfile(profileName);
+                    if (keys.Count == 0 || (from == null && to == null))
                     {
                         continue;
                     }
 
-                    var to = (profileName == "global" ? settings.Global : settings.GetProfile(profileName)) ?? new MoonfinSettingsProfile();
+                    to ??= new MoonfinSettingsProfile();
                     foreach (var prop in ProfileProps)
                     {
-                        if (keys.Contains(ProfileJsonNames[prop.Name]) && prop.GetValue(from) is { } value)
+                        if (!keys.Contains(ProfileJsonNames[prop.Name]))
                         {
-                            prop.SetValue(to, value);
-                            if (tailoredKept != null)
-                            {
-                                tailoredKept.Count++;
-                            }
+                            continue;
+                        }
+
+                        // A device default mustn't cover what's tailored for all devices.
+                        var value = from == null ? null : prop.GetValue(from);
+                        prop.SetValue(to, value);
+                        if (value != null && tailoredKept != null)
+                        {
+                            tailoredKept.Count++;
                         }
                     }
 
@@ -1473,6 +1480,8 @@ public class MoonfinSettingsService
                 settings.SetProfile(profile, target);
                 written.Add(profile);
             }
+
+            PruneTailored(settings);
 
             if (name == "global")
             {

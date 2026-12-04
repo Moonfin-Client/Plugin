@@ -6553,6 +6553,11 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 Object.keys(defaults[name] || {}).forEach(function(key) {
                     if (isSetDefault(defaults[name][key])) wanted[key] = defaults[name][key];
                 });
+                // A device's home layout replaces Global's whole.
+                if (isSetDefault((defaults[name] || {}).homeSections) || isSetDefault((defaults[name] || {}).homeRowOrder)) {
+                    wanted.homeSections = defaults[name].homeSections;
+                    wanted.homeRowOrder = defaults[name].homeRowOrder;
+                }
             }
             var has = name === 'global' ? user.original.global : Object.assign({}, user.settings.global, user.settings[name]);
             Object.keys(wanted || {}).forEach(function(key) {
@@ -6581,10 +6586,15 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
     // Tailored settings: what the admin gave this user that differs from everyone's
     // default. Apply Defaults leaves them alone, and the user can still change them.
+    // What Apply Defaults leaves alone on a profile, by the server's rule: its own tailored
+    // settings, those tailored for all devices, and the whole home layout.
     function tailoredKeys(name) {
         var user = defaultsState.user;
         var all = user && user.settings.tailoredSettings || {};
-        return all[name || defaultsState.active] || [];
+        name = name || defaultsState.active;
+        var keys = (all[name] || []).concat(name === 'global' ? [] : all.global || []);
+        if (keys.indexOf('homeSections') !== -1 || keys.indexOf('homeRowOrder') !== -1) keys = keys.concat(['homeSections', 'homeRowOrder']);
+        return keys.filter(function(key, index) { return keys.indexOf(key) === index; });
     }
 
     function renderTailoredBadges(view) {
@@ -7209,7 +7219,13 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 e.preventDefault();
                 if (defaultsState.user && view.querySelector('.moonfinTabPanel[data-tab="defaults"]').classList.contains('is-active')) {
                     // The page's other changes are saved too, then the user's.
-                    saveConfig(view).then(function () { saveUserSettings(view); }).catch(function () {});
+                    var editing = defaultsState.user;
+                    saveConfig(view).then(function () {
+                        // Skipped when the admin picked someone else while it saved.
+                        if (defaultsState.user === editing) saveUserSettings(view);
+                    }).catch(function () {
+                        if (defaultsState.user === editing) showDefaultsUserNote(view, 'Saving failed, so nothing was changed for ' + editing.name + '. Try again.', false);
+                    });
                     return false;
                 }
                 // saveConfig already reported it. Swallowed so the rethrow it

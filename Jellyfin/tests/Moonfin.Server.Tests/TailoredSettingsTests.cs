@@ -71,6 +71,24 @@ public sealed class TailoredSettingsTests : IDisposable
     }
 
     [Fact]
+    public async Task ResetKeepsTailoredByTheMergeRules()
+    {
+        var config = new PluginConfiguration
+        {
+            DefaultUserSettings = new MoonfinSettingsProfile { PosterSize = "large" },
+            DefaultDeviceSettings = new MoonfinDeviceDefaults { Desktop = new MoonfinSettingsProfile { PosterSize = "medium" } },
+        };
+        var gran = await SeedAsync();
+        await _service.SetUserSettingsAsync(gran, "global", new MoonfinSettingsProfile { PosterSize = "extraLarge" }, [], config);
+
+        await _service.ResetUsersToDefaultsAsync(config, ["global", "desktop"], [gran], deleteOrphans: false);
+
+        // The desktop default mustn't cover what's tailored for all devices.
+        Assert.Equal("extraLarge", Read(gran).Global!.PosterSize);
+        Assert.Null(Read(gran).Desktop?.PosterSize);
+    }
+
+    [Fact]
     public async Task ReviewCases()
     {
         var gran = await SeedAsync();

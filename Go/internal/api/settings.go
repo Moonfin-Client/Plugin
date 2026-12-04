@@ -526,19 +526,23 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 			}
 			// A reset starts over from the defaults but keeps what the admin
 			// tailored for this user.
+			// tailored for this user, by the same rule as a merge.
 			if tailored, ok := old[settings.TailoredKey]; ok && !req.ResetTailored {
 				env[settings.TailoredKey] = tailored
 				for _, p := range settings.Profiles {
 					was, _ := old[p].(M)
-					for _, k := range settings.Tailored(old, p) {
+					layer, _ := env[p].(M)
+					for _, k := range settings.EffectiveTailored(old, p) {
 						if v, ok := was[k]; ok {
-							layer, _ := env[p].(M)
 							if layer == nil {
 								layer = M{}
 								env[p] = layer
 							}
 							layer[k] = v
 							tailoredKept++
+						} else if layer != nil {
+							// A device default mustn't cover what's tailored for all devices.
+							delete(layer, k)
 						}
 					}
 				}
@@ -750,11 +754,15 @@ func (s *Server) handleUserSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	set := settings.Clean(req.Set)
-	// Keys are matched the way set's are, first letter lowercased.
-	for i, k := range req.Unset {
-		if k != "" {
-			req.Unset[i] = strings.ToLower(k[:1]) + k[1:]
-		}
+	// Keys are matched the way set's are: Clean lowercases the first letter
+	// and folds the old jellyseerr names.
+	unset := M{}
+	for _, k := range req.Unset {
+		unset[k] = true
+	}
+	req.Unset = req.Unset[:0]
+	for k := range settings.Clean(unset) {
+		req.Unset = append(req.Unset, k)
 	}
 	if len(set) == 0 && len(req.Unset) == 0 {
 		writeJSON(w, http.StatusBadRequest, M{"error": "At least one setting is required"})
@@ -834,15 +842,7 @@ func (s *Server) handleUserSettings(w http.ResponseWriter, r *http.Request) {
 // withoutTailored is layer minus the profile's tailored settings, and the
 // number left out.
 func withoutTailored(layer M, env M, profile string) (M, int) {
-	// What's tailored for all devices holds on each device too, and the home
-	// layout only moves as a whole.
-	tailored := settings.Tailored(env, profile)
-	if profile != "global" {
-		tailored = append(tailored, settings.Tailored(env, "global")...)
-	}
-	if slices.ContainsFunc(tailored, func(k string) bool { return k == "homeSections" || k == "homeRowOrder" }) {
-		tailored = append(tailored, "homeSections", "homeRowOrder")
-	}
+	tailored := settings.EffectiveTailored(env, profile)
 	if len(tailored) == 0 || len(layer) == 0 {
 		return layer, 0
 	}

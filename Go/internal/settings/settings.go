@@ -125,7 +125,6 @@ func SaveEnvelope(existing, incoming M, mergeMode, clientID string, keys ServerK
 	if mergeMode != "merge" || existing == nil {
 		if tailored, ok := existing[TailoredKey]; ok {
 			incoming[TailoredKey] = tailored
-			PruneTailored(incoming)
 		}
 		finish(incoming, clientID, keys, now, nil)
 		return incoming

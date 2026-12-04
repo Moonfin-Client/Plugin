@@ -787,6 +787,8 @@ namespace Emby.Plugins.Moonfin.Services
                     written.Add(profile);
                 }
 
+                PruneTailored(settings);
+
                 // Every device is cleared, including one whose profile the app dropped.
                 if (name == "global")
                 {
@@ -1066,19 +1068,23 @@ namespace Emby.Plugins.Moonfin.Services
                 if (old?.TailoredSettings != null && old.TailoredSettings.Count > 0)
                 {
                     clean.TailoredSettings = old.TailoredSettings;
-                    foreach (var entry in old.TailoredSettings)
+                    // The same rule as a merge: TailoredFor.
+                    foreach (var profileName in MoonfinUserSettings.ValidProfiles)
                     {
-                        var from = entry.Key == "global" ? old.Global : old.GetProfile(entry.Key);
-                        if (from == null) continue;
-                        var to = (entry.Key == "global" ? clean.Global : clean.GetProfile(entry.Key)) ?? new MoonfinSettingsProfile();
+                        var keys = TailoredFor(old, profileName);
+                        var from = profileName == "global" ? old.Global : old.GetProfile(profileName);
+                        var to = profileName == "global" ? clean.Global : clean.GetProfile(profileName);
+                        if (keys.Count == 0 || (from == null && to == null)) continue;
+                        to ??= new MoonfinSettingsProfile();
                         foreach (var prop in ProfileProps)
                         {
-                            var value = prop.GetValue(from);
-                            if (value == null || !entry.Value.Contains(ProfileJsonNames[prop.Name])) continue;
+                            if (!keys.Contains(ProfileJsonNames[prop.Name])) continue;
+                            // A device default mustn't cover what's tailored for all devices.
+                            var value = from == null ? null : prop.GetValue(from);
                             prop.SetValue(to, value);
-                            if (tailoredKept != null) tailoredKept.Count++;
+                            if (value != null && tailoredKept != null) tailoredKept.Count++;
                         }
-                        clean.SetProfile(entry.Key, to);
+                        clean.SetProfile(profileName, to);
                     }
                     PruneTailored(clean);
                 }
