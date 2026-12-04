@@ -718,6 +718,7 @@ namespace Emby.Plugins.Moonfin.Services
                 }
 
                 var tailored = TailoredFor(existing, profileName);
+                var kept = 0;
                 if (layer != null && tailored.Count > 0)
                 {
                     layer = CloneProfile(layer);
@@ -725,14 +726,18 @@ namespace Emby.Plugins.Moonfin.Services
                     {
                         if (!tailored.Contains(ProfileJsonNames[prop.Name]) || prop.GetValue(layer) == null) continue;
                         prop.SetValue(layer, null);
-                        if (tailoredKept != null) tailoredKept.Count++;
+                        kept++;
                     }
                 }
 
-                if (layer == null || !HasAnyProfileValues(layer)) continue;
+                // Counted once nothing is left to write or the write landed.
+                if (layer != null && HasAnyProfileValues(layer))
+                {
+                    // SaveProfileAsync changes what it's handed, so each profile gets its own copy.
+                    await SaveProfileAsync(userId, profileName, CloneProfile(layer), "admin-default-push", notifySettingsChanged: false).ConfigureAwait(false);
+                }
 
-                // SaveProfileAsync changes what it's handed, so each profile gets its own copy.
-                await SaveProfileAsync(userId, profileName, CloneProfile(layer), "admin-default-push", notifySettingsChanged: false).ConfigureAwait(false);
+                if (tailoredKept != null) tailoredKept.Count += kept;
             }
         }
 

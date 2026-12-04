@@ -774,16 +774,16 @@ func (s *Server) handleUserSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, M{"error": "At least one setting is required"})
 		return
 	}
+	for _, k := range settings.PersonalKeys {
+		if _, has := set[k]; has || slices.Contains(req.Unset, k) {
+			writeJSON(w, http.StatusBadRequest, M{"error": k + " belongs to the user and can't be changed here"})
+			return
+		}
+	}
 	// A key both set and unset has no single meaning.
 	for _, k := range req.Unset {
 		if _, has := set[k]; has {
 			writeJSON(w, http.StatusBadRequest, M{"error": k + " can't be both set and unset"})
-			return
-		}
-	}
-	for _, k := range settings.PersonalKeys {
-		if _, has := set[k]; has || slices.Contains(req.Unset, k) {
-			writeJSON(w, http.StatusBadRequest, M{"error": k + " belongs to the user and can't be changed here"})
 			return
 		}
 	}

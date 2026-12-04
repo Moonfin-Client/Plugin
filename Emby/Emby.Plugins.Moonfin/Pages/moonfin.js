@@ -6566,6 +6566,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 if (USER_PERSONAL_KEYS.indexOf(key) !== -1 || !isSetDefault(wanted[key])) return;
                 if (tailoredKeys(name).indexOf(key) !== -1) return;
                 if (canonicalJson(wanted[key]) === canonicalJson(has[key])) return;
+                // All devices counts as having it when every device the user has agrees on it too.
+                if (name === 'global' && canonicalJson(wanted[key]) === canonicalJson(user.original.global[key])) return;
                 var label = settingFieldLabel(view, view.querySelector('#' + settingFieldId(key)), key);
                 if (labels.indexOf(label) === -1) labels.push(label);
             });
@@ -6990,6 +6992,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 (state.resetTailored ? ' Tailored settings are reset too.' : ' Tailored settings are kept.')
             : 'Apply the defaults to ' + who + '?\n\nEach default you push replaces that user\'s own choice for that setting. Everything else they chose stays.';
         if (!window.confirm(message)) return;
+        // What the admin confirmed, even if the box changes while the save runs.
+        var resetTailored = reset && state.resetTailored;
 
         var button = view.querySelector('#ApplyDefaultsBtn');
         button.disabled = true;
@@ -7002,7 +7006,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     headers: moonfinAuthHeaders(),
                     body: JSON.stringify({
                         overwrite: reset,
-                        resetTailored: reset && state.resetTailored,
+                        resetTailored: resetTailored,
                         userIds: state.users === 'all' ? null : state.pickedUsers,
                         profiles: on.map(function(entry) { return entry.name; }),
                         keys: keys
