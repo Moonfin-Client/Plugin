@@ -1673,49 +1673,8 @@
                 font-size: 0.85em;
             }
 
-            #MoonfinConfigPage #UserSettingsList {
-                max-height: 28em;
-                overflow-y: auto;
-                margin-top: 0.8em;
-            }
-
-            #MoonfinConfigPage .moonfinUserSettingsFilter {
-                display: block;
-                margin-top: 0.6em;
-                font-size: 0.9em;
-            }
-
-            #MoonfinConfigPage .moonfinUserSetting {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: 0.4em 1em;
-                padding: 0.5em 0.6em;
-                border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-            }
-
-            #MoonfinConfigPage .moonfinUserSetting.is-changed {
-                background: rgba(0, 164, 220, 0.14);
-            }
-
-            #MoonfinConfigPage .moonfinUserSettingText {
-                flex: 1 1 14em;
-            }
-
-            #MoonfinConfigPage .moonfinUserSettingText small {
-                display: block;
-                opacity: 0.7;
-            }
-
-            #MoonfinConfigPage .moonfinUserSetting select,
-            #MoonfinConfigPage .moonfinUserSetting input {
-                flex: 0 1 15em;
-                min-width: 0;
-                padding: 0.4em;
-                color: inherit;
-                background: rgba(0, 0, 0, 0.35);
-                border: 1px solid rgba(255, 255, 255, 0.2);
-                border-radius: 4px;
+            #MoonfinConfigPage.is-editing-user .moonfinDefaultsOnly {
+                display: none !important;
             }
 
             #MoonfinConfigPage .moonfinActionFoot {
@@ -2001,10 +1960,6 @@
                             <span class="material-icons moonfinNavIcon" aria-hidden="true">tune</span>
                             <span class="moonfinNavText"><span class="moonfinNavLabel">User defaults</span><span class="moonfinNavSub">Force client settings</span></span>
                         </button>
-                        <button type="button" class="moonfinNavItem" data-tab="userSettings">
-                            <span class="material-icons moonfinNavIcon" aria-hidden="true">manage_accounts</span>
-                            <span class="moonfinNavText"><span class="moonfinNavLabel">Per-User Settings</span><span class="moonfinNavSub">Change one person's setup</span></span>
-                        </button>
                         <button type="button" class="moonfinNavItem" data-tab="webClient">
                             <span class="material-icons moonfinNavIcon" aria-hidden="true">language</span>
                             <span class="moonfinNavText"><span class="moonfinNavLabel">Web Client</span><span class="moonfinNavSub">Moonfin in the browser</span></span>
@@ -2063,43 +2018,6 @@
                         <span class="material-icons" aria-hidden="true">search</span>
                         <input type="search" id="MoonfinSettingsSearch" class="moonfinSearchInput" placeholder="Search settings" autocomplete="off" />
                     </div>
-                    <section class="moonfinTabPanel" data-tab="userSettings">
-                    <div class="verticalSection" id="UserSettingsSection">
-                        <h3 class="sectionTitle">Per-User Settings</h3>
-                        <div class="fieldDescription" style="margin-bottom: 0.8em;">
-                            Change settings for one user, on one kind of device or all of them, without touching the defaults.
-                            The user can still change it again in the app. Apps pick it up when they next sync.
-                        </div>
-                        <div class="moonfinActionRow">
-                            <div class="moonfinActionLabel">User</div>
-                            <div class="moonfinActionBody"><select id="UserSettingsUser" is="emby-select" aria-label="User"><option value="">Pick a user</option></select></div>
-                        </div>
-                        <div class="moonfinActionRow">
-                            <div class="moonfinActionLabel">Devices</div>
-                            <div class="moonfinActionBody">
-                                <div class="moonfinSeg" role="group" aria-label="Which devices">
-                                    <button type="button" class="moonfinSegBtn is-active" data-seg="userDevice" data-value="global" aria-pressed="true">All devices</button>
-                                    <button type="button" class="moonfinSegBtn" data-seg="userDevice" data-value="tv" aria-pressed="false">TV</button>
-                                    <button type="button" class="moonfinSegBtn" data-seg="userDevice" data-value="desktop" aria-pressed="false">Desktop</button>
-                                    <button type="button" class="moonfinSegBtn" data-seg="userDevice" data-value="mobile" aria-pressed="false">Mobile</button>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="moonfinActionRow">
-                            <div class="moonfinActionLabel">Settings</div>
-                            <div class="moonfinActionBody">
-                                <input type="search" id="UserSettingsSearch" is="emby-input" placeholder="Search settings, like card size" aria-label="Search settings" />
-                                <label class="moonfinUserSettingsFilter"><input type="checkbox" id="UserSettingsSetOnly" /> Only settings this user has</label>
-                                <div id="UserSettingsList"></div>
-                            </div>
-                        </div>
-                        <div class="moonfinActionFoot">
-                            <p class="moonfinActionSummary" role="status"></p>
-                            <button is="emby-button" type="button" id="UserSettingsBtn" class="raised button-submit moonfinActionGo" disabled>Save For User</button>
-                        </div>
-                        <div id="UserSettingsResult" class="fieldDescription" style="display:none; margin-top:0.8em;"></div>
-                    </div>
-                    </section>
                     <section class="moonfinTabPanel" data-tab="webClient">
                     <div class="moonfinPageHead">
                         <h3 class="moonfinPageTitle">Web Client</h3>
@@ -2593,7 +2511,7 @@
                     </div>
                     </section>
                     <section class="moonfinTabPanel is-active" data-tab="defaults">
-                    <div class="verticalSection moonfinSyncCard is-off" id="MoonfinSyncStatusCard">
+                    <div class="moonfinDefaultsOnly verticalSection moonfinSyncCard is-off" id="MoonfinSyncStatusCard">
                         <div class="checkboxContainer moonfinSyncStatus">
                             <span class="material-icons moonfinSyncIcon" aria-hidden="true">sync</span>
                             <label class="emby-checkbox-label">
@@ -2617,14 +2535,20 @@
 
                     <div class="verticalSection">
                         <h3 class="sectionTitle">Default User Settings</h3>
-                        <div class="fieldDescription" style="margin-bottom: 1em;">
+                        <div class="fieldDescription moonfinDefaultsOnly" style="margin-bottom: 1em;">
                             Configure default Moonfin settings for all users. New users and users who haven't customized
                             a setting will see these values. Users can always override defaults in their own Moonfin settings panel.
                         </div>
 
-                        <div style="background-color: rgba(0, 164, 220, 0.1); border: 1px solid rgba(0, 164, 220, 0.3); border-radius: 10px; padding: 0.8em 1.2em; margin-bottom: 1.2em; font-size: 0.9em;">
+                        <div class="moonfinDefaultsOnly" style="background-color: rgba(0, 164, 220, 0.1); border: 1px solid rgba(0, 164, 220, 0.3); border-radius: 10px; padding: 0.8em 1.2em; margin-bottom: 1.2em; font-size: 0.9em;">
                             <strong>How it works:</strong> These are the lowest-priority fallback. Resolution order:
                             User's device profile &gt; User's global settings &gt; <strong>These admin defaults</strong>, the device's own before Global &gt; Built-in defaults.
+                        </div>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="DefaultsUser">Editing</label>
+                            <select id="DefaultsUser" is="emby-select"><option value="">Defaults for everyone</option></select>
+                            <div id="DefaultsUserNote" class="fieldDescription" role="status"></div>
                         </div>
 
                         <div id="DefaultsProfileSwitch" class="moonfinProfileSwitch" role="group" aria-label="Which defaults to edit">
@@ -4301,14 +4225,14 @@
                                 </div>
                             </div>
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Library Visibility</h4>
-                            <div class="inputContainer">
+                            <div class="moonfinDefaultsOnly inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Hidden libraries</label>
                                 <div id="DefaultHiddenLibraryPicker" style="max-height:200px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:4px;"></div>
                                 <div class="fieldDescription">
                                     Hidden from the home screen for new users, the same as switching them off in Library Visibility. Jellyfin's own home screen hides them too. Users keep access and can show them again. To hide them for existing users, Save and then use Apply Defaults To All Users Now on the Actions tab.
                                 </div>
                             </div>
-                            <div class="inputContainer">
+                            <div class="moonfinDefaultsOnly inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Hidden from recently added</label>
                                 <div id="DefaultHiddenFromLatestLibraryPicker" style="max-height:200px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:4px;"></div>
                                 <div class="fieldDescription">
@@ -11275,7 +11199,13 @@
 
             // profiles holds each profile's defaults as the form last read them. baseline is what an
             // untouched device profile reads back as, and globalLabels what each select shows on Global.
-            var defaultsState = { profiles: {}, active: 'global', generation: 0, baseline: null, globalLabels: {} };
+            var defaultsState = { profiles: {}, active: 'global', generation: 0, baseline: null, globalLabels: {}, user: null, userRequest: 0 };
+
+            // While one user's settings are being edited, defaultsState.profiles holds theirs and
+            // defaultsState.user keeps the admin's own defaults.
+            function adminDefaults() {
+                return defaultsState.user ? defaultsState.user.defaults : defaultsState.profiles;
+            }
 
             // The Actions tab's Apply Defaults and Copy Settings choices. users are the accounts, targets
             // what the user lists offer, and off marks the profiles unticked.
@@ -11363,7 +11293,7 @@
                 inheritOptions().forEach(function(entry) {
                     var fallback = defaultsState.globalLabels[entry.select.id];
                     entry.option.textContent = device
-                        ? 'Same as Global (' + (fallback || 'user decides') + ')'
+                        ? (defaultsState.user ? 'Not set here (' : 'Same as Global (') + (fallback || 'user decides') + ')'
                         : entry.option.dataset.globalText;
                 });
             }
@@ -11378,7 +11308,13 @@
                     button.querySelector('.moonfinProfileCount').textContent = count ? count + ' set' : 'None set';
                 });
                 var label = DEFAULTS_PROFILE_LABELS[defaultsState.active];
-                document.querySelector('#DefaultsProfileHint').textContent = defaultsState.active === 'global'
+                var user = defaultsState.user;
+                document.querySelector('#MoonfinConfigPage').classList.toggle('is-editing-user', !!user);
+                document.querySelector('.moonfinProfileBtn[data-profile="global"] .moonfinProfileLabel').textContent = user ? 'All devices' : 'Global';
+                document.querySelector('#DefaultsProfileHint').textContent = user ? (defaultsState.active === 'global'
+                    ? 'A change here reaches every device ' + user.name + ' uses. A setting that differs between their devices shows as Not set.'
+                    : 'A change here reaches only ' + user.name + '\'s ' + label + ' devices.')
+                    : defaultsState.active === 'global'
                     ? 'Global defaults cover every device. Not set means the user decides.'
                     : label + ' defaults sit on top of the Global defaults on ' + label + ' devices. Leave a setting on Same as Global to use the Global default there.';
             }
@@ -11915,6 +11851,10 @@
                         defaultsState.profiles[name] = (name === 'global' ? config.DefaultUserSettings : deviceDefaults[name]) || {};
                     });
                     defaultsState.active = 'global';
+                    defaultsState.user = null;
+                    defaultsState.userRequest++;
+                    document.querySelector('#DefaultsUser').value = '';
+                    showDefaultsUserNote('', true);
                     fillUploadedThemes(config.UploadedThemes);
                     populateDefaults(defaultsState.profiles.global);
                     refreshDefaultsActions();
@@ -12881,16 +12821,17 @@
                         config.GamesRommLibraryId = document.querySelector('#GamesRommLibraryId').value || null;
 
                         collectActiveDefaults();
-                        config.DefaultUserSettings = defaultsState.profiles.global;
+                        var defaults = adminDefaults();
+                        config.DefaultUserSettings = defaults.global;
                         config.DefaultDeviceSettings = {};
                         DEFAULTS_PROFILE_NAMES.slice(1).forEach(function(name) {
-                            var profile = defaultsState.profiles[name];
+                            var profile = defaults[name];
                             // A built-in theme for a device has to clear an uploaded one set for all
                             // devices, or the uploaded one would still win. Its reserved id does that,
                             // for a pick saved before built-in picks wrote one.
                             if (profile.visualTheme && !profile.customThemeId) {
                                 profile.customThemeId = BUILT_IN_THEME_IDS[profile.visualTheme]
-                                    || (defaultsState.profiles.global.customThemeId ? '' : null);
+                                    || (defaults.global.customThemeId ? '' : null);
                             }
                             config.DefaultDeviceSettings[name] = countSetDefaults(profile) > 0 ? profile : null;
                         });
@@ -13287,15 +13228,19 @@
                 document.querySelector('#MoonfinConfigForm')
                     .addEventListener('submit', function(ev) {
                         ev.preventDefault();
+                        if (defaultsState.user && document.querySelector('.moonfinTabPanel[data-tab="defaults"]').classList.contains('is-active')) {
+                            saveUserSettings();
+                            return false;
+                        }
                         Dashboard.showLoadingMsg();
                         submit();
                         return false;
                     });
 
                 function afterDefaultsPopulated(defaults) {
-                    if (defaultsState.active === 'global') {
+                    if (defaultsState.active === 'global') snapshotGlobalLabels();
+                    if (defaultsState.active === 'global' && !defaultsState.user) {
                         defaultsState.baseline = null;
-                        snapshotGlobalLabels();
                     } else {
                         defaultsState.baseline = Object.assign({}, defaults);
                         collectDefaults(defaultsState.baseline);
@@ -13316,12 +13261,144 @@
                         var global = defaultsState.profiles.global;
                         Object.keys(collected).forEach(function(key) {
                             var value = canonicalJson(collected[key]);
+                            // A user's settings aren't layered like defaults, so only real edits count.
+                            if (defaultsState.user) {
+                                if (value === canonicalJson(baseline[key])) collected[key] = profile[key];
+                                return;
+                            }
                             var untouched = !isSetDefault(profile[key]) && value === canonicalJson(baseline[key]);
                             if (untouched || value === canonicalJson(global[key])) collected[key] = null;
                         });
                     }
                     defaultsState.profiles[defaultsState.active] = collected;
                     return collected;
+                }
+
+                var USER_PERSONAL_KEYS = ['seerrApiKey', 'mdblistApiKey', 'tmdbApiKey', 'hiddenContinueWatchingItems', 'hiddenNextUpSeries'];
+                // The server takes the home layout whole, so its keys are always saved together.
+                var USER_LAYOUT_KEYS = ['homeSections', 'homeRowOrder'];
+
+                function showDefaultsUserNote(text, ok) {
+                    var note = document.querySelector('#DefaultsUserNote');
+                    note.textContent = text;
+                    note.style.color = ok ? '' : '#d9534f';
+                }
+
+                // A user's settings as the form edits them. All devices shows what Global and every
+                // device they have agree on, since the apps save everything to their own device.
+                function userFormProfiles(settings) {
+                    var out = {};
+                    var layers = [];
+                    DEFAULTS_PROFILE_NAMES.forEach(function(name) {
+                        out[name] = Object.assign({}, settings[name]);
+                        if (name !== 'global' && settings[name]) layers.push(Object.assign({}, settings.global, settings[name]));
+                    });
+                    if (layers.length) {
+                        var agreed = {};
+                        Object.keys(layers[0]).forEach(function(key) {
+                            var value = canonicalJson(layers[0][key]);
+                            if (layers.every(function(layer) { return canonicalJson(layer[key]) === value; })) agreed[key] = layers[0][key];
+                        });
+                        out.global = agreed;
+                    }
+                    return out;
+                }
+
+                function beginUserEdit(id, settings) {
+                    var defaults = adminDefaults();
+                    var profiles = userFormProfiles(settings);
+                    defaultsState.user = { id: id, name: userName(id), defaults: defaults, original: profiles };
+                    defaultsState.profiles = Object.assign({}, profiles);
+                    defaultsState.active = 'global';
+                    populateDefaults(defaultsState.profiles.global);
+                }
+
+                // What the admin changed, per profile and with Global first, so a device's own change wins.
+                function userEdits() {
+                    var user = defaultsState.user;
+                    if (!user) return [];
+                    collectActiveDefaults();
+                    return DEFAULTS_PROFILE_NAMES.map(function(name) {
+                        var now = defaultsState.profiles[name], was = user.original[name];
+                        var edit = { profile: name, set: {}, unset: [] };
+                        function changed(key) {
+                            if (USER_PERSONAL_KEYS.indexOf(key) !== -1) return false;
+                            var before = isSetDefault(was[key]) ? canonicalJson(was[key]) : '';
+                            return before !== (isSetDefault(now[key]) ? canonicalJson(now[key]) : '');
+                        }
+                        var layout = USER_LAYOUT_KEYS.some(changed);
+                        Object.keys(Object.assign({}, was, now)).forEach(function(key) {
+                            if (!changed(key) && !(layout && USER_LAYOUT_KEYS.indexOf(key) !== -1)) return;
+                            if (isSetDefault(now[key])) edit.set[key] = now[key];
+                            else edit.unset.push(key);
+                        });
+                        return edit;
+                    }).filter(function(edit) { return edit.unset.length || Object.keys(edit.set).length; });
+                }
+
+                function editDefaultsFor(id) {
+                    var select = document.querySelector('#DefaultsUser');
+                    if (userEdits().length && !window.confirm('Discard your unsaved changes for ' + defaultsState.user.name + '?')) {
+                        select.value = defaultsState.user.id;
+                        return;
+                    }
+                    var request = ++defaultsState.userRequest;
+                    if (defaultsState.user) {
+                        defaultsState.profiles = defaultsState.user.defaults;
+                        defaultsState.user = null;
+                        defaultsState.active = 'global';
+                        populateDefaults(defaultsState.profiles.global);
+                    } else {
+                        collectActiveDefaults();
+                    }
+                    showDefaultsUserNote('', true);
+                    if (!id) return;
+                    Dashboard.showLoadingMsg();
+                    fetch(ApiClient.serverAddress() + '/Moonfin/Settings/' + encodeURIComponent(id), { headers: getMoonfinAuthHeaders() })
+                        .then(function(response) { return response.status === 404 ? null : parseJsonResponse(response); })
+                        .then(function(settings) {
+                            if (request !== defaultsState.userRequest) return;
+                            if (!settings) throw new Error(userName(id) + ' has no saved Moonfin settings yet. They need to sign in to Moonfin once first.');
+                            // Keeps an edit to the defaults made while this loaded.
+                            collectActiveDefaults();
+                            beginUserEdit(id, settings);
+                            showDefaultsUserNote('Save changes only ' + userName(id) + '\'s settings. They can still change them in the app, and apps pick them up when they next sync.', true);
+                        })
+                        .catch(function(error) {
+                            if (request !== defaultsState.userRequest) return;
+                            select.value = '';
+                            showDefaultsUserNote(error && error.message ? error.message : 'Couldn\'t load that user\'s settings.', false);
+                        })
+                        .finally(function() { Dashboard.hideLoadingMsg(); });
+                }
+
+                function saveUserSettings() {
+                    var user = defaultsState.user;
+                    var active = defaultsState.active;
+                    var edits = userEdits();
+                    if (!edits.length) return showDefaultsUserNote('Nothing changed for ' + user.name + '.', true);
+                    var count = edits.reduce(function(sum, edit) { return sum + edit.unset.length + Object.keys(edit.set).length; }, 0);
+                    var settings = null;
+                    Dashboard.showLoadingMsg();
+                    edits.reduce(function(chain, edit) {
+                        return chain.then(function() {
+                            return fetch(ApiClient.serverAddress() + '/Moonfin/Admin/UserSettings', {
+                                method: 'POST',
+                                headers: getMoonfinAuthHeaders(),
+                                body: JSON.stringify({ userId: user.id, profile: edit.profile, set: edit.set, unset: edit.unset })
+                            }).then(parseJsonResponse).then(function(payload) { settings = payload.settings; });
+                        });
+                    }, Promise.resolve())
+                        .then(function() {
+                            if (defaultsState.user !== user) return;
+                            beginUserEdit(user.id, settings);
+                            switchDefaultsProfile(active);
+                            showDefaultsUserNote('Saved ' + plural(count, 'change') + ' for ' + user.name + '.', true);
+                        })
+                        .catch(function(error) {
+                            if (defaultsState.user === user) showDefaultsUserNote(error && error.message ? error.message : 'Request failed. Check the server log.', false);
+                        })
+                        .finally(function() { Dashboard.hideLoadingMsg(); });
                 }
 
                 function switchDefaultsProfile(name) {
@@ -13338,6 +13415,20 @@
                     profileSwitch.addEventListener('click', function(e) {
                         var button = e.target.closest('.moonfinProfileBtn');
                         if (button) switchDefaultsProfile(button.dataset.profile);
+                    });
+                    document.querySelector('#DefaultsUser').addEventListener('change', function(e) {
+                        e.stopPropagation();
+                        editDefaultsFor(e.target.value);
+                    });
+                    // Pickers fill in after the form does, so a user's untouched form is read again
+                    // right before the first edit.
+                    ['pointerdown', 'keydown'].forEach(function(type) {
+                        document.querySelector('.moonfinTabPanel[data-tab="defaults"]').addEventListener(type, function(e) {
+                            if (!defaultsState.user || defaultsState.touched === defaultsState.generation || !e.target.closest('.defaultsSubtabPanel')) return;
+                            defaultsState.touched = defaultsState.generation;
+                            defaultsState.baseline = Object.assign({}, defaultsState.profiles[defaultsState.active]);
+                            collectDefaults(defaultsState.baseline);
+                        }, true);
                     });
                     // Keeps the set counts on the profile buttons in step with the form.
                     document.querySelector('.moonfinTabPanel[data-tab="defaults"]').addEventListener('change', function() {
@@ -13399,7 +13490,7 @@
 
                 function profileEntries(kind) {
                     var state = actionsState[kind];
-                    var profiles = kind === 'apply' ? defaultsState.profiles : state.source || {};
+                    var profiles = kind === 'apply' ? adminDefaults() : state.source || {};
                     var fromName = state.from ? userName(state.from) : '';
                     return DEFAULTS_PROFILE_NAMES.map(function(name) {
                         var count = countSetDefaults(profiles[name]);
@@ -13638,233 +13729,6 @@
                         });
                 }
 
-                // Per-User Settings. Labels, choices and value types come from the User defaults form, so a
-                // setting added there shows up here too. List pickers, and fields that share one packed
-                // value like the segment actions, aren't offered.
-                var userSettingsState = { userId: '', device: 'global', source: null, loading: false, changes: {}, generation: 0 };
-
-                var userSettingFieldCache = null;
-
-                function userSettingFields() {
-                    if (userSettingFieldCache) return userSettingFieldCache;
-                    var fields = [];
-                    Array.prototype.forEach.call(document.querySelectorAll('.defaultsSubtabPanel [id^="Default"]'), function(el) {
-                        var range = el.type === 'range' || el.type === 'number';
-                        if (el.closest('.moonbaseHidden') || /_Set$|ApiKey$/.test(el.id)) return;
-                        if (el.tagName !== 'SELECT' && !range) return;
-                        var toggle = document.getElementById(el.id + '_Set');
-                        if (el.tagName === 'SELECT' ? el.multiple || !el.querySelector('option[value=""]') : el.type === 'range' && !toggle) return;
-                        var key = el.id.charAt(7).toLowerCase() + el.id.slice(8);
-                        // Skips fields that only stand in for part of a setting.
-                        if (settingFieldId(key) !== el.id) return;
-                        var panel = el.closest('.defaultsSubtabPanel');
-                        var tab = document.querySelector('.defaultsSubtabBtn[data-subtab="' + panel.dataset.subtab + '"]');
-                        var field = { id: el.id, key: key, el: el, toggle: toggle, label: settingFieldLabel(el, key), group: tab ? tab.textContent.trim() : 'Other' };
-                        var sample = el.tagName === 'SELECT' ? el.options[el.options.length - 1].value : el.max || '5';
-                        var patch = userSettingPatch(field, sample);
-                        if (patch[key] == null || typeof patch[key] === 'object') return;
-                        field.keys = Object.keys(patch);
-                        fields.push(field);
-                    });
-                    return userSettingFieldCache = fields;
-                }
-
-                // What the User defaults form would save for a value of this field. Reads the form with
-                // the field empty and then filled, and puts the field back.
-                function userSettingPatch(field, value) {
-                    var el = field.el, toggle = field.toggle;
-                    var was = { value: el.value, toggle: toggle && toggle.value, disabled: el.disabled };
-                    function read(v) {
-                        var out = {};
-                        if (toggle) toggle.value = v === '' ? 'unset' : 'set';
-                        el.disabled = !!toggle && v === '';
-                        if (!toggle || v !== '') el.value = v;
-                        collectDefaults(out);
-                        return out;
-                    }
-                    try {
-                        var empty = read(''), filled = read(value === '' ? was.value : value), patch = {};
-                        if (value === '') return {};
-                        Object.keys(filled).forEach(function(key) {
-                            if (filled[key] != null && canonicalJson(filled[key]) !== canonicalJson(empty[key])) patch[key] = filled[key];
-                        });
-                        return patch;
-                    } finally {
-                        if (toggle) toggle.value = was.toggle;
-                        el.value = was.value;
-                        el.disabled = was.disabled;
-                    }
-                }
-
-                function userSettingStored(field) {
-                    var source = userSettingsState.source || {};
-                    var layer = source[userSettingsState.device] || {};
-                    return layer[field.key] == null ? '' : String(layer[field.key]);
-                }
-
-                // Says where the value comes from when this choice of devices doesn't set it itself.
-                function userSettingNote(field) {
-                    var source = userSettingsState.source || {};
-                    var values = DEFAULTS_PROFILE_NAMES.filter(function(name) {
-                        return source[name] && source[name][field.key] != null;
-                    }).map(function(name) {
-                        return DEFAULTS_PROFILE_LABELS[name] + ': ' + settingValueText(field.el, source[name][field.key]);
-                    });
-                    return field.group + (values.length ? ' · ' + values.join(', ') : '');
-                }
-
-                function userSettingControl(field) {
-                    var stored = userSettingStored(field);
-                    var value = field.id in userSettingsState.changes ? userSettingsState.changes[field.id] : stored;
-                    var attrs = ' data-user-setting="' + esc(field.id) + '" aria-label="' + esc(field.label) + '"';
-                    if (field.el.tagName !== 'SELECT') {
-                        return '<input type="number" placeholder="Not set"' + attrs + ' value="' + esc(value) + '"' + ['min', 'max', 'step'].map(function(name) {
-                            return field.el.getAttribute(name) ? ' ' + name + '="' + esc(field.el.getAttribute(name)) + '"' : '';
-                        }).join('') + ' />';
-                    }
-                    var options = Array.prototype.filter.call(field.el.options, function(option) { return option.value !== ''; })
-                        .map(function(option) { return { value: option.value, text: option.textContent }; });
-                    if (value !== '' && !options.some(function(option) { return option.value === value; })) options.push({ value: value, text: value });
-                    return '<select' + attrs + '><option value="">Not set</option>' + options.map(function(option) {
-                        return '<option value="' + esc(option.value) + '"' + (option.value === value ? ' selected' : '') + '>' + esc(option.text) + '</option>';
-                    }).join('') + '</select>';
-                }
-
-                function renderUserSettingsSummary() {
-                    var state = userSettingsState;
-                    var count = Object.keys(state.changes).length;
-                    var devices = state.device === 'global' ? 'all devices' : DEFAULTS_PROFILE_LABELS[state.device] + ' devices';
-                    document.querySelector('#UserSettingsSection .moonfinActionSummary').textContent =
-                        !state.userId ? 'Pick a user.' : state.loading ? 'Loading their settings...'
-                        : !state.source ? 'This user has no saved Moonfin settings yet. Sign them in to Moonfin once first.'
-                        : !count ? 'Change a setting to save it for ' + userName(state.userId) + '.'
-                        : 'Saves ' + plural(count, 'setting') + ' for ' + userName(state.userId) + ' on ' + devices + '.';
-                    document.querySelector('#UserSettingsBtn').disabled = !count || !state.source || state.loading;
-                }
-
-                function renderUserSettings() {
-                    var state = userSettingsState;
-                    setSegment('userDevice', state.device);
-                    var query = document.querySelector('#UserSettingsSearch').value.trim().toLowerCase();
-                    var setOnly = document.querySelector('#UserSettingsSetOnly').checked;
-                    var ready = state.userId && state.source && !state.loading;
-                    document.querySelector('#UserSettingsList').innerHTML = !ready ? '' : userSettingFields().filter(function(field) {
-                        if (setOnly && userSettingStored(field) === '' && !(field.id in state.changes)) return false;
-                        return !query || (field.label + ' ' + field.group + ' ' + field.key).toLowerCase().indexOf(query) !== -1;
-                    }).map(function(field) {
-                        return '<div class="moonfinUserSetting' + (field.id in state.changes ? ' is-changed' : '') + '">' +
-                            '<span class="moonfinUserSettingText">' + esc(field.label) + '<small>' + esc(userSettingNote(field)) + '</small></span>' +
-                            userSettingControl(field) + '</div>';
-                    }).join('');
-                    renderUserSettingsSummary();
-                }
-
-                function showUserSettingsResult(ok, text) {
-                    var result = document.querySelector('#UserSettingsResult');
-                    result.style.display = text ? '' : 'none';
-                    result.style.color = ok ? '#52b54b' : '#d9534f';
-                    result.textContent = text;
-                }
-
-                function loadUserSettings(userId) {
-                    var state = userSettingsState;
-                    var generation = ++state.generation;
-                    state.userId = userId;
-                    state.source = null;
-                    state.changes = {};
-                    state.loading = !!userId;
-                    showUserSettingsResult(true, '');
-                    renderUserSettings();
-                    if (!userId) return;
-                    fetch(ApiClient.serverAddress() + '/Moonfin/Settings/' + encodeURIComponent(userId), { headers: getMoonfinAuthHeaders() })
-                        .then(function(response) { return response.status === 404 ? null : parseJsonResponse(response); })
-                        .then(function(settings) {
-                            if (state.generation !== generation) return;
-                            state.source = settings;
-                            state.loading = false;
-                            renderUserSettings();
-                        })
-                        .catch(function(error) {
-                            if (state.generation !== generation) return;
-                            state.loading = false;
-                            renderUserSettings();
-                            showUserSettingsResult(false, error && error.message ? error.message : 'Couldn\'t load that user\'s settings.');
-                        });
-                }
-
-                function saveUserSettings() {
-                    var state = userSettingsState;
-                    var generation = state.generation;
-                    var set = {}, unset = [], rejected = [];
-                    userSettingFields().forEach(function(field) {
-                        if (!(field.id in state.changes)) return;
-                        var value = state.changes[field.id];
-                        if (value === '') { unset = unset.concat(field.keys); return; }
-                        var patch = userSettingPatch(field, value);
-                        if (!Object.keys(patch).length) rejected.push(field.label);
-                        Object.assign(set, patch);
-                    });
-                    if (rejected.length) return showUserSettingsResult(false, 'Couldn\'t read a value for ' + joinWithAnd(rejected) + '.');
-                    Dashboard.showLoadingMsg();
-                    document.querySelector('#UserSettingsBtn').disabled = true;
-                    fetch(ApiClient.serverAddress() + '/Moonfin/Admin/UserSettings', {
-                        method: 'POST',
-                        headers: getMoonfinAuthHeaders(),
-                        body: JSON.stringify({ userId: state.userId, profile: state.device, set: set, unset: unset })
-                    })
-                        .then(parseJsonResponse)
-                        .then(function(payload) {
-                            if (state.generation !== generation) return;
-                            state.source = payload.settings;
-                            state.changes = {};
-                            showUserSettingsResult(true, 'Saved to the ' + joinWithAnd(payload.profiles.map(function(name) { return DEFAULTS_PROFILE_LABELS[name]; })) +
-                                (payload.profiles.length > 1 ? ' profiles of ' : ' profile of ') + userName(state.userId) + '.');
-                        })
-                        .catch(function(error) {
-                            if (state.generation !== generation) return;
-                            showUserSettingsResult(false, error && error.message ? error.message : 'Request failed. Check the server log.');
-                        })
-                        .finally(function() {
-                            Dashboard.hideLoadingMsg();
-                            renderUserSettings();
-                        });
-                }
-
-                var userSettingsPanel = document.querySelector('.moonfinTabPanel[data-tab="userSettings"]');
-                if (userSettingsPanel && !userSettingsPanel.dataset.bound) {
-                    userSettingsPanel.dataset.bound = 'true';
-                    userSettingsPanel.addEventListener('click', function(e) {
-                        var seg = e.target.closest('[data-seg]');
-                        if (seg) {
-                            userSettingsState.device = seg.dataset.value;
-                            userSettingsState.changes = {};
-                            showUserSettingsResult(true, '');
-                            renderUserSettings();
-                        } else if (e.target.closest('#UserSettingsBtn')) {
-                            saveUserSettings();
-                        }
-                    });
-                    userSettingsPanel.addEventListener('input', function(e) {
-                        if (e.target.id === 'UserSettingsSearch') renderUserSettings();
-                    });
-                    userSettingsPanel.addEventListener('change', function(e) {
-                        var target = e.target;
-                        if (target.id === 'UserSettingsUser') {
-                            loadUserSettings(target.value);
-                        } else if (target.id === 'UserSettingsSetOnly') {
-                            renderUserSettings();
-                        } else if (target.dataset.userSetting) {
-                            var field = userSettingFields().filter(function(f) { return f.id === target.dataset.userSetting; })[0];
-                            if (target.value === userSettingStored(field)) delete userSettingsState.changes[field.id];
-                            else userSettingsState.changes[field.id] = target.value;
-                            target.closest('.moonfinUserSetting').classList.toggle('is-changed', field.id in userSettingsState.changes);
-                            renderUserSettingsSummary();
-                        }
-                        // The page marks itself changed on any form edit, and these aren't saved with it.
-                        e.stopPropagation();
-                    });
-                }
-
                 function loadCopySource(userId) {
                     var state = actionsState.copy;
                     state.from = userId;
@@ -13955,10 +13819,10 @@
                             return '<option value="' + esc(target.Id) + '">' + esc(target.Name) + '</option>';
                         }).join('');
                         fromSelect.value = actionsState.copy.from;
-                        var userSelect = document.querySelector('#UserSettingsUser');
+                        var userSelect = document.querySelector('#DefaultsUser');
                         userSelect.innerHTML = fromSelect.innerHTML;
-                        userSelect.value = userSettingsState.userId;
-                        renderUserSettings();
+                        userSelect.options[0].textContent = 'Defaults for everyone';
+                        userSelect.value = defaultsState.user ? defaultsState.user.id : '';
                         renderActionsCard('apply');
                         renderActionsCard('copy');
                     });
