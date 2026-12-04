@@ -37,6 +37,7 @@ public class MoonfinThemeValidatorTests
     [InlineData("a")]
     [InlineData("has spaces")]
     [InlineData("Punctuation!")]
+    [InlineData(" padded_id ")]
     public void Validate_RejectsAnIdThatBreaksThePattern(string id)
     {
         var result = ThemeFixture.ValidateWith(t => t["id"] = id);
@@ -119,6 +120,7 @@ public class MoonfinThemeValidatorTests
     [InlineData("#112")]
     [InlineData("#GGHHII")]
     [InlineData("rgb(1,2,3)")]
+    [InlineData("#112233\n")]
     public void Validate_RejectsAColorThatIsNotHex(string color)
     {
         var result = ThemeFixture.ValidateWith(t => t["colors"]!["background"] = color);

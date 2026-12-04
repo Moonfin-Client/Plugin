@@ -203,6 +203,7 @@ func (s *Server) handleUploadTheme(w http.ResponseWriter, r *http.Request) {
 		storageFailed(w, r, err)
 		return
 	}
+	s.notifyAll(M{"type": "themesChanged"})
 	writeJSON(w, http.StatusOK, M{"success": true, "item": entry, "warnings": warns})
 }
 
@@ -227,5 +228,6 @@ func (s *Server) handleDeleteTheme(w http.ResponseWriter, r *http.Request) {
 		storageFailed(w, r, err)
 		return
 	}
+	s.notifyAll(M{"type": "themesChanged"})
 	writeJSON(w, http.StatusOK, M{"success": true})
 }

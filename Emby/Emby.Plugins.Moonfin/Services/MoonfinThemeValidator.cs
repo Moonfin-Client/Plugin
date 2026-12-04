@@ -12,7 +12,7 @@ namespace Emby.Plugins.Moonfin.Services
     {
         // \z rather than $, which would also match before a trailing newline.
         private static readonly Regex ThemeIdRegex = new Regex("^[a-z0-9_-]{2,40}\\z", RegexOptions.Compiled);
-        private static readonly Regex HexColorRegex = new Regex("^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$", RegexOptions.Compiled);
+        private static readonly Regex HexColorRegex = new Regex("^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\\z", RegexOptions.Compiled);
 
         private static readonly string[] RequiredColorKeys =
         {
@@ -101,7 +101,7 @@ namespace Emby.Plugins.Moonfin.Services
                     errors.Add("schemaVersion must be 1 or 2.");
             }
 
-            var themeId = GetRequiredString(payload, "id", "id", errors).Trim();
+            var themeId = GetRequiredString(payload, "id", "id", errors);
             if (themeId.Length > 0 && !ThemeIdRegex.IsMatch(themeId))
                 errors.Add("id must match ^[a-z0-9_-]{2,40}$.");
             else if (ReservedThemeIds.Contains(themeId))

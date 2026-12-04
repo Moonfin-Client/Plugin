@@ -73,6 +73,14 @@ func TestRejections(t *testing.T) {
 	}
 }
 
+func TestPaddedIDRefused(t *testing.T) {
+	theme := Valid()
+	theme["id"] = " padded_id "
+	if _, _, errs, _ := Validate(theme); !slices.Contains(errs, "id must match ^[a-z0-9_-]{2,40}$.") {
+		t.Errorf("a padded id was accepted: %v", errs)
+	}
+}
+
 func TestVersion2Fields(t *testing.T) {
 	theme := Valid()
 	theme["schemaVersion"] = 2.0

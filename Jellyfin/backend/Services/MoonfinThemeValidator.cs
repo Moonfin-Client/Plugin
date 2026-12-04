@@ -12,7 +12,7 @@ public sealed class MoonfinThemeValidator
 {
     // \z rather than $, which would also match before a trailing newline.
     private static readonly Regex ThemeIdRegex = new("^[a-z0-9_-]{2,40}\\z", RegexOptions.Compiled);
-    private static readonly Regex HexColorRegex = new("^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$", RegexOptions.Compiled);
+    private static readonly Regex HexColorRegex = new("^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\\z", RegexOptions.Compiled);
 
     private static readonly string[] RequiredColorKeys =
     [
@@ -122,7 +122,7 @@ public sealed class MoonfinThemeValidator
             }
         }
 
-        var themeId = GetRequiredString(payload, "id", "id", errors).Trim();
+        var themeId = GetRequiredString(payload, "id", "id", errors);
         if (themeId.Length > 0 && !ThemeIdRegex.IsMatch(themeId))
         {
             errors.Add("id must match ^[a-z0-9_-]{2,40}$.");

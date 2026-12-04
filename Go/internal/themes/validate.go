@@ -113,7 +113,7 @@ func Validate(theme M) (id, displayName string, errs, warns []string) {
 		}
 	}
 
-	id = strings.TrimSpace(c.requiredString(theme, "id"))
+	id = c.requiredString(theme, "id")
 	switch {
 	case id != "" && !idPattern.MatchString(id):
 		c.add("id must match ^[a-z0-9_-]{2,40}$.")
