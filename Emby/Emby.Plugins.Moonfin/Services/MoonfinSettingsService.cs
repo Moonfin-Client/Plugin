@@ -453,6 +453,7 @@ namespace Emby.Plugins.Moonfin.Services
                 settings.SchemaVersion = 2;
 
                 MoveContentHidingToGlobal(settings, storedHiddenContinueWatching, storedHiddenNextUp);
+                PruneTailored(settings);
 
                 settingsChanged = SettingsDiffer(beforeComparisonJson, settings);
 
@@ -716,9 +717,8 @@ namespace Emby.Plugins.Moonfin.Services
                     if (push.TryGetValue(profileName, out var own)) layer = Overlay(layer, own);
                 }
 
-                List<string>? tailored = null;
-                if (layer != null && existing?.TailoredSettings != null
-                    && existing.TailoredSettings.TryGetValue(profileName, out tailored) && tailored.Count > 0)
+                var tailored = TailoredFor(existing, profileName);
+                if (layer != null && tailored.Count > 0)
                 {
                     layer = CloneProfile(layer);
                     foreach (var prop in ProfileProps)
@@ -747,6 +747,7 @@ namespace Emby.Plugins.Moonfin.Services
             Guid userId, string profileName, MoonfinSettingsProfile set, IReadOnlyCollection<string> unset, PluginConfiguration? config)
         {
             var name = profileName.ToLowerInvariant();
+            unset = unset.Select(k => ProfileJsonNames.Values.FirstOrDefault(n => string.Equals(n, k, StringComparison.OrdinalIgnoreCase)) ?? k).ToList();
             var filePath = GetUserSettingsPath(userId);
             var written = new List<string>();
             MoonfinUserSettings settings;
@@ -777,10 +778,11 @@ namespace Emby.Plugins.Moonfin.Services
 
                         var value = prop.GetValue(set);
                         if (value == null) continue;
-                        prop.SetValue(target, CloneValue(prop, value));
                         MarkTailored(settings, profile, key, !SameValue(value, defaults == null ? null : prop.GetValue(defaults)));
                     }
 
+                    // The same merge an app's save goes through, home layout rules included.
+                    MergeProfile(target, CloneProfile(set));
                     settings.SetProfile(profile, target);
                     written.Add(profile);
                 }
@@ -820,6 +822,26 @@ namespace Emby.Plugins.Moonfin.Services
             settings.TailoredSettings = all.Count > 0 ? all : null;
         }
 
+        /// <summary>
+        /// The settings Apply Defaults leaves alone in one profile: its own tailored ones and those
+        /// tailored for all devices. The home layout only moves as a whole.
+        /// </summary>
+        private static HashSet<string> TailoredFor(MoonfinUserSettings? settings, string profileName)
+        {
+            var keys = new HashSet<string>();
+            if (settings?.TailoredSettings != null)
+            {
+                if (settings.TailoredSettings.TryGetValue(profileName, out var own)) keys.UnionWith(own);
+                if (profileName != "global" && settings.TailoredSettings.TryGetValue("global", out var all)) keys.UnionWith(all);
+            }
+            if (keys.Contains("homeSections") || keys.Contains("homeRowOrder"))
+            {
+                keys.Add("homeSections");
+                keys.Add("homeRowOrder");
+            }
+            return keys;
+        }
+
         /// <summary>Drops the marks whose profile no longer holds that setting, as after an app saved its whole file without it.</summary>
         private static void PruneTailored(MoonfinUserSettings settings)
         {
@@ -839,8 +861,6 @@ namespace Emby.Plugins.Moonfin.Services
         private bool SameValue(object? a, object? b) =>
             JsonSerializer.Serialize(a, _jsonOptions) == JsonSerializer.Serialize(b, _jsonOptions);
 
-        private object? CloneValue(System.Reflection.PropertyInfo prop, object value) =>
-            JsonSerializer.Deserialize(JsonSerializer.Serialize(value, prop.PropertyType, _jsonOptions), prop.PropertyType, _jsonOptions);
 
         /// <summary>
         /// Copies one user's saved profiles onto other users. Merge keeps each target's values for the
@@ -1060,6 +1080,7 @@ namespace Emby.Plugins.Moonfin.Services
                         }
                         clean.SetProfile(entry.Key, to);
                     }
+                    PruneTailored(clean);
                 }
 
                 var json = JsonSerializer.Serialize(clean, _jsonOptions);
@@ -1108,6 +1129,7 @@ namespace Emby.Plugins.Moonfin.Services
             if (settings == null) return;
 
             settings.SetProfile(profileName, null);
+            PruneTailored(settings);
             await _lock.WaitAsync().ConfigureAwait(false);
             try
             {

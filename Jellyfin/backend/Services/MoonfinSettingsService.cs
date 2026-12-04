@@ -532,6 +532,7 @@ public class MoonfinSettingsService
             settings.SchemaVersion = 2;
 
             MoveContentHidingToGlobal(settings, storedHiddenContinueWatching, storedHiddenNextUp);
+            PruneTailored(settings);
             PropagateCustomHomeSectionsAcrossProfiles(
                 settings,
                 savedProfile,
@@ -1280,6 +1281,8 @@ public class MoonfinSettingsService
 
                     settings.SetProfile(profileName, to);
                 }
+
+                PruneTailored(settings);
             }
 
             var json = JsonSerializer.Serialize(settings, _jsonOptions);
@@ -1377,7 +1380,8 @@ public class MoonfinSettingsService
                 }
             }
 
-            if (layer != null && existing?.TailoredSettings?.GetValueOrDefault(profileName) is { Count: > 0 } tailored)
+            var tailored = TailoredFor(existing, profileName);
+            if (layer != null && tailored.Count > 0)
             {
                 layer = CloneProfile(layer);
                 foreach (var prop in ProfileProps)
@@ -1423,6 +1427,7 @@ public class MoonfinSettingsService
         PluginConfiguration? config)
     {
         var name = profileName.ToLowerInvariant();
+        unset = unset.Select(k => ProfileJsonNames.Values.FirstOrDefault(n => string.Equals(n, k, StringComparison.OrdinalIgnoreCase)) ?? k).ToList();
         var filePath = GetUserSettingsPath(userId);
         var written = new List<string>();
         MoonfinUserSettings settings;
@@ -1459,11 +1464,12 @@ public class MoonfinSettingsService
 
                     if (prop.GetValue(set) is { } value)
                     {
-                        prop.SetValue(target, CloneValue(prop, value));
                         MarkTailored(settings, profile, key, !SameValue(value, defaults == null ? null : prop.GetValue(defaults)));
                     }
                 }
 
+                // The same merge an app's save goes through, home layout rules included.
+                MergeProfile(target, CloneProfile(set));
                 settings.SetProfile(profile, target);
                 written.Add(profile);
             }
@@ -1521,6 +1527,26 @@ public class MoonfinSettingsService
         }
     }
 
+    /// <summary>
+    /// The settings Apply Defaults leaves alone in one profile: its own tailored ones and those
+    /// tailored for all devices. The home layout only moves as a whole.
+    /// </summary>
+    private static HashSet<string> TailoredFor(MoonfinUserSettings? settings, string profileName)
+    {
+        var keys = new HashSet<string>(settings?.TailoredSettings?.GetValueOrDefault(profileName) ?? new List<string>());
+        if (profileName != "global")
+        {
+            keys.UnionWith(settings?.TailoredSettings?.GetValueOrDefault("global") ?? new List<string>());
+        }
+
+        if (keys.Contains("homeSections") || keys.Contains("homeRowOrder"))
+        {
+            keys.UnionWith(["homeSections", "homeRowOrder"]);
+        }
+
+        return keys;
+    }
+
     /// <summary>Drops the marks whose profile no longer holds that setting, as after an app saved its whole file without it.</summary>
     private static void PruneTailored(MoonfinUserSettings settings)
     {
@@ -1546,8 +1572,6 @@ public class MoonfinSettingsService
     private bool SameValue(object? a, object? b) =>
         JsonSerializer.Serialize(a, _jsonOptions) == JsonSerializer.Serialize(b, _jsonOptions);
 
-    private object? CloneValue(System.Reflection.PropertyInfo prop, object value) =>
-        JsonSerializer.Deserialize(JsonSerializer.Serialize(value, prop.PropertyType, _jsonOptions), prop.PropertyType, _jsonOptions);
 
     /// <summary>
     /// Copies one user's saved profiles onto other users. Merge keeps each target's values for the
@@ -1793,6 +1817,7 @@ public class MoonfinSettingsService
         if (settings == null) return;
 
         settings.SetProfile(profileName, null);
+        PruneTailored(settings);
 
         await _lock.WaitAsync();
         try

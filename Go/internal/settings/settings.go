@@ -171,6 +171,9 @@ func finish(env M, clientID string, keys ServerKeys, now time.Time, stored map[s
 	env["lastUpdatedBy"] = clientID
 	env["schemaVersion"] = 2
 	moveHidingToGlobal(env, stored)
+	// A mark only stands while its profile still holds the setting, whichever
+	// save removed it.
+	PruneTailored(env)
 }
 
 func stripServerKeys(env M, keys ServerKeys) {

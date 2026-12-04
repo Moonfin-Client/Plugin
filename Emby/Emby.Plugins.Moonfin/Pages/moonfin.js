@@ -6547,7 +6547,13 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         var labels = [];
         DEFAULTS_PROFILE_NAMES.forEach(function(name) {
             if (name !== 'global' && !user.settings[name]) return;
-            var wanted = name === 'global' ? defaults.global : Object.assign({}, defaults.global, defaults[name]);
+            // A device's unset defaults are held as nulls, which mustn't hide Global's.
+            var wanted = Object.assign({}, defaults.global);
+            if (name !== 'global') {
+                Object.keys(defaults[name] || {}).forEach(function(key) {
+                    if (isSetDefault(defaults[name][key])) wanted[key] = defaults[name][key];
+                });
+            }
             var has = name === 'global' ? user.original.global : Object.assign({}, user.settings.global, user.settings[name]);
             Object.keys(wanted || {}).forEach(function(key) {
                 if (USER_PERSONAL_KEYS.indexOf(key) !== -1 || !isSetDefault(wanted[key])) return;
@@ -7202,7 +7208,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             form.addEventListener('submit', function (e) {
                 e.preventDefault();
                 if (defaultsState.user && view.querySelector('.moonfinTabPanel[data-tab="defaults"]').classList.contains('is-active')) {
-                    saveUserSettings(view);
+                    // The page's other changes are saved too, then the user's.
+                    saveConfig(view).then(function () { saveUserSettings(view); }).catch(function () {});
                     return false;
                 }
                 // saveConfig already reported it. Swallowed so the rethrow it

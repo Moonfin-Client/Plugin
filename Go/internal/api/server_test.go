@@ -1128,6 +1128,65 @@ func TestTailoredMarksFollowTheValues(t *testing.T) {
 	}
 }
 
+func TestTailoredReviewCases(t *testing.T) {
+	s := newTestServer()
+	saveConfig(t, s, map[string]any{"DefaultUserSettings": map[string]any{
+		"posterSize": "large", "homeSections": []any{"resume"}, "homeRowOrder": []any{"resume"}}})
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"posterSize":"small"}}`, nil)
+	admin := func(path, body string) map[string]any {
+		code, got := call(t, s, adminMain, "POST", path, body, nil)
+		if code != 200 {
+			t.Fatalf("%s %s = %d %v", path, body, code, got)
+		}
+		return got
+	}
+	resolved := func(profile string) map[string]any {
+		_, got := call(t, s, userKids, "GET", "/Moonfin/Settings/Resolved/"+profile, "", nil)
+		return got
+	}
+
+	// All devices: protects a device profile that appears later.
+	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"global","set":{"posterSize":"extraLarge"}}`)
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/desktop", `{"profile":{"posterSize":"extraLarge"}}`, nil)
+	admin("/Moonfin/Admin/ApplyDefaults", `{}`)
+	if got := resolved("desktop")["posterSize"]; got != "extraLarge" {
+		t.Errorf("a setting tailored for all devices must hold on a new device: %v", got)
+	}
+
+	// The home layout moves as a whole: a tailored homeSections keeps its order too.
+	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","set":{"homeSections":["nextup"],"homeRowOrder":["resume"]}}`)
+	admin("/Moonfin/Admin/ApplyDefaults", `{}`)
+	if got := resolved("tv")["homeSections"]; !reflect.DeepEqual(got, []any{"nextup"}) {
+		t.Errorf("Apply Defaults must keep a tailored home layout: %v", got)
+	}
+
+	// A deleted profile takes its marks with it.
+	call(t, s, userKids, "DELETE", "/Moonfin/Settings/Profile/tv", "", nil)
+	_, env := call(t, s, userKids, "GET", "/Moonfin/Settings", "", nil)
+	if marks, _ := env["tailoredSettings"].(map[string]any); marks["tv"] != nil {
+		t.Errorf("marks of a deleted profile must go: %v", marks)
+	}
+
+	// A full reset repairs settings that don't decode instead of failing on them.
+	key := settingsKey(Identity{UserID: 3, ProfileID: "31"})
+	if err := s.kv.Put(context.Background(), key, []byte("{not json")); err != nil {
+		t.Fatal(err)
+	}
+	if got := admin("/Moonfin/Admin/ApplyDefaults", `{"overwrite":true}`); got["usersAffected"] == 0.0 {
+		t.Errorf("a reset must rewrite unreadable settings: %v", got)
+	}
+	if got := resolved("tv")["posterSize"]; got != "large" {
+		t.Errorf("after the reset: %v", got)
+	}
+
+	// Not set matches keys the way set does.
+	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","set":{"posterSize":"small"}}`)
+	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","unset":["PosterSize"]}`)
+	if got := resolved("tv")["posterSize"]; got != "large" {
+		t.Errorf("unset PosterSize must clear posterSize: %v", got)
+	}
+}
+
 func TestApplyDefaultsPicksProfilesTargetsAndKeys(t *testing.T) {
 	s := newTestServer()
 	call(t, s, userMain, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"clockBehavior":"inMenus"}}`, nil)

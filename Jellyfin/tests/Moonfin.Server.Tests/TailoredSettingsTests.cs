@@ -71,6 +71,27 @@ public sealed class TailoredSettingsTests : IDisposable
     }
 
     [Fact]
+    public async Task ReviewCases()
+    {
+        var gran = await SeedAsync();
+
+        // Tailored for all devices holds on a device profile that appears later.
+        await _service.SetUserSettingsAsync(gran, "global", new MoonfinSettingsProfile { PosterSize = "extraLarge" }, [], Config());
+        await _service.SaveProfileAsync(gran, "desktop", new MoonfinSettingsProfile { PosterSize = "extraLarge" }, "app", notifySettingsChanged: false);
+        await _service.MergeDefaultsAsync(Config(), ["global"], null, [gran]);
+        Assert.Equal("extraLarge", Read(gran).Desktop!.PosterSize);
+
+        // A deleted profile takes its marks with it.
+        await _service.DeleteProfileAsync(gran, "tv");
+        Assert.False(Read(gran).TailoredSettings!.ContainsKey("tv"));
+
+        // Not set matches keys whatever their case.
+        await _service.SetUserSettingsAsync(gran, "mobile", new MoonfinSettingsProfile(), ["PosterSize"], Config());
+        Assert.Null(Read(gran).Mobile!.PosterSize);
+        Assert.False(Read(gran).TailoredSettings!.ContainsKey("mobile"));
+    }
+
+    [Fact]
     public async Task MarksFollowTheValues()
     {
         var gran = await SeedAsync();

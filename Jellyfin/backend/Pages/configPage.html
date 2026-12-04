@@ -13473,7 +13473,9 @@
                     .addEventListener('submit', function(ev) {
                         ev.preventDefault();
                         if (defaultsState.user && document.querySelector('.moonfinTabPanel[data-tab="defaults"]').classList.contains('is-active')) {
-                            saveUserSettings();
+                            // The page's other changes are saved too, then the user's.
+                            Dashboard.showLoadingMsg();
+                            submit().then(saveUserSettings, function() { Dashboard.hideLoadingMsg(); });
                             return false;
                         }
                         Dashboard.showLoadingMsg();
@@ -13538,7 +13540,13 @@
                     var labels = [];
                     DEFAULTS_PROFILE_NAMES.forEach(function(name) {
                         if (name !== 'global' && !user.settings[name]) return;
-                        var wanted = name === 'global' ? defaults.global : Object.assign({}, defaults.global, defaults[name]);
+                        // A device's unset defaults are held as nulls, which mustn't hide Global's.
+                        var wanted = Object.assign({}, defaults.global);
+                        if (name !== 'global') {
+                            Object.keys(defaults[name] || {}).forEach(function(key) {
+                                if (isSetDefault(defaults[name][key])) wanted[key] = defaults[name][key];
+                            });
+                        }
                         var has = name === 'global' ? user.original.global : Object.assign({}, user.settings.global, user.settings[name]);
                         Object.keys(wanted || {}).forEach(function(key) {
                             if (USER_PERSONAL_KEYS.indexOf(key) !== -1 || !isSetDefault(wanted[key])) return;

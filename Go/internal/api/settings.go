@@ -314,6 +314,7 @@ func (s *Server) handleDeleteProfile(w http.ResponseWriter, r *http.Request) {
 	env, err := s.loadEnvelope(r.Context(), id)
 	if err == nil && env != nil {
 		delete(env, name)
+		settings.PruneTailored(env)
 		env["lastUpdated"] = time.Now().UnixMilli()
 		err = s.storeEnvelope(r.Context(), id, env)
 	}
@@ -484,11 +485,13 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 	}
 	// Settings are read and written all together, since Silo packs many
 	// profiles' settings into each stored key.
-	// Read on a reset too, for the tailored settings it keeps.
-	current, err := store.GetMany(ctx, s.kv, keys)
-	if err != nil {
-		storageFailed(w, r, err)
-		return
+	// A reset reads them too, for the tailored settings it keeps.
+	var current map[string][]byte
+	if !req.Overwrite || !req.ResetTailored {
+		if current, err = store.GetMany(ctx, s.kv, keys); err != nil {
+			storageFailed(w, r, err)
+			return
+		}
 	}
 	global := push["global"]
 	writes := map[string][]byte{}
@@ -500,8 +503,13 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 		if raw := current[e.key()]; len(bytes.TrimSpace(raw)) > 0 {
 			if err := json.Unmarshal(raw, &old); err != nil {
 				logError(r, "apply defaults", fmt.Errorf("decode %s: %w", e.key(), err))
-				failed++
-				continue
+				// A reset starts over anyway, which also repairs settings that
+				// don't decode.
+				if !req.Overwrite {
+					failed++
+					continue
+				}
+				old = nil
 			}
 		}
 		if req.Overwrite {
@@ -534,6 +542,7 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 						}
 					}
 				}
+				settings.PruneTailored(env)
 			}
 		} else {
 			env = old
@@ -741,6 +750,12 @@ func (s *Server) handleUserSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	set := settings.Clean(req.Set)
+	// Keys are matched the way set's are, first letter lowercased.
+	for i, k := range req.Unset {
+		if k != "" {
+			req.Unset[i] = strings.ToLower(k[:1]) + k[1:]
+		}
+	}
 	if len(set) == 0 && len(req.Unset) == 0 {
 		writeJSON(w, http.StatusBadRequest, M{"error": "At least one setting is required"})
 		return
@@ -793,7 +808,7 @@ func (s *Server) handleUserSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		// A value that differs from what everyone gets on this device is
 		// tailored, so applying the defaults won't undo it.
-		defaults := effectiveDefaults(cfg, p)
+		defaults := cfg.DefaultsFor(p)
 		for k, v := range set {
 			settings.MarkTailored(env, p, k, !settings.SameValue(v, defaults[k]))
 		}
@@ -816,19 +831,18 @@ func (s *Server) handleUserSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, M{"success": true, "profiles": written, "settings": env})
 }
 
-// effectiveDefaults is what the admin's defaults give one profile: a device's
-// own over the shared ones.
-func effectiveDefaults(cfg Config, profile string) M {
-	if profile == "global" {
-		return cfg.Defaults
-	}
-	return settings.LayerDefaults(cfg.Defaults, storedDefaults(cfg, profile))
-}
-
 // withoutTailored is layer minus the profile's tailored settings, and the
 // number left out.
 func withoutTailored(layer M, env M, profile string) (M, int) {
+	// What's tailored for all devices holds on each device too, and the home
+	// layout only moves as a whole.
 	tailored := settings.Tailored(env, profile)
+	if profile != "global" {
+		tailored = append(tailored, settings.Tailored(env, "global")...)
+	}
+	if slices.ContainsFunc(tailored, func(k string) bool { return k == "homeSections" || k == "homeRowOrder" }) {
+		tailored = append(tailored, "homeSections", "homeRowOrder")
+	}
 	if len(tailored) == 0 || len(layer) == 0 {
 		return layer, 0
 	}
