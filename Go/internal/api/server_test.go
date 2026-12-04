@@ -1380,4 +1380,30 @@ func TestAppChangeEndsTheTailoring(t *testing.T) {
 	if got := focus("tv"); got != "teal" {
 		t.Errorf("tv focus = %v, want teal", got)
 	}
+
+	marks := func() map[string]any {
+		got, _ := tailored().(map[string]any)
+		return got
+	}
+	// Tailored for all devices, changed on TV: TV and the all-devices mark are the user's again,
+	// mobile keeps its own mark.
+	admin(`{"userId":"3~31","profile":"global","set":{"focusColor":"charcoal"}}`)
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"focusColor":"indigo"}}`, nil)
+	if got := marks(); !reflect.DeepEqual(got, map[string]any{"mobile": []any{"focusColor"}}) {
+		t.Errorf("marks after a TV change of an all-devices setting = %v", got)
+	}
+
+	// A value tailored for TV alone survives the user's Global change.
+	admin(`{"userId":"3~31","profile":"global","set":{"focusColor":"charcoal"}}`)
+	admin(`{"userId":"3~31","profile":"tv","set":{"focusColor":"teal"}}`)
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/global", `{"profile":{"focusColor":"indigo"}}`, nil)
+	if got := focus("tv"); got != "teal" {
+		t.Errorf("tv focus after a Global change = %v, want the admin's TV-only teal", got)
+	}
+	if got := focus("mobile"); got != "indigo" {
+		t.Errorf("mobile focus after a Global change = %v, want indigo", got)
+	}
+	if got := marks(); !reflect.DeepEqual(got, map[string]any{"tv": []any{"focusColor"}}) {
+		t.Errorf("marks after a Global change = %v", got)
+	}
 }

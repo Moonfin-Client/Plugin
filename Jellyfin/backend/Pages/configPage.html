@@ -1846,7 +1846,7 @@
                 border-left: 3px solid #4fc3c9;
             }
 
-            #MoonfinConfigPage .moonfinTailoredBadge.is-theirs {
+            #MoonfinConfigPage .moonfinTailoredBadge.moonfinTheirsBadge {
                 background: rgba(79, 195, 201, 0.18);
                 color: #9be3e7;
             }
@@ -13640,15 +13640,15 @@
                         box.classList.add('is-tailored');
                         box.insertBefore(badge, box.firstChild);
                     });
-                    // What the user picked in the app over your default: Apply Defaults replaces it.
+                    // The user's own value where it differs from your default: Apply Defaults replaces it.
                     (defaultsState.user ? defaultGaps() : []).forEach(function(gap) {
                         if (gap.profile !== defaultsState.active || !gap.own) return;
                         var el = document.getElementById(settingFieldId(gap.key));
                         var box = el && (el.closest('.inputContainer, .checkboxContainer, .selectContainer') || el.parentNode);
                         if (!box || box.querySelector('.moonfinTailoredBadge')) return;
                         var badge = document.createElement('span');
-                        badge.className = 'moonfinTailoredBadge is-theirs';
-                        badge.title = defaultsState.user.name + ' picked this in the app. Apply Defaults replaces it with your default.';
+                        badge.className = 'moonfinTailoredBadge moonfinTheirsBadge';
+                        badge.title = defaultsState.user.name + ' has their own value here, not your default. Apply Defaults replaces it with your default.';
                         badge.innerHTML = '<span class="material-icons" aria-hidden="true">person</span>Their choice';
                         box.classList.add('is-theirs');
                         box.insertBefore(badge, box.firstChild);

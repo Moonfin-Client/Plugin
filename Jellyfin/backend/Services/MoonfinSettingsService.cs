@@ -504,6 +504,7 @@ public class MoonfinSettingsService
             // A tailored setting the user changes in the app is theirs again.
             var name = profileName.ToLowerInvariant();
             var changed = fromAdmin ? new List<string>() : UserChanged(settings, name, existingProfile, profile);
+            var globalBefore = settings.Global == null ? null : CloneProfile(settings.Global);
 
             if (existingProfile != null && replace)
             {
@@ -529,7 +530,7 @@ public class MoonfinSettingsService
             }
 
             var savedProfile = existingProfile ?? profile;
-            TakeOver(settings, name, changed);
+            TakeOver(settings, name, changed, globalBefore);
 
             // Update metadata
             StripServerWideKeys(settings);
@@ -1539,7 +1540,7 @@ public class MoonfinSettingsService
         return (settings, written);
     }
 
-    /// <summary>The tailored settings an app is changing on one profile: those it sends with another value than the stored one.</summary>
+    /// <summary>The tailored settings an app is changing on one profile: those it sends with another value than the one that profile had.</summary>
     private List<string> UserChanged(MoonfinUserSettings settings, string profileName, MoonfinSettingsProfile? stored, MoonfinSettingsProfile incoming)
     {
         var tailored = TailoredFor(settings, profileName);
@@ -1548,7 +1549,9 @@ public class MoonfinSettingsService
         {
             var key = ProfileJsonNames[prop.Name];
             var value = prop.GetValue(incoming);
-            if (value != null && tailored.Contains(key) && !SameValue(value, stored == null ? null : prop.GetValue(stored)))
+            // What the profile had: its own value, or else Global's.
+            var had = (stored == null ? null : prop.GetValue(stored)) ?? (settings.Global == null ? null : prop.GetValue(settings.Global));
+            if (value != null && tailored.Contains(key) && !SameValue(value, had))
             {
                 changed.Add(key);
             }
@@ -1558,11 +1561,13 @@ public class MoonfinSettingsService
     }
 
     /// <summary>
-    /// Ends the tailoring of settings the user changed in an app: their newer choice wins. A change
-    /// to Global also drops the admin's copies in the device profiles, which would otherwise keep
-    /// beating it there.
+    /// Ends the tailoring of settings the user changed in an app: their newer choice wins. On a
+    /// device that includes a setting tailored for all devices; the other devices keep their own
+    /// marks. A change to Global also drops the copies an All devices edit left in the device
+    /// profiles (those still equal Global's old value), which would otherwise keep beating it there.
+    /// A value tailored for one device alone stays.
     /// </summary>
-    private static void TakeOver(MoonfinUserSettings settings, string profileName, List<string> keys)
+    private void TakeOver(MoonfinUserSettings settings, string profileName, List<string> keys, MoonfinSettingsProfile? globalBefore)
     {
         if (keys.Contains("homeSections") || keys.Contains("homeRowOrder"))
         {
@@ -1574,23 +1579,21 @@ public class MoonfinSettingsService
             MarkTailored(settings, profileName, key, false);
             if (profileName != "global")
             {
+                MarkTailored(settings, "global", key, false);
                 continue;
             }
 
+            var prop = ProfileProps.FirstOrDefault(p => ProfileJsonNames[p.Name] == key);
             foreach (var device in MoonfinUserSettings.ValidProfiles.Where(IsDeviceProfile))
             {
-                if (settings.TailoredSettings?.GetValueOrDefault(device)?.Contains(key) != true)
+                var layer = settings.GetProfile(device);
+                if (settings.TailoredSettings?.GetValueOrDefault(device)?.Contains(key) != true || layer == null || prop == null
+                    || !SameValue(prop.GetValue(layer), globalBefore == null ? null : prop.GetValue(globalBefore)))
                 {
                     continue;
                 }
 
-                var layer = settings.GetProfile(device);
-                var prop = ProfileProps.FirstOrDefault(p => ProfileJsonNames[p.Name] == key);
-                if (layer != null && prop != null)
-                {
-                    prop.SetValue(layer, null);
-                }
-
+                prop.SetValue(layer, null);
                 MarkTailored(settings, device, key, false);
             }
         }

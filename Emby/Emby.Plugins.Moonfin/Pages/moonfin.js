@@ -6629,15 +6629,15 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             box.classList.add('is-tailored');
             box.insertBefore(badge, box.firstChild);
         });
-        // What the user picked in the app over your default: Apply Defaults replaces it.
+        // The user's own value where it differs from your default: Apply Defaults replaces it.
         (defaultsState.user ? defaultGaps() : []).forEach(function(gap) {
             if (gap.profile !== defaultsState.active || !gap.own) return;
             var el = view.querySelector('#' + settingFieldId(gap.key));
             var box = el && (el.closest('.inputContainer, .checkboxContainer, .selectContainer') || el.parentNode);
             if (!box || box.querySelector('.moonfinTailoredBadge')) return;
             var badge = document.createElement('span');
-            badge.className = 'moonfinTailoredBadge is-theirs';
-            badge.title = defaultsState.user.name + ' picked this in the app. Apply Defaults replaces it with your default.';
+            badge.className = 'moonfinTailoredBadge moonfinTheirsBadge';
+            badge.title = defaultsState.user.name + ' has their own value here, not your default. Apply Defaults replaces it with your default.';
             badge.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>Their choice';
             box.classList.add('is-theirs');
             box.insertBefore(badge, box.firstChild);

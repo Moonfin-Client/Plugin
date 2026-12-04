@@ -79,12 +79,18 @@ func EffectiveTailored(env M, profile string) []string {
 }
 
 // UserChanged lists the tailored settings an app is changing on one profile:
-// those it sends with a value other than the one stored there.
+// those it sends with a value other than the one that profile had, its own or
+// else Global's.
 func UserChanged(env M, profile string, incoming M) []string {
 	layer, _ := env[profile].(M)
+	global, _ := env["global"].(M)
 	var out []string
 	for _, k := range EffectiveTailored(env, profile) {
-		if v, ok := incoming[k]; ok && v != nil && !SameValue(v, layer[k]) {
+		had := layer[k]
+		if had == nil {
+			had = global[k]
+		}
+		if v, ok := incoming[k]; ok && v != nil && !SameValue(v, had) {
 			out = append(out, k)
 		}
 	}
@@ -92,24 +98,32 @@ func UserChanged(env M, profile string, incoming M) []string {
 }
 
 // TakeOver ends the tailoring of settings the user changed in an app: the
-// user's newer choice wins. A change to Global also drops the admin's copies
-// in the device profiles, which would otherwise keep beating it there.
-func TakeOver(env M, profile string, keys []string) {
+// user's newer choice wins. On a device that includes a setting tailored for
+// all devices; the other devices keep their own marks. A change to Global also
+// drops the copies an All devices edit left in the device profiles (those
+// still equal Global's old value), which would otherwise keep beating it
+// there. A value tailored for one device alone stays.
+func TakeOver(env M, profile string, keys []string, globalBefore M) {
 	if slices.Contains(keys, "homeSections") || slices.Contains(keys, "homeRowOrder") {
-		keys = append(slices.Clone(keys), "homeSections", "homeRowOrder")
+		keys = slices.Clone(keys)
+		for _, k := range []string{"homeSections", "homeRowOrder"} {
+			if !slices.Contains(keys, k) {
+				keys = append(keys, k)
+			}
+		}
 	}
 	for _, k := range keys {
 		MarkTailored(env, profile, k, false)
 		if profile != "global" {
+			MarkTailored(env, "global", k, false)
 			continue
 		}
 		for _, p := range Profiles[1:] {
-			if !slices.Contains(Tailored(env, p), k) {
+			layer, _ := env[p].(M)
+			if !slices.Contains(Tailored(env, p), k) || layer == nil || !SameValue(layer[k], globalBefore[k]) {
 				continue
 			}
-			if layer, ok := env[p].(M); ok {
-				delete(layer, k)
-			}
+			delete(layer, k)
 			MarkTailored(env, p, k, false)
 		}
 	}

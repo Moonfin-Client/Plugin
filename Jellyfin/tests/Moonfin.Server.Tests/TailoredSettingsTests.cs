@@ -208,5 +208,20 @@ public sealed class TailoredSettingsTests : IDisposable
         await _service.SaveProfileAsync(gran, "tv", new MoonfinSettingsProfile { PosterSize = "small" }, "moonfin-flutter", notifySettingsChanged: false);
         Assert.Equal("small", Read(gran).Tv!.PosterSize);
         Assert.Null(Read(gran).TailoredSettings);
+
+        // Tailored for all devices, changed on TV: TV and the all-devices mark are the user's again,
+        // mobile keeps its own mark.
+        await _service.SetUserSettingsAsync(gran, "global", new MoonfinSettingsProfile { PosterSize = "extraLarge" }, [], Config());
+        await _service.SaveProfileAsync(gran, "tv", new MoonfinSettingsProfile { PosterSize = "medium" }, "moonfin-flutter", notifySettingsChanged: false);
+        Assert.Equal(["mobile"], Read(gran).TailoredSettings!.Keys);
+
+        // A value tailored for TV alone survives the user's Global change.
+        await _service.SetUserSettingsAsync(gran, "global", new MoonfinSettingsProfile { PosterSize = "extraLarge" }, [], Config());
+        await _service.SetUserSettingsAsync(gran, "tv", new MoonfinSettingsProfile { PosterSize = "small" }, [], Config());
+        await _service.SaveProfileAsync(gran, "global", new MoonfinSettingsProfile { PosterSize = "medium" }, "moonfin-flutter", notifySettingsChanged: false);
+        var after = Read(gran);
+        Assert.Equal("small", after.Tv!.PosterSize);
+        Assert.Null(after.Mobile!.PosterSize);
+        Assert.Equal(["tv"], after.TailoredSettings!.Keys);
     }
 }
