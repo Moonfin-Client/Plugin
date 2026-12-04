@@ -406,8 +406,8 @@ type applyRequest struct {
 	UserIDs   []string `json:"userIds"`
 	Profiles  []string `json:"profiles"`
 	Keys      []string `json:"keys"`
-	// ResetSpecial makes a full reset drop special settings too.
-	ResetSpecial bool `json:"resetSpecial"`
+	// ResetTailored makes a full reset drop tailored settings too.
+	ResetTailored bool `json:"resetTailored"`
 }
 
 func (s *Server) handleApplyDefaults(w http.ResponseWriter, r *http.Request) {
@@ -437,8 +437,8 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 		writeJSON(w, http.StatusBadRequest, M{"error": "A full reset applies every default, so it can't take a list of settings"})
 		return
 	}
-	if req.ResetSpecial && !req.Overwrite {
-		writeJSON(w, http.StatusBadRequest, M{"error": "Only a full reset can reset special settings"})
+	if req.ResetTailored && !req.Overwrite {
+		writeJSON(w, http.StatusBadRequest, M{"error": "Only a full reset can reset tailored settings"})
 		return
 	}
 	targets, ok := adminTargets(req.UserIDs)
@@ -484,7 +484,7 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 	}
 	// Settings are read and written all together, since Silo packs many
 	// profiles' settings into each stored key.
-	// Read on a reset too, for the special settings it keeps.
+	// Read on a reset too, for the tailored settings it keeps.
 	current, err := store.GetMany(ctx, s.kv, keys)
 	if err != nil {
 		storageFailed(w, r, err)
@@ -493,7 +493,7 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 	global := push["global"]
 	writes := map[string][]byte{}
 	failed := 0
-	specialKept := 0
+	tailoredKept := 0
 	for _, e := range entries {
 		var env M
 		var old M
@@ -517,12 +517,12 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 				}
 			}
 			// A reset starts over from the defaults but keeps what the admin
-			// gave this user specially.
-			if special, ok := old[settings.SpecialKey]; ok && !req.ResetSpecial {
-				env[settings.SpecialKey] = special
+			// tailored for this user.
+			if tailored, ok := old[settings.TailoredKey]; ok && !req.ResetTailored {
+				env[settings.TailoredKey] = tailored
 				for _, p := range settings.Profiles {
 					was, _ := old[p].(M)
-					for _, k := range settings.Special(old, p) {
+					for _, k := range settings.Tailored(old, p) {
 						if v, ok := was[k]; ok {
 							layer, _ := env[p].(M)
 							if layer == nil {
@@ -530,7 +530,7 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 								env[p] = layer
 							}
 							layer[k] = v
-							specialKept++
+							tailoredKept++
 						}
 					}
 				}
@@ -555,8 +555,8 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 						layer = settings.LayerDefaults(layer, own)
 					}
 				}
-				layer, skipped := withoutSpecial(layer, env, p)
-				specialKept += skipped
+				layer, skipped := withoutTailored(layer, env, p)
+				tailoredKept += skipped
 				if len(layer) > 0 {
 					env = settings.SaveProfile(env, p, clone(layer), by, serverKeys(cfg), time.Now())
 				}
@@ -582,7 +582,7 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 		return
 	}
 	writeJSON(w, http.StatusOK, M{"success": true, "overwrite": req.Overwrite, "usersAffected": affected,
-		"orphansDeleted": 0, "liveRefreshDeliveries": 0, "specialKept": specialKept})
+		"orphansDeleted": 0, "liveRefreshDeliveries": 0, "tailoredKept": tailoredKept})
 }
 
 type copyRequest struct {
@@ -786,16 +786,16 @@ func (s *Server) handleUserSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, k := range req.Unset {
 			delete(layer, k)
-			settings.MarkSpecial(env, p, k, false)
+			settings.MarkTailored(env, p, k, false)
 		}
 		if len(set) > 0 {
 			env = settings.SaveProfile(env, p, clone(set), "admin-user-settings", serverKeys(cfg), time.Now())
 		}
 		// A value that differs from what everyone gets on this device is
-		// special, so applying the defaults won't undo it.
+		// tailored, so applying the defaults won't undo it.
 		defaults := effectiveDefaults(cfg, p)
 		for k, v := range set {
-			settings.MarkSpecial(env, p, k, !settings.SameValue(v, defaults[k]))
+			settings.MarkTailored(env, p, k, !settings.SameValue(v, defaults[k]))
 		}
 		written = append(written, p)
 	}
@@ -817,17 +817,17 @@ func effectiveDefaults(cfg Config, profile string) M {
 	return settings.LayerDefaults(cfg.Defaults, storedDefaults(cfg, profile))
 }
 
-// withoutSpecial is layer minus the profile's special settings, and the
+// withoutTailored is layer minus the profile's tailored settings, and the
 // number left out.
-func withoutSpecial(layer M, env M, profile string) (M, int) {
-	special := settings.Special(env, profile)
-	if len(special) == 0 || len(layer) == 0 {
+func withoutTailored(layer M, env M, profile string) (M, int) {
+	tailored := settings.Tailored(env, profile)
+	if len(tailored) == 0 || len(layer) == 0 {
 		return layer, 0
 	}
 	out := M{}
 	skipped := 0
 	for k, v := range layer {
-		if slices.Contains(special, k) {
+		if slices.Contains(tailored, k) {
 			skipped++
 			continue
 		}

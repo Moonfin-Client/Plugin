@@ -116,15 +116,15 @@ func SaveEnvelope(existing, incoming M, mergeMode, clientID string, keys ServerK
 		}
 	}
 	delete(incoming, "hiddenContentBaselines")
-	// Only the admin marks special settings, and an app saving its whole file
+	// Only the admin marks tailored settings, and an app saving its whole file
 	// mustn't drop them.
-	delete(incoming, SpecialKey)
+	delete(incoming, TailoredKey)
 	if _, ok := incoming["syncEnabled"].(bool); !ok {
 		incoming["syncEnabled"] = true
 	}
 	if mergeMode != "merge" || existing == nil {
-		if special, ok := existing[SpecialKey]; ok {
-			incoming[SpecialKey] = special
+		if tailored, ok := existing[TailoredKey]; ok {
+			incoming[TailoredKey] = tailored
 		}
 		finish(incoming, clientID, keys, now, nil)
 		return incoming

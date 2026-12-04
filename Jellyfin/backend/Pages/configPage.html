@@ -1815,13 +1815,13 @@
                 background: rgba(255, 255, 255, 0.08);
             }
 
-            #MoonfinConfigPage .is-special {
+            #MoonfinConfigPage .is-tailored {
                 position: relative;
                 padding-left: 12px;
                 border-left: 3px solid #b48cff;
             }
 
-            #MoonfinConfigPage .moonfinSpecialBadge {
+            #MoonfinConfigPage .moonfinTailoredBadge {
                 display: inline-flex;
                 align-items: center;
                 gap: 4px;
@@ -1836,11 +1836,11 @@
                 text-transform: uppercase;
             }
 
-            #MoonfinConfigPage .moonfinSpecialBadge .material-icons {
+            #MoonfinConfigPage .moonfinTailoredBadge .material-icons {
                 font-size: 14px;
             }
 
-            #MoonfinConfigPage .moonfinResetSpecial {
+            #MoonfinConfigPage .moonfinResetTailored {
                 display: flex;
                 flex: 1 1 100%;
                 align-items: flex-start;
@@ -1854,7 +1854,7 @@
                 cursor: pointer;
             }
 
-            #MoonfinConfigPage .moonfinResetSpecial input {
+            #MoonfinConfigPage .moonfinResetTailored input {
                 margin-top: 3px;
                 accent-color: #f87171;
             }
@@ -6164,15 +6164,15 @@
                             <div class="moonfinActionBody moonfinModeCards">
                                 <label class="moonfinModeCard">
                                     <input type="radio" name="ApplyMode" value="merge" checked />
-                                    <span class="moonfinModeText"><span class="moonfinModeTitle">Merge</span><span class="moonfinModeDesc">The pushed settings replace the user's own. Everything else they chose stays, and so do special settings you gave someone.</span></span>
+                                    <span class="moonfinModeText"><span class="moonfinModeTitle">Merge</span><span class="moonfinModeDesc">The pushed settings replace the user's own. Everything else they chose stays, and so do settings you tailored for someone.</span></span>
                                 </label>
                                 <label class="moonfinModeCard is-danger">
                                     <input type="radio" name="ApplyMode" value="reset" />
-                                    <span class="moonfinModeText"><span class="moonfinModeTitle">Full reset</span><span class="moonfinModeDesc">Erases each user's settings, device profiles included, and starts them over from the defaults, keeping special settings you gave someone. For all users it also removes settings left behind by deleted users.</span><span class="moonfinModeOnlyAll" hidden>Only works with every set default, not a pick.</span></span>
+                                    <span class="moonfinModeText"><span class="moonfinModeTitle">Full reset</span><span class="moonfinModeDesc">Erases each user's settings, device profiles included, and starts them over from the defaults, keeping settings you tailored for someone. For all users it also removes settings left behind by deleted users.</span><span class="moonfinModeOnlyAll" hidden>Only works with every set default, not a pick.</span></span>
                                 </label>
-                                <label class="moonfinResetSpecial" hidden>
-                                    <input type="checkbox" id="ApplyResetSpecial" />
-                                    <span><strong>Also reset special settings</strong><br />Settings you gave someone specially go back to the defaults too, and stop being special.</span>
+                                <label class="moonfinResetTailored" hidden>
+                                    <input type="checkbox" id="ApplyResetTailored" />
+                                    <span><strong>Also reset tailored settings</strong><br />Settings you tailored for someone go back to the defaults too.</span>
                                 </label>
                             </div>
                         </div>
@@ -11448,7 +11448,7 @@
             var actionsState = {
                 users: [],
                 targets: [],
-                apply: { users: 'all', pickedUsers: [], off: {}, settings: 'all', pickedRows: null, mode: 'merge', resetSpecial: false },
+                apply: { users: 'all', pickedUsers: [], off: {}, settings: 'all', pickedRows: null, mode: 'merge', resetTailored: false },
                 copy: { from: '', source: null, loading: false, to: [], off: {}, settings: 'all', pickedRows: null, mode: 'merge' }
             };
 
@@ -11557,7 +11557,7 @@
                 document.querySelector('#DefaultsProfileHint').textContent = user ? (defaultsState.active === 'global'
                     ? 'A change here reaches every device ' + user.name + ' uses. A setting that differs between their devices shows as Not set.'
                     : 'A change here reaches only ' + user.name + '\'s ' + label + ' devices.') +
-                    ' A value that differs from everyone\'s default becomes Special: Apply Defaults leaves it alone, and ' + user.name + ' can still change it.'
+                    ' A value that differs from everyone\'s default becomes Tailored: Apply Defaults leaves it alone, and ' + user.name + ' can still change it.'
                     : defaultsState.active === 'global'
                     ? 'Global defaults cover every device. Not set means the user decides.'
                     : label + ' defaults sit on top of the Global defaults on ' + label + ' devices. Leave a setting on Same as Global to use the Global default there.';
@@ -13542,7 +13542,7 @@
                         var has = name === 'global' ? user.original.global : Object.assign({}, user.settings.global, user.settings[name]);
                         Object.keys(wanted || {}).forEach(function(key) {
                             if (USER_PERSONAL_KEYS.indexOf(key) !== -1 || !isSetDefault(wanted[key])) return;
-                            if (specialKeys(name).indexOf(key) !== -1) return;
+                            if (tailoredKeys(name).indexOf(key) !== -1) return;
                             if (canonicalJson(wanted[key]) === canonicalJson(has[key])) return;
                             var label = settingFieldLabel(document.getElementById(settingFieldId(key)), key);
                             if (labels.indexOf(label) === -1) labels.push(label);
@@ -13564,35 +13564,35 @@
                         ' Defaults only reach people who already use Moonfin when you push them.';
                 }
 
-                // Special settings: what the admin gave this user that differs from everyone's
+                // Tailored settings: what the admin gave this user that differs from everyone's
                 // default. Apply Defaults leaves them alone, and the user can still change them.
-                function specialKeys(name) {
+                function tailoredKeys(name) {
                     var user = defaultsState.user;
-                    var all = user && user.settings.specialSettings || {};
+                    var all = user && user.settings.tailoredSettings || {};
                     return all[name || defaultsState.active] || [];
                 }
 
-                function renderSpecialBadges() {
-                    Array.prototype.forEach.call(document.querySelectorAll('.moonfinSpecialBadge'), function(badge) {
-                        badge.parentNode.classList.remove('is-special');
+                function renderTailoredBadges() {
+                    Array.prototype.forEach.call(document.querySelectorAll('.moonfinTailoredBadge'), function(badge) {
+                        badge.parentNode.classList.remove('is-tailored');
                         badge.remove();
                     });
-                    specialKeys().forEach(function(key) {
+                    tailoredKeys().forEach(function(key) {
                         var el = document.getElementById(settingFieldId(key));
                         var box = el && (el.closest('.inputContainer, .checkboxContainer, .selectContainer') || el.parentNode);
-                        if (!box || box.querySelector('.moonfinSpecialBadge')) return;
+                        if (!box || box.querySelector('.moonfinTailoredBadge')) return;
                         var badge = document.createElement('span');
-                        badge.className = 'moonfinSpecialBadge';
+                        badge.className = 'moonfinTailoredBadge';
                         badge.title = 'Only ' + defaultsState.user.name + ' has this. Apply Defaults leaves it alone.';
-                        badge.innerHTML = '<span class="material-icons" aria-hidden="true">auto_awesome</span>Special';
-                        box.classList.add('is-special');
+                        badge.innerHTML = '<span class="material-icons" aria-hidden="true">auto_awesome</span>Tailored';
+                        box.classList.add('is-tailored');
                         box.insertBefore(badge, box.firstChild);
                     });
                 }
 
                 defaultsState.renderUserExtras = function() {
                     renderUnpushedTip();
-                    renderSpecialBadges();
+                    renderTailoredBadges();
                 };
 
                 // Opens Apply Defaults on the Actions tab with this user picked.
@@ -13720,9 +13720,9 @@
                             if (defaultsState.user !== user) return;
                             beginUserEdit(user.id, settings);
                             switchDefaultsProfile(active);
-                            var special = DEFAULTS_PROFILE_NAMES.reduce(function(sum, name) { return sum + specialKeys(name).length; }, 0);
+                            var tailored = DEFAULTS_PROFILE_NAMES.reduce(function(sum, name) { return sum + tailoredKeys(name).length; }, 0);
                             showDefaultsUserNote('Saved ' + plural(count, 'change') + ' for ' + user.name + '.' +
-                                (special ? ' ' + user.name + ' has ' + plural(special, 'special setting') + ' that Apply Defaults leaves alone.' : ''), true);
+                                (tailored ? ' ' + user.name + ' has ' + plural(tailored, 'tailored setting') + ' that Apply Defaults leaves alone.' : ''), true);
                         })
                         .catch(function(error) {
                             if (defaultsState.user === user) showDefaultsUserNote(error && error.message ? error.message : 'Request failed. Check the server log.', false);
@@ -13892,10 +13892,10 @@
                     resetInput.disabled = pick;
                     resetInput.closest('.moonfinModeCard').classList.toggle('is-disabled', pick);
                     root.querySelector('.moonfinModeOnlyAll').hidden = !pick;
-                    var resetSpecial = root.querySelector('.moonfinResetSpecial');
-                    if (resetSpecial) {
-                        resetSpecial.hidden = !destructive;
-                        resetSpecial.querySelector('input').checked = !!state.resetSpecial;
+                    var resetTailored = root.querySelector('.moonfinResetTailored');
+                    if (resetTailored) {
+                        resetTailored.hidden = !destructive;
+                        resetTailored.querySelector('input').checked = !!state.resetTailored;
                     }
 
                     var names = joinWithAnd(on.map(function(entry) { return entry.label; }));
@@ -13908,7 +13908,7 @@
                         else if (state.users === 'pick' && !state.pickedUsers.length) { text = 'Add at least one user.'; ok = false; }
                         else if (pick && !summary.count) { text = 'Choose at least one setting.'; ok = false; }
                         else if (destructive) text = 'Erases the Moonfin settings of ' + who + ' and starts them over from the ' + names + ' defaults' +
-                            (state.resetSpecial ? ', special settings included.' : ', keeping their special settings.');
+                            (state.resetTailored ? ', tailored settings included.' : ', keeping their tailored settings.');
                         else text = 'Writes ' + plural(pick ? summary.count : rows.length, pick ? 'picked default' : 'default') + ' into the ' + names + profileWord + ' of ' + who + '.';
                     } else {
                         var from = state.from ? userName(state.from) : '';
@@ -13994,7 +13994,7 @@
                     var who = state.users === 'all' ? 'every user' : joinWithAnd(state.pickedUsers.map(userName));
                     var message = reset
                         ? 'Reset ' + who + ' to the defaults?\n\nThis permanently erases their current Moonfin settings, device profiles included, and replaces them with the ' + joinWithAnd(on.map(function(e) { return e.label; })) + ' defaults.' +
-                            (state.resetSpecial ? ' Special settings you gave anyone are reset too.' : ' Special settings you gave anyone are kept.')
+                            (state.resetTailored ? ' Tailored settings are reset too.' : ' Tailored settings are kept.')
                         : 'Apply the defaults to ' + who + '?\n\nEach default you push replaces that user\'s own choice for that setting. Everything else they chose stays.';
                     if (!window.confirm(message)) return;
 
@@ -14009,7 +14009,7 @@
                                 headers: getMoonfinAuthHeaders(),
                                 body: JSON.stringify({
                                     overwrite: reset,
-                                    resetSpecial: reset && state.resetSpecial,
+                                    resetTailored: reset && state.resetTailored,
                                     userIds: state.users === 'all' ? null : state.pickedUsers,
                                     profiles: on.map(function(entry) { return entry.name; }),
                                     keys: keys
@@ -14022,7 +14022,7 @@
                             showActionResult('apply', true, (reset
                                 ? 'Reset ' + plural(users, 'user') + '.' + (payload.orphansDeleted ? ' Removed settings for ' + plural(payload.orphansDeleted, 'deleted user') + '.' : '')
                                 : 'Applied the defaults to ' + plural(users, 'user') + '.')
-                                + (payload.specialKept ? ' Kept ' + plural(payload.specialKept, 'special setting') + '.' : ''));
+                                + (payload.tailoredKept ? ' Kept ' + plural(payload.tailoredKept, 'tailored setting') + '.' : ''));
                         })
                         .catch(function(error) {
                             showActionResult('apply', false, error && error.message ? error.message : 'Request failed. Check the server log.');
@@ -14142,8 +14142,8 @@
                             renderActionsCard(target.dataset.add);
                         } else if (target.id === 'CopyFromUser') {
                             loadCopySource(target.value);
-                        } else if (target.id === 'ApplyResetSpecial') {
-                            actionsState.apply.resetSpecial = target.checked;
+                        } else if (target.id === 'ApplyResetTailored') {
+                            actionsState.apply.resetTailored = target.checked;
                             renderActionsCard('apply');
                         } else if (target.name === 'ApplyMode' || target.name === 'CopyMode') {
                             actionsState[target.name === 'ApplyMode' ? 'apply' : 'copy'].mode = target.value;

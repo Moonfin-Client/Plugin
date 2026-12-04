@@ -1035,7 +1035,7 @@ func TestUserSettingsChangesOneUserOnOneDeviceOrAll(t *testing.T) {
 	}
 }
 
-func TestSpecialSettingsSurviveApplyDefaults(t *testing.T) {
+func TestTailoredSettingsSurviveApplyDefaults(t *testing.T) {
 	s := newTestServer()
 	for _, p := range []string{"tv", "mobile"} {
 		call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/"+p, `{"profile":{"posterSize":"small","clockBehavior":"always"}}`, nil)
@@ -1052,52 +1052,52 @@ func TestSpecialSettingsSurviveApplyDefaults(t *testing.T) {
 		_, got := call(t, s, userKids, "GET", "/Moonfin/Settings/Resolved/"+profile, "", nil)
 		return got
 	}
-	special := func() any {
+	tailored := func() any {
 		_, env := call(t, s, userKids, "GET", "/Moonfin/Settings", "", nil)
-		return env["specialSettings"]
+		return env["tailoredSettings"]
 	}
 
-	// Large is everyone's default, so only extraLarge on TV is special.
+	// Large is everyone's default, so only extraLarge on TV is tailored.
 	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","set":{"posterSize":"extraLarge"}}`)
 	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"mobile","set":{"posterSize":"large"}}`)
-	if got := special(); !reflect.DeepEqual(got, map[string]any{"tv": []any{"posterSize"}}) {
-		t.Fatalf("special = %v", got)
+	if got := tailored(); !reflect.DeepEqual(got, map[string]any{"tv": []any{"posterSize"}}) {
+		t.Fatalf("tailored = %v", got)
 	}
 	// The app saving its whole file keeps the marks.
 	call(t, s, userKids, "POST", "/Moonfin/Settings", `{"settings":{"tv":{"posterSize":"extraLarge"}},"mergeMode":"replace"}`, nil)
-	if special() == nil {
-		t.Fatal("a whole-file save from the app must keep the special settings")
+	if tailored() == nil {
+		t.Fatal("a whole-file save from the app must keep the tailored settings")
 	}
 	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"posterSize":"extraLarge","clockBehavior":"always"}}`, nil)
 	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/mobile", `{"profile":{"posterSize":"small"}}`, nil)
 
 	got := admin("/Moonfin/Admin/ApplyDefaults", `{}`)
-	if got["specialKept"] != 1.0 {
-		t.Errorf("merge must report the kept special setting: %v", got)
+	if got["tailoredKept"] != 1.0 {
+		t.Errorf("merge must report the kept tailored setting: %v", got)
 	}
 	if tv := resolved("tv"); tv["posterSize"] != "extraLarge" || tv["clockBehavior"] != "never" {
-		t.Errorf("merge must keep the special setting and push the rest: %v %v", tv["posterSize"], tv["clockBehavior"])
+		t.Errorf("merge must keep the tailored setting and push the rest: %v %v", tv["posterSize"], tv["clockBehavior"])
 	}
 	if m := resolved("mobile"); m["posterSize"] != "large" {
-		t.Errorf("a setting that isn't special gets the default: %v", m["posterSize"])
+		t.Errorf("a setting that isn't tailored gets the default: %v", m["posterSize"])
 	}
 	admin("/Moonfin/Admin/ApplyDefaults", `{"overwrite":true}`)
-	if tv := resolved("tv"); tv["posterSize"] != "extraLarge" || special() == nil {
-		t.Errorf("a full reset must keep special settings: %v %v", tv["posterSize"], special())
+	if tv := resolved("tv"); tv["posterSize"] != "extraLarge" || tailored() == nil {
+		t.Errorf("a full reset must keep tailored settings: %v %v", tv["posterSize"], tailored())
 	}
-	if code, _ := call(t, s, adminMain, "POST", "/Moonfin/Admin/ApplyDefaults", `{"resetSpecial":true}`, nil); code != 400 {
-		t.Errorf("resetSpecial without a full reset must be refused, got %d", code)
+	if code, _ := call(t, s, adminMain, "POST", "/Moonfin/Admin/ApplyDefaults", `{"resetTailored":true}`, nil); code != 400 {
+		t.Errorf("resetTailored without a full reset must be refused, got %d", code)
 	}
 	// Back to everyone's value, or Not set, it's an ordinary setting again.
 	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","set":{"posterSize":"large"}}`)
-	if special() != nil {
-		t.Errorf("a value matching the default must clear the mark: %v", special())
+	if tailored() != nil {
+		t.Errorf("a value matching the default must clear the mark: %v", tailored())
 	}
 
 	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","set":{"posterSize":"extraLarge"}}`)
-	got = admin("/Moonfin/Admin/ApplyDefaults", `{"overwrite":true,"resetSpecial":true}`)
-	if tv := resolved("tv"); tv["posterSize"] != "large" || special() != nil || got["specialKept"] != 0.0 {
-		t.Errorf("a full reset with resetSpecial must drop them: %v %v %v", tv["posterSize"], special(), got)
+	got = admin("/Moonfin/Admin/ApplyDefaults", `{"overwrite":true,"resetTailored":true}`)
+	if tv := resolved("tv"); tv["posterSize"] != "large" || tailored() != nil || got["tailoredKept"] != 0.0 {
+		t.Errorf("a full reset with resetTailored must drop them: %v %v %v", tv["posterSize"], tailored(), got)
 	}
 }
 

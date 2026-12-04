@@ -5,14 +5,14 @@ import (
 	"slices"
 )
 
-// SpecialKey holds, per profile, the settings an admin gave this user that
+// TailoredKey holds, per profile, the settings an admin gave this user that
 // differ from everyone's default. Applying the defaults leaves them alone,
 // and the user can still change them.
-const SpecialKey = "specialSettings"
+const TailoredKey = "tailoredSettings"
 
-// Special lists one profile's special settings.
-func Special(env M, profile string) []string {
-	all, _ := env[SpecialKey].(M)
+// Tailored lists one profile's tailored settings.
+func Tailored(env M, profile string) []string {
+	all, _ := env[TailoredKey].(M)
 	var out []string
 	if list, ok := all[profile].([]any); ok {
 		for _, v := range list {
@@ -24,9 +24,9 @@ func Special(env M, profile string) []string {
 	return out
 }
 
-// MarkSpecial marks key special in one profile, or clears the mark.
-func MarkSpecial(env M, profile, key string, on bool) {
-	list := Special(env, profile)
+// MarkTailored marks key tailored in one profile, or clears the mark.
+func MarkTailored(env M, profile, key string, on bool) {
+	list := Tailored(env, profile)
 	has := slices.Contains(list, key)
 	if on == has {
 		return
@@ -36,15 +36,15 @@ func MarkSpecial(env M, profile, key string, on bool) {
 	} else {
 		list = slices.DeleteFunc(list, func(k string) bool { return k == key })
 	}
-	all, _ := env[SpecialKey].(M)
+	all, _ := env[TailoredKey].(M)
 	if all == nil {
 		all = M{}
-		env[SpecialKey] = all
+		env[TailoredKey] = all
 	}
 	if len(list) == 0 {
 		delete(all, profile)
 		if len(all) == 0 {
-			delete(env, SpecialKey)
+			delete(env, TailoredKey)
 		}
 		return
 	}
