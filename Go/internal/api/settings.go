@@ -107,6 +107,7 @@ func (s *Server) settingsRoutes() {
 	m.HandleFunc("POST /Moonfin/Admin/PushDefaults/{userId}", s.admin(s.handlePushDefaults))
 	m.HandleFunc("POST /Moonfin/Admin/ApplyDefaults", s.admin(s.handleApplyDefaults))
 	m.HandleFunc("POST /Moonfin/Admin/CopySettings", s.admin(s.handleCopySettings))
+	m.HandleFunc("POST /Moonfin/Admin/UserSettings", s.admin(s.handleUserSettings))
 	m.HandleFunc("GET /Moonfin/Settings/{userId}", s.admin(s.handleAdminGetSettings))
 	m.HandleFunc("GET /Moonfin/Seerr/Config", s.user(s.handleSeerrConfig))
 	m.HandleFunc("GET /Moonfin/Jellyseerr/Config", s.user(s.handleSeerrConfig))
@@ -681,6 +682,94 @@ func (s *Server) handleCopySettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, M{"success": true, "replace": req.Replace, "usersAffected": affected})
+}
+
+type userSettingsRequest struct {
+	UserID  string   `json:"userId"`
+	Profile string   `json:"profile"`
+	Set     M        `json:"set"`
+	Unset   []string `json:"unset"`
+}
+
+// handleUserSettings changes some settings of one user, on one device profile
+// or, for global, on every device. A device's own value beats Global's and the
+// apps save every setting to their device profile, so a global change goes
+// into each device profile the user has too.
+func (s *Server) handleUserSettings(w http.ResponseWriter, r *http.Request) {
+	var req userSettingsRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, M{"error": "A request body is required"})
+		return
+	}
+	target, ok := adminTargets([]string{req.UserID})
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, M{"error": "A valid userId is required"})
+		return
+	}
+	profile, ok := settings.ProfileName(req.Profile)
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, M{"error": unknownProfileError})
+		return
+	}
+	set := settings.Clean(req.Set)
+	if len(set) == 0 && len(req.Unset) == 0 {
+		writeJSON(w, http.StatusBadRequest, M{"error": "At least one setting is required"})
+		return
+	}
+	for _, k := range settings.PersonalKeys {
+		if _, has := set[k]; has || slices.Contains(req.Unset, k) {
+			writeJSON(w, http.StatusBadRequest, M{"error": k + " belongs to the user and can't be changed here"})
+			return
+		}
+	}
+	ctx := r.Context()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg := s.config(ctx)
+	if !cfg.EnableSettingsSync {
+		writeJSON(w, http.StatusServiceUnavailable, M{"error": "Settings sync is disabled"})
+		return
+	}
+	var index []indexEntry
+	if _, err := s.loadJSON(ctx, keyIndex, &index); err != nil {
+		storageFailed(w, r, err)
+		return
+	}
+	e, status, message := oneEntry(index, target)
+	if status != 0 {
+		writeJSON(w, status, M{"error": message})
+		return
+	}
+	var env M
+	if _, err := s.loadJSON(ctx, e.key(), &env); err != nil {
+		storageFailed(w, r, err)
+		return
+	}
+	if env == nil {
+		writeJSON(w, http.StatusNotFound, M{"error": "That user has no saved Moonfin settings"})
+		return
+	}
+	written := []string{}
+	for _, p := range settings.Profiles {
+		layer, has := env[p].(M)
+		if p != profile && (profile != "global" || !has) {
+			continue
+		}
+		for _, k := range req.Unset {
+			delete(layer, k)
+		}
+		if len(set) > 0 {
+			env = settings.SaveProfile(env, p, clone(set), "admin-user-settings", serverKeys(cfg), time.Now())
+		}
+		written = append(written, p)
+	}
+	env["lastUpdated"] = time.Now().UnixMilli()
+	env["lastUpdatedBy"] = "admin-user-settings"
+	if err := s.saveJSON(ctx, e.key(), env); err != nil {
+		storageFailed(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, M{"success": true, "profiles": written, "settings": env})
 }
 
 // handleAdminGetSettings returns one profile's stored settings, which the admin

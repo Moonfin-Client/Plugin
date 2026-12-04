@@ -990,6 +990,51 @@ func TestAdminUsersWithoutProfiles(t *testing.T) {
 	}
 }
 
+func TestUserSettingsChangesOneUserOnOneDeviceOrAll(t *testing.T) {
+	s := newTestServer()
+	for _, p := range []string{"tv", "mobile"} {
+		call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/"+p, `{"profile":{"posterSize":"small","theme":"dark"}}`, nil)
+	}
+	call(t, s, other, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"posterSize":"small"}}`, nil)
+	size := func(c caller, profile string) any {
+		_, got := call(t, s, c, "GET", "/Moonfin/Settings/Resolved/"+profile, "", nil)
+		return got["posterSize"]
+	}
+	post := func(body string) int {
+		code, _ := call(t, s, adminMain, "POST", "/Moonfin/Admin/UserSettings", body, nil)
+		return code
+	}
+
+	if code := post(`{"userId":"3~31","profile":"tv","set":{"posterSize":"grandparents"}}`); code != 200 {
+		t.Fatalf("one device = %d", code)
+	}
+	if size(userKids, "tv") != "grandparents" || size(userKids, "mobile") != "small" || size(other, "tv") != "small" {
+		t.Fatal("a device change must reach only that user's device")
+	}
+	if code := post(`{"userId":"3~31","profile":"global","set":{"posterSize":"large"}}`); code != 200 {
+		t.Fatalf("all devices = %d", code)
+	}
+	for _, p := range []string{"tv", "mobile", "desktop"} {
+		if size(userKids, p) != "large" {
+			t.Errorf("a global change must reach %s, got %v", p, size(userKids, p))
+		}
+	}
+	if code := post(`{"userId":"3~31","profile":"tv","unset":["posterSize"],"set":{"theme":"light"}}`); code != 200 {
+		t.Fatalf("unset = %d", code)
+	}
+	if code := post(`{"userId":"3~31","profile":"global","unset":["posterSize"]}`); code != 200 || size(userKids, "mobile") != nil {
+		t.Fatalf("unset everywhere = %d %v", code, size(userKids, "mobile"))
+	}
+	for _, body := range []string{`{}`, `{"userId":"3~31","profile":"phone","set":{"a":1}}`, `{"userId":"3~31","profile":"tv"}`, `{"userId":"3~31","profile":"tv","set":{"tmdbApiKey":"x"}}`} {
+		if code := post(body); code != 400 {
+			t.Errorf("%s must be refused, got %d", body, code)
+		}
+	}
+	if code, _ := call(t, s, userMain, "POST", "/Moonfin/Admin/UserSettings", `{}`, nil); code != 403 {
+		t.Errorf("a user must not change settings for others, got %d", code)
+	}
+}
+
 func TestApplyDefaultsPicksProfilesTargetsAndKeys(t *testing.T) {
 	s := newTestServer()
 	call(t, s, userMain, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"clockBehavior":"inMenus"}}`, nil)
