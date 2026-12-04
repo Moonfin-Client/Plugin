@@ -1,0 +1,107 @@
+using System.Text.Json;
+using Emby.Plugins.Moonfin.Models;
+using Emby.Plugins.Moonfin.Services;
+using Xunit;
+
+namespace Emby.Plugins.Moonfin.Tests;
+
+/// <summary>
+/// Settings an admin tailors for one user: a value that differs from everyone's default, which
+/// applying the defaults leaves alone and the user can still change.
+/// </summary>
+public sealed class TailoredSettingsTests : IDisposable
+{
+
+    private readonly string _dataPath;
+    private readonly MoonfinSettingsService _service;
+
+    public TailoredSettingsTests()
+    {
+        _dataPath = Path.Combine(Path.GetTempPath(), "moonfin-tailored-" + Guid.NewGuid().ToString("N"));
+        _service = new MoonfinSettingsService(AdminDefaultsMergeTests.NoOpLogger.Create(), _dataPath);
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_dataPath))
+        {
+            Directory.Delete(_dataPath, recursive: true);
+        }
+    }
+
+    private static PluginConfiguration Config() => new()
+    {
+        DefaultUserSettings = new MoonfinSettingsProfile { PosterSize = "large", ClockBehavior = "never" },
+    };
+
+    private MoonfinUserSettings Read(Guid userId) => _service.GetUserSettingsAsync(userId).GetAwaiter().GetResult()!;
+
+    private async Task<Guid> SeedAsync()
+    {
+        var id = Guid.NewGuid();
+        foreach (var profile in new[] { "tv", "mobile" })
+        {
+            await _service.SaveProfileAsync(id, profile, new MoonfinSettingsProfile { PosterSize = "small", ClockBehavior = "always" }, "test-seed", notifySettingsChanged: false);
+        }
+
+        return id;
+    }
+
+    [Fact]
+    public async Task OneDeviceOrEveryDeviceOfOneUser()
+    {
+        var gran = await SeedAsync();
+        var other = await SeedAsync();
+
+        var (_, written) = await _service.SetUserSettingsAsync(gran, "tv", new MoonfinSettingsProfile { PosterSize = "extraLarge" }, [], Config());
+        Assert.Equal(["tv"], written);
+        Assert.Equal("extraLarge", Read(gran).Tv!.PosterSize);
+        Assert.Equal("small", Read(gran).Mobile!.PosterSize);
+        Assert.Equal("small", Read(other).Tv!.PosterSize);
+
+        (_, written) = await _service.SetUserSettingsAsync(gran, "global", new MoonfinSettingsProfile { ClockBehavior = "inMenus" }, [], Config());
+        Assert.Equal(["global", "mobile", "tv"], written.OrderBy(p => p));
+        Assert.All(new[] { Read(gran).Global, Read(gran).Tv, Read(gran).Mobile }, p => Assert.Equal("inMenus", p!.ClockBehavior));
+
+        await _service.SetUserSettingsAsync(gran, "global", new MoonfinSettingsProfile(), ["clockBehavior"], Config());
+        Assert.Null(Read(gran).Mobile!.ClockBehavior);
+        Assert.Null(Read(gran).TailoredSettings?.GetValueOrDefault("mobile"));
+    }
+
+    [Fact]
+    public async Task ApplyingDefaultsKeepsTailoredSettings()
+    {
+        var gran = await SeedAsync();
+        await _service.SetUserSettingsAsync(gran, "tv", new MoonfinSettingsProfile { PosterSize = "extraLarge" }, [], Config());
+        // Matching everyone's default isn't tailored.
+        await _service.SetUserSettingsAsync(gran, "mobile", new MoonfinSettingsProfile { PosterSize = "large" }, [], Config());
+        Assert.Equal(["posterSize"], Read(gran).TailoredSettings!["tv"]);
+        Assert.False(Read(gran).TailoredSettings!.ContainsKey("mobile"));
+
+        // The app saving its whole file can neither drop nor set the marks.
+        await _service.SaveUserSettingsAsync(gran, new MoonfinUserSettings
+        {
+            Tv = new MoonfinSettingsProfile { PosterSize = "extraLarge" },
+            TailoredSettings = new() { ["mobile"] = ["clockBehavior"] },
+        }, "app", "replace");
+        Assert.Equal(["tv"], Read(gran).TailoredSettings!.Keys);
+        await _service.SaveProfileAsync(gran, "mobile", new MoonfinSettingsProfile { PosterSize = "small" }, "app", notifySettingsChanged: false);
+
+        var kept = new TailoredKeptCounter();
+        await _service.MergeDefaultsAsync(Config(), ["global"], null, [gran], kept);
+        Assert.Equal(1, kept.Count);
+        Assert.Equal("extraLarge", Read(gran).Tv!.PosterSize);
+        Assert.Equal("never", Read(gran).Tv!.ClockBehavior);
+        Assert.Equal("large", Read(gran).Mobile!.PosterSize);
+
+        kept = new TailoredKeptCounter();
+        await _service.ResetUsersToDefaultsAsync(Config(), ["global"], [gran], deleteOrphans: false, tailoredKept: kept);
+        Assert.Equal(1, kept.Count);
+        Assert.Equal("extraLarge", Read(gran).Tv!.PosterSize);
+        Assert.NotNull(Read(gran).TailoredSettings);
+
+        await _service.ResetUsersToDefaultsAsync(Config(), ["global"], [gran], deleteOrphans: false, resetTailored: true);
+        Assert.Null(Read(gran).Tv);
+        Assert.Null(Read(gran).TailoredSettings);
+    }
+}

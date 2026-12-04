@@ -355,13 +355,13 @@ namespace Emby.Plugins.Moonfin.Api
         }
 
         public Task<object> Post(PushDefaultsRequest request)
-            => ApplyDefaultsAsync(request.Overwrite || ReadBoolQuery("overwrite"), null, null, null);
+            => ApplyDefaultsAsync(request.Overwrite || ReadBoolQuery("overwrite"), null, null, null, false);
 
         public Task<object> Post(PushDefaultsToUserRequest request)
         {
             if (!Guid.TryParse(request.UserId, out var userId) || userId == Guid.Empty)
                 return Task.FromResult(Json(400, new { error = "A valid userId is required" }));
-            return ApplyDefaultsAsync(request.Overwrite || ReadBoolQuery("overwrite"), new List<Guid> { userId }, null, null);
+            return ApplyDefaultsAsync(request.Overwrite || ReadBoolQuery("overwrite"), new List<Guid> { userId }, null, null, false);
         }
 
         public async Task<object> Post(ApplyDefaultsRequest request)
@@ -382,7 +382,7 @@ namespace Emby.Plugins.Moonfin.Api
                 if (userIds.Count == 0) return Json(400, new { error = "A valid userId is required" });
             }
 
-            return await ApplyDefaultsAsync(body.Overwrite, userIds, body.Profiles, body.Keys).ConfigureAwait(false);
+            return await ApplyDefaultsAsync(body.Overwrite, userIds, body.Profiles, body.Keys, body.ResetTailored).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -391,7 +391,7 @@ namespace Emby.Plugins.Moonfin.Api
         /// Overwrite resets each user to a clean file holding only those defaults, and for all users
         /// also removes the files of users that no longer exist.
         /// </summary>
-        private async Task<object> ApplyDefaultsAsync(bool overwrite, List<Guid>? userIds, List<string>? requestedProfiles, List<string>? keys)
+        private async Task<object> ApplyDefaultsAsync(bool overwrite, List<Guid>? userIds, List<string>? requestedProfiles, List<string>? keys, bool resetTailored)
         {
             var config = Plugin.Instance?.Configuration;
             if (config?.EnableSettingsSync != true)
@@ -405,8 +405,12 @@ namespace Emby.Plugins.Moonfin.Api
             if (overwrite && keys != null)
                 return Json(400, new { error = "A full reset applies every default, so it can't take a list of settings" });
 
+            if (resetTailored && !overwrite)
+                return Json(400, new { error = "Only a full reset can reset tailored settings" });
+
             int usersAffected;
             var orphansDeleted = 0;
+            var tailoredKept = new TailoredKeptCounter();
 
             if (overwrite)
             {
@@ -414,11 +418,12 @@ namespace Emby.Plugins.Moonfin.Api
                 if (targets == null)
                     return Json(503, new { error = "User manager unavailable" });
 
-                (usersAffected, orphansDeleted) = await Settings.ResetUsersToDefaultsAsync(config, profiles, targets, deleteOrphans: userIds == null).ConfigureAwait(false);
+                (usersAffected, orphansDeleted) = await Settings.ResetUsersToDefaultsAsync(config, profiles, targets, deleteOrphans: userIds == null,
+                    resetTailored: resetTailored, tailoredKept: tailoredKept).ConfigureAwait(false);
             }
             else
             {
-                usersAffected = await Settings.MergeDefaultsAsync(config, profiles, keys, userIds).ConfigureAwait(false);
+                usersAffected = await Settings.MergeDefaultsAsync(config, profiles, keys, userIds, tailoredKept).ConfigureAwait(false);
             }
 
             // Hidden libraries are part of the defaults as a whole, not a setting someone can pick.
@@ -432,7 +437,62 @@ namespace Emby.Plugins.Moonfin.Api
             if (userIds == null) liveRefreshDeliveries = Settings.BroadcastSystemEvent("settingsUpdated");
             else foreach (var userId in userIds) Settings.NotifySettingsChanged(userId);
 
-            return Json(new { success = true, overwrite, usersAffected, orphansDeleted, liveRefreshDeliveries });
+            return Json(new { success = true, overwrite, usersAffected, orphansDeleted, liveRefreshDeliveries, tailoredKept = tailoredKept.Count });
+        }
+
+        private static readonly string[] PersonalSettingKeys = { "seerrApiKey", "mdblistApiKey", "tmdbApiKey", "hiddenContinueWatchingItems", "hiddenNextUpSeries" };
+
+        /// <summary>
+        /// Changes some settings of one user, on one device profile or, for global, on every
+        /// device. A value that differs from everyone's default becomes tailored, which applying the
+        /// defaults leaves alone.
+        /// </summary>
+        public async Task<object> Post(UserSettingsRequest request)
+        {
+            var config = Plugin.Instance?.Configuration;
+            if (config?.EnableSettingsSync != true)
+                return Json(503, new { error = "Settings sync is disabled" });
+
+            var body = await MoonfinJson.ReadBodyAsync<UserSettingsBody>(request.RequestStream).ConfigureAwait(false);
+            if (body == null) return Json(400, new { error = "A request body is required" });
+            if (!Guid.TryParse(body.UserId, out var userId) || userId == Guid.Empty)
+                return Json(400, new { error = "A valid userId is required" });
+
+            var profile = (body.Profile ?? string.Empty).ToLowerInvariant();
+            if (!Array.Exists(MoonfinUserSettings.ValidProfiles, p => p == profile))
+                return Json(400, new { error = UnknownProfileError });
+
+            var set = body.Set ?? new Dictionary<string, System.Text.Json.JsonElement>();
+            var unset = body.Unset ?? new List<string>();
+            if (set.Count == 0 && unset.Count == 0)
+                return Json(400, new { error = "At least one setting is required" });
+
+            var known = new HashSet<string>(
+                typeof(MoonfinSettingsProfile).GetProperties().Select(p =>
+                    ((System.Text.Json.Serialization.JsonPropertyNameAttribute?)Attribute.GetCustomAttribute(p, typeof(System.Text.Json.Serialization.JsonPropertyNameAttribute)))?.Name
+                    ?? System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(p.Name)),
+                StringComparer.OrdinalIgnoreCase);
+            foreach (var key in set.Keys.Concat(unset))
+            {
+                if (!known.Contains(key)) return Json(400, new { error = "Unknown setting: " + key });
+                if (PersonalSettingKeys.Contains(key, StringComparer.OrdinalIgnoreCase))
+                    return Json(400, new { error = key + " belongs to the user and can't be changed here" });
+            }
+
+            MoonfinSettingsProfile values;
+            try
+            {
+                values = System.Text.Json.JsonSerializer.Deserialize<MoonfinSettingsProfile>(
+                    System.Text.Json.JsonSerializer.Serialize(set), MoonfinJson.Options) ?? new MoonfinSettingsProfile();
+            }
+            catch (System.Text.Json.JsonException ex)
+            {
+                return Json(400, new { error = "A setting has the wrong kind of value: " + ex.Message });
+            }
+
+            var (settings, written) = await Settings.SetUserSettingsAsync(userId, profile, values, unset, config).ConfigureAwait(false);
+            if (settings == null) return Json(404, new { error = "That user has no saved Moonfin settings" });
+            return Json(new { success = true, profiles = written, settings });
         }
 
         /// <summary>

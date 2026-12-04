@@ -1613,17 +1613,18 @@
         }
 
         #MoonfinConfigPage .moonfinProfileSwitch {
-            display: flex;
-            flex-wrap: wrap;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
             gap: 10px;
             margin: 0 0 10px;
         }
 
         #MoonfinConfigPage .moonfinProfileBtn {
-            flex: 1 1 150px;
-            display: flex;
+            display: grid;
+            grid-template-columns: auto minmax(0, 1fr);
+            min-width: 0;
             align-items: center;
-            gap: 12px;
+            gap: 6px 12px;
             min-height: 60px;
             padding: 10px 14px;
             border: 1px solid rgba(128, 128, 128, 0.22);
@@ -1683,7 +1684,15 @@
             opacity: 0.7;
         }
 
+        #MoonfinConfigPage .moonfinProfileLabel {
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+        }
+
         #MoonfinConfigPage .moonfinProfileCount {
+            grid-column: 2;
+            justify-self: start;
             flex-shrink: 0;
             padding: 2px 9px;
             border-radius: 999px;
@@ -1941,6 +1950,222 @@
         #MoonfinConfigPage .moonfinModeOnlyAll {
             margin-top: 4px;
             font-size: 0.85em;
+        }
+
+        #MoonfinConfigPage.is-editing-user .moonfinDefaultsOnly,
+        #MoonfinConfigPage.is-editing-user .moonfinCategory:has(> h4.moonfinDefaultsOnly) {
+            display: none !important;
+        }
+
+        #MoonfinConfigPage .moonfinScope {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 12px 14px;
+            margin: 0 0 12px;
+            padding: 14px 16px;
+            border: 1px solid rgba(128, 128, 128, 0.22);
+            border-radius: 14px;
+            background: rgba(128, 128, 128, 0.04);
+        }
+
+        #MoonfinConfigPage.is-editing-user .moonfinScope {
+            border-color: rgba(0, 164, 220, 0.6);
+            background: rgba(0, 164, 220, 0.1);
+        }
+
+        #MoonfinConfigPage .moonfinScopeAvatar {
+            display: flex;
+            flex-shrink: 0;
+            align-items: center;
+            justify-content: center;
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            background: rgba(128, 128, 128, 0.16);
+            font-weight: 700;
+            font-size: 1.05em;
+        }
+
+        #MoonfinConfigPage.is-editing-user .moonfinScopeAvatar {
+            background: #00a4dc;
+            color: #fff;
+        }
+
+        #MoonfinConfigPage .moonfinScope svg,
+        #MoonfinConfigPage .moonfinScopeTip svg {
+            width: 22px;
+            height: 22px;
+            flex-shrink: 0;
+            fill: currentColor;
+        }
+
+        #MoonfinConfigPage .moonfinScopeText {
+            display: flex;
+            flex: 1 1 200px;
+            flex-direction: column;
+            min-width: 0;
+        }
+
+        #MoonfinConfigPage .moonfinScopeEyebrow {
+            font-size: 0.72em;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: #00a4dc;
+        }
+
+        #MoonfinConfigPage .moonfinScopeTitle {
+            font-size: 1.15em;
+            font-weight: 600;
+        }
+
+        #MoonfinConfigPage .moonfinScopeSub {
+            font-size: 0.85em;
+            opacity: 0.75;
+        }
+
+        #MoonfinConfigPage .moonfinScopeSub.is-error {
+            color: #d9534f;
+            opacity: 1;
+        }
+
+        #MoonfinConfigPage .moonfinScopePick {
+            position: relative;
+            display: flex;
+            flex: 0 1 220px;
+            min-width: 0;
+        }
+
+        #MoonfinConfigPage .moonfinScopePick select {
+            width: 100%;
+            padding: 9px 36px 9px 14px;
+            border: 1px solid rgba(128, 128, 128, 0.35);
+            border-radius: 999px;
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            appearance: none;
+            cursor: pointer;
+        }
+
+        #MoonfinConfigPage .moonfinScopePick select:focus-visible {
+            outline: 2px solid #00a4dc;
+            outline-offset: 2px;
+        }
+
+        #MoonfinConfigPage .moonfinScopePick svg {
+            position: absolute;
+            top: 50%;
+            right: 10px;
+            transform: translateY(-50%);
+            pointer-events: none;
+        }
+
+        #MoonfinConfigPage .moonfinScopeBack,
+        #MoonfinConfigPage .moonfinScopeTipGo {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 8px 14px;
+            border: 1px solid rgba(128, 128, 128, 0.35);
+            border-radius: 999px;
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            font-size: 0.9em;
+            cursor: pointer;
+        }
+
+        #MoonfinConfigPage .moonfinScopeBack svg {
+            width: 18px;
+            height: 18px;
+        }
+
+        #MoonfinConfigPage .moonfinScopeBack:hover,
+        #MoonfinConfigPage .moonfinScopeTipGo:hover {
+            background: rgba(128, 128, 128, 0.12);
+        }
+
+        #MoonfinConfigPage .moonfinScopeTip {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px 12px;
+            margin: -4px 0 12px;
+            padding: 10px 14px;
+            border: 1px solid rgba(255, 193, 7, 0.45);
+            border-radius: 12px;
+            background: rgba(255, 193, 7, 0.1);
+            font-size: 0.9em;
+        }
+
+        #MoonfinConfigPage .moonfinScopeTip > svg {
+            color: #e0a800;
+        }
+
+        #MoonfinConfigPage .moonfinScopeTipText {
+            flex: 1 1 220px;
+        }
+
+        #MoonfinConfigPage .moonfinScopeTipGo {
+            border-color: rgba(255, 193, 7, 0.6);
+            white-space: nowrap;
+        }
+
+        #MoonfinConfigPage .is-tailored {
+            position: relative;
+            padding-left: 12px;
+            border-left: 3px solid #9b6dff;
+        }
+
+        #MoonfinConfigPage .moonfinTailoredBadge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            margin: 0 0 4px;
+            padding: 2px 9px;
+            border-radius: 999px;
+            background: rgba(155, 109, 255, 0.18);
+            color: #8a5cf0;
+            font-size: 0.75em;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+        }
+
+        #MoonfinConfigPage .moonfinTailoredBadge svg {
+            width: 14px;
+            height: 14px;
+            fill: currentColor;
+        }
+
+        #MoonfinConfigPage .moonfinResetTailored {
+            display: flex;
+            flex: 1 1 100%;
+            align-items: flex-start;
+            gap: 10px;
+            margin-top: 4px;
+            padding: 10px 14px;
+            border: 1px solid rgba(217, 83, 79, 0.4);
+            border-radius: 12px;
+            background: rgba(217, 83, 79, 0.06);
+            font-size: 0.9em;
+            cursor: pointer;
+        }
+
+        #MoonfinConfigPage .moonfinResetTailored input {
+            margin-top: 3px;
+            accent-color: #d9534f;
+        }
+
+        #MoonfinConfigPage .moonfinActionsFlash {
+            animation: moonfinActionsFlash 1.6s ease-out;
+        }
+
+        @keyframes moonfinActionsFlash {
+            from { box-shadow: 0 0 0 3px rgba(0, 164, 220, 0.8); }
+            to { box-shadow: 0 0 0 3px rgba(0, 164, 220, 0); }
         }
 
         #MoonfinConfigPage .moonfinActionFoot {
@@ -2705,7 +2930,7 @@
 
                     </section>
                     <section class="moonfinTabPanel is-active" data-tab="defaults">
-                    <div class="verticalSection moonfinSyncCard is-off" id="MoonfinSyncStatusCard">
+                    <div class="moonfinDefaultsOnly verticalSection moonfinSyncCard is-off" id="MoonfinSyncStatusCard">
                         <div class="checkboxContainer moonfinSyncStatus">
                             <svg class="moonfinSyncIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
                             <label class="emby-checkbox-label">
@@ -2729,14 +2954,35 @@
 
                     <div class="verticalSection">
                         <h3 class="sectionTitle">Default User Settings</h3>
-                        <div class="fieldDescription" style="margin-bottom: 1em;">
+                        <div class="fieldDescription moonfinDefaultsOnly" style="margin-bottom: 1em;">
                             Configure default Moonfin settings for all users. New users and users who haven't customized
                             a setting will see these values. Users can always override defaults in their own Moonfin settings panel.
                         </div>
 
-                        <div style="background-color: rgba(0, 164, 220, 0.1); border: 1px solid rgba(0, 164, 220, 0.3); border-radius: 10px; padding: 0.8em 1.2em; margin-bottom: 1.2em; font-size: 0.9em;">
+                        <div class="moonfinDefaultsOnly" style="background-color: rgba(0, 164, 220, 0.1); border: 1px solid rgba(0, 164, 220, 0.3); border-radius: 10px; padding: 0.8em 1.2em; margin-bottom: 1.2em; font-size: 0.9em;">
                             <strong>How it works:</strong> These are the lowest-priority fallback. Resolution order:
                             User's device profile &gt; User's global settings &gt; <strong>These admin defaults</strong>, the device's own before Global &gt; Built-in defaults.
+                        </div>
+
+                        <div class="moonfinScope">
+                            <span class="moonfinScopeAvatar" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12.75c1.63 0 3.07.39 4.24.9 1.08.48 1.76 1.56 1.76 2.73V18H6v-1.61c0-1.18.68-2.26 1.76-2.73 1.17-.52 2.61-.91 4.24-.91zM4 13c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm1.13 1.1c-.37-.06-.74-.1-1.13-.1-.99 0-1.93.21-2.78.58C.48 14.9 0 15.62 0 16.43V18h4.5v-1.61c0-.83.23-1.61.63-2.29zM20 13c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm4 3.43c0-.81-.48-1.53-1.22-1.85-.85-.37-1.79-.58-2.78-.58-.39 0-.76.04-1.13.1.4.68.63 1.46.63 2.29V18H24v-1.57zM12 6c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3z"/></svg></span>
+                            <span class="moonfinScopeText">
+                                <label class="moonfinScopeEyebrow" for="DefaultsUser">Editing</label>
+                                <span class="moonfinScopeTitle">Defaults for everyone</span>
+                                <span id="DefaultsUserNote" class="moonfinScopeSub" role="status">Pick a user to change their own settings instead.</span>
+                            </span>
+                            <span class="moonfinScopePick">
+                                <select id="DefaultsUser" aria-label="Whose settings to edit"><option value="">Everyone</option></select>
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg>
+                            </span>
+                            <button type="button" class="moonfinScopeBack" data-scope-back hidden>
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.4L17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg><span>Done</span>
+                            </button>
+                        </div>
+                        <div id="DefaultsUserTip" class="moonfinScopeTip" hidden>
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z"/></svg>
+                            <span class="moonfinScopeTipText"></span>
+                            <button type="button" class="moonfinScopeTipGo" data-scope-push>Push from Actions</button>
                         </div>
 
                         <div id="DefaultsProfileSwitch" class="moonfinProfileSwitch" role="group" aria-label="Which defaults to edit">
@@ -2763,7 +3009,7 @@
                         </div>
                         <div id="DefaultsProfileHint" class="moonfinProfileHint"></div>
 
-                        <div style="background-color: rgba(255, 193, 7, 0.1); border: 1px solid rgba(255, 193, 7, 0.3); border-radius: 10px; padding: 0.8em 1.2em; margin-bottom: 1.2em; font-size: 0.9em;">
+                        <div class="moonfinDefaultsOnly" style="background-color: rgba(255, 193, 7, 0.1); border: 1px solid rgba(255, 193, 7, 0.3); border-radius: 10px; padding: 0.8em 1.2em; margin-bottom: 1.2em; font-size: 0.9em;">
                             <strong>Important:</strong> New nullable settings use <strong>Not set / Yes / No</strong> style inputs.
                             <strong>Not set</strong> means "do not force this value" so users keep their own choice.
                         </div>
@@ -4403,15 +4649,15 @@
                                     By default, Moonfin uses book items' metadata to determine series information. Enabling this will use the folders the books sit in as series instead. Check your book library's folder structure and metadata before setting this. 
                                 </div>
                             </div>
-                            <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Library Visibility</h4>
-                            <div class="inputContainer">
+                            <h4 class="moonfinDefaultsOnly" style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Library Visibility</h4>
+                            <div class="moonfinDefaultsOnly inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Hidden libraries</label>
                                 <div id="DefaultHiddenLibraryPicker" style="max-height:200px;overflow-y:auto;border:1px solid rgba(128,128,128,0.3);border-radius:4px;padding:4px;"></div>
                                 <div class="fieldDescription">
                                     Hidden from the home screen in Moonfin for new users, the same as switching them off in Library Visibility. Emby's own apps still show them. Users keep access and can show them again. To hide them for existing users, Save and then use Apply Defaults To All Users Now on the Actions tab.
                                 </div>
                             </div>
-                            <div class="inputContainer">
+                            <div class="moonfinDefaultsOnly inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Hidden from recently added</label>
                                 <div id="DefaultHiddenFromLatestLibraryPicker" style="max-height:200px;overflow-y:auto;border:1px solid rgba(128,128,128,0.3);border-radius:4px;padding:4px;"></div>
                                 <div class="fieldDescription">
@@ -6170,11 +6416,15 @@
                             <div class="moonfinActionBody moonfinModeCards">
                                 <label class="moonfinModeCard">
                                     <input type="radio" name="ApplyMode" value="merge" checked />
-                                    <span class="moonfinModeText"><span class="moonfinModeTitle">Merge</span><span class="moonfinModeDesc">The pushed settings replace the user's own. Everything else they chose stays.</span></span>
+                                    <span class="moonfinModeText"><span class="moonfinModeTitle">Merge</span><span class="moonfinModeDesc">The pushed settings replace the user's own. Everything else they chose stays, and so do settings you tailored for someone.</span></span>
                                 </label>
                                 <label class="moonfinModeCard is-danger">
                                     <input type="radio" name="ApplyMode" value="reset" />
-                                    <span class="moonfinModeText"><span class="moonfinModeTitle">Full reset</span><span class="moonfinModeDesc">Erases each user's settings, device profiles included, and starts them over from the defaults. For all users it also removes settings left behind by deleted users.</span><span class="moonfinModeOnlyAll" hidden>Only works with every set default, not a pick.</span></span>
+                                    <span class="moonfinModeText"><span class="moonfinModeTitle">Full reset</span><span class="moonfinModeDesc">Erases each user's settings, device profiles included, and starts them over from the defaults, keeping settings you tailored for someone. For all users it also removes settings left behind by deleted users.</span><span class="moonfinModeOnlyAll" hidden>Only works with every set default, not a pick.</span></span>
+                                </label>
+                                <label class="moonfinResetTailored" hidden>
+                                    <input type="checkbox" id="ApplyResetTailored" />
+                                    <span><strong>Also reset tailored settings</strong><br />Settings you tailored for someone go back to the defaults too.</span>
                                 </label>
                             </div>
                         </div>
