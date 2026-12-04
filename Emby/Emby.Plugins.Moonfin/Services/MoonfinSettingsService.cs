@@ -436,7 +436,8 @@ namespace Emby.Plugins.Moonfin.Services
                 // A tailored setting the user changes in the app is theirs again.
                 var name = profileName.ToLowerInvariant();
                 var changed = fromAdmin ? new List<string>() : UserChanged(settings, name, existingProfile, profile);
-                var globalBefore = settings.Global == null ? null : CloneProfile(settings.Global);
+                // Only a Global change compares the device copies with Global's old values.
+                var globalBefore = name == "global" && changed.Count > 0 && settings.Global != null ? CloneProfile(settings.Global) : null;
 
                 if (existingProfile != null && replace)
                 {

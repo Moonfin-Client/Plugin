@@ -264,8 +264,12 @@ func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request, name string
 	s.save(w, r, func(env M) M {
 		// A tailored setting the user changes in the app is theirs again.
 		changed := settings.UserChanged(env, name, incoming)
-		globalBefore, _ := env["global"].(M)
-		globalBefore = clone(globalBefore)
+		// Only a Global change compares the device copies with Global's old values.
+		var globalBefore M
+		if name == "global" && len(changed) > 0 {
+			globalBefore, _ = env["global"].(M)
+			globalBefore = clone(globalBefore)
+		}
 		env = settings.SaveProfile(env, name, incoming, clientID, serverKeys(s.config(r.Context())), time.Now())
 		settings.TakeOver(env, name, changed, globalBefore)
 		return env
