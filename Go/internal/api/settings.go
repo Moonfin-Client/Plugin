@@ -478,18 +478,26 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 	}
 	// Settings are read and written all together, since Silo packs many
 	// profiles' settings into each stored key.
-	var current map[string][]byte
-	if !req.Overwrite {
-		if current, err = store.GetMany(ctx, s.kv, keys); err != nil {
-			storageFailed(w, r, err)
-			return
-		}
+	// Read on a reset too, for the special settings it keeps.
+	current, err := store.GetMany(ctx, s.kv, keys)
+	if err != nil {
+		storageFailed(w, r, err)
+		return
 	}
 	global := push["global"]
 	writes := map[string][]byte{}
 	failed := 0
+	specialKept := 0
 	for _, e := range entries {
 		var env M
+		var old M
+		if raw := current[e.key()]; len(bytes.TrimSpace(raw)) > 0 {
+			if err := json.Unmarshal(raw, &old); err != nil {
+				logError(r, "apply defaults", fmt.Errorf("decode %s: %w", e.key(), err))
+				failed++
+				continue
+			}
+		}
 		if req.Overwrite {
 			reset := clone(global)
 			if reset == nil {
@@ -502,14 +510,27 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 					env[p] = clone(d)
 				}
 			}
-		} else {
-			if raw := current[e.key()]; len(bytes.TrimSpace(raw)) > 0 {
-				if err := json.Unmarshal(raw, &env); err != nil {
-					logError(r, "apply defaults", fmt.Errorf("decode %s: %w", e.key(), err))
-					failed++
-					continue
+			// A reset starts over from the defaults but keeps what the admin
+			// gave this user specially.
+			if special, ok := old[settings.SpecialKey]; ok {
+				env[settings.SpecialKey] = special
+				for _, p := range settings.Profiles {
+					was, _ := old[p].(M)
+					for _, k := range settings.Special(old, p) {
+						if v, ok := was[k]; ok {
+							layer, _ := env[p].(M)
+							if layer == nil {
+								layer = M{}
+								env[p] = layer
+							}
+							layer[k] = v
+							specialKept++
+						}
+					}
 				}
 			}
+		} else {
+			env = old
 			if env == nil {
 				continue
 			}
@@ -528,6 +549,8 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 						layer = settings.LayerDefaults(layer, own)
 					}
 				}
+				layer, skipped := withoutSpecial(layer, env, p)
+				specialKept += skipped
 				if len(layer) > 0 {
 					env = settings.SaveProfile(env, p, clone(layer), by, serverKeys(cfg), time.Now())
 				}
@@ -553,7 +576,7 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 		return
 	}
 	writeJSON(w, http.StatusOK, M{"success": true, "overwrite": req.Overwrite, "usersAffected": affected,
-		"orphansDeleted": 0, "liveRefreshDeliveries": 0})
+		"orphansDeleted": 0, "liveRefreshDeliveries": 0, "specialKept": specialKept})
 }
 
 type copyRequest struct {
@@ -757,9 +780,16 @@ func (s *Server) handleUserSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, k := range req.Unset {
 			delete(layer, k)
+			settings.MarkSpecial(env, p, k, false)
 		}
 		if len(set) > 0 {
 			env = settings.SaveProfile(env, p, clone(set), "admin-user-settings", serverKeys(cfg), time.Now())
+		}
+		// A value that differs from what everyone gets on this device is
+		// special, so applying the defaults won't undo it.
+		defaults := effectiveDefaults(cfg, p)
+		for k, v := range set {
+			settings.MarkSpecial(env, p, k, !settings.SameValue(v, defaults[k]))
 		}
 		written = append(written, p)
 	}
@@ -770,6 +800,34 @@ func (s *Server) handleUserSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, M{"success": true, "profiles": written, "settings": env})
+}
+
+// effectiveDefaults is what the admin's defaults give one profile: a device's
+// own over the shared ones.
+func effectiveDefaults(cfg Config, profile string) M {
+	if profile == "global" {
+		return cfg.Defaults
+	}
+	return settings.LayerDefaults(cfg.Defaults, storedDefaults(cfg, profile))
+}
+
+// withoutSpecial is layer minus the profile's special settings, and the
+// number left out.
+func withoutSpecial(layer M, env M, profile string) (M, int) {
+	special := settings.Special(env, profile)
+	if len(special) == 0 || len(layer) == 0 {
+		return layer, 0
+	}
+	out := M{}
+	skipped := 0
+	for k, v := range layer {
+		if slices.Contains(special, k) {
+			skipped++
+			continue
+		}
+		out[k] = v
+	}
+	return out, skipped
 }
 
 // handleAdminGetSettings returns one profile's stored settings, which the admin

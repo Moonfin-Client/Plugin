@@ -1035,6 +1035,63 @@ func TestUserSettingsChangesOneUserOnOneDeviceOrAll(t *testing.T) {
 	}
 }
 
+func TestSpecialSettingsSurviveApplyDefaults(t *testing.T) {
+	s := newTestServer()
+	for _, p := range []string{"tv", "mobile"} {
+		call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/"+p, `{"profile":{"posterSize":"small","clockBehavior":"always"}}`, nil)
+	}
+	saveConfig(t, s, map[string]any{"DefaultUserSettings": map[string]any{"posterSize": "large", "clockBehavior": "never"}})
+	admin := func(path, body string) map[string]any {
+		code, got := call(t, s, adminMain, "POST", path, body, nil)
+		if code != 200 {
+			t.Fatalf("%s %s = %d %v", path, body, code, got)
+		}
+		return got
+	}
+	resolved := func(profile string) map[string]any {
+		_, got := call(t, s, userKids, "GET", "/Moonfin/Settings/Resolved/"+profile, "", nil)
+		return got
+	}
+	special := func() any {
+		_, env := call(t, s, userKids, "GET", "/Moonfin/Settings", "", nil)
+		return env["specialSettings"]
+	}
+
+	// Large is everyone's default, so only extraLarge on TV is special.
+	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","set":{"posterSize":"extraLarge"}}`)
+	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"mobile","set":{"posterSize":"large"}}`)
+	if got := special(); !reflect.DeepEqual(got, map[string]any{"tv": []any{"posterSize"}}) {
+		t.Fatalf("special = %v", got)
+	}
+	// The app saving its whole file keeps the marks.
+	call(t, s, userKids, "POST", "/Moonfin/Settings", `{"settings":{"tv":{"posterSize":"extraLarge"}},"mergeMode":"replace"}`, nil)
+	if special() == nil {
+		t.Fatal("a whole-file save from the app must keep the special settings")
+	}
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"posterSize":"extraLarge","clockBehavior":"always"}}`, nil)
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/mobile", `{"profile":{"posterSize":"small"}}`, nil)
+
+	got := admin("/Moonfin/Admin/ApplyDefaults", `{}`)
+	if got["specialKept"] != 1.0 {
+		t.Errorf("merge must report the kept special setting: %v", got)
+	}
+	if tv := resolved("tv"); tv["posterSize"] != "extraLarge" || tv["clockBehavior"] != "never" {
+		t.Errorf("merge must keep the special setting and push the rest: %v %v", tv["posterSize"], tv["clockBehavior"])
+	}
+	if m := resolved("mobile"); m["posterSize"] != "large" {
+		t.Errorf("a setting that isn't special gets the default: %v", m["posterSize"])
+	}
+	admin("/Moonfin/Admin/ApplyDefaults", `{"overwrite":true}`)
+	if tv := resolved("tv"); tv["posterSize"] != "extraLarge" || special() == nil {
+		t.Errorf("a full reset must keep special settings: %v %v", tv["posterSize"], special())
+	}
+	// Back to everyone's value, or Not set, it's an ordinary setting again.
+	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","set":{"posterSize":"large"}}`)
+	if special() != nil {
+		t.Errorf("a value matching the default must clear the mark: %v", special())
+	}
+}
+
 func TestApplyDefaultsPicksProfilesTargetsAndKeys(t *testing.T) {
 	s := newTestServer()
 	call(t, s, userMain, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"clockBehavior":"inMenus"}}`, nil)
