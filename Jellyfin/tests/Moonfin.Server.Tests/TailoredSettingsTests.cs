@@ -184,4 +184,29 @@ public sealed class TailoredSettingsTests : IDisposable
         Assert.False(mobile.Enabled);
         Assert.Equal(3, mobile.Order);
     }
+
+    [Fact]
+    public async Task AppChangeEndsTheTailoring()
+    {
+        var gran = await SeedAsync();
+        await _service.SetUserSettingsAsync(gran, "global", new MoonfinSettingsProfile { PosterSize = "extraLarge" }, [], Config());
+
+        // Unchanged values in the app's push don't count.
+        await _service.SaveProfileAsync(gran, "global", new MoonfinSettingsProfile { PosterSize = "extraLarge" }, "moonfin-flutter", notifySettingsChanged: false);
+        Assert.NotNull(Read(gran).TailoredSettings);
+
+        // The app, syncing to Global, picks another size: it reaches every device and the mark goes.
+        await _service.SaveProfileAsync(gran, "global", new MoonfinSettingsProfile { PosterSize = "medium" }, "moonfin-flutter", notifySettingsChanged: false);
+        var settings = Read(gran);
+        Assert.Equal("medium", settings.Global!.PosterSize);
+        Assert.Null(settings.Tv!.PosterSize);
+        Assert.Null(settings.Mobile!.PosterSize);
+        Assert.Null(settings.TailoredSettings);
+
+        // A change on one device ends the tailoring there.
+        await _service.SetUserSettingsAsync(gran, "tv", new MoonfinSettingsProfile { PosterSize = "extraLarge" }, [], Config());
+        await _service.SaveProfileAsync(gran, "tv", new MoonfinSettingsProfile { PosterSize = "small" }, "moonfin-flutter", notifySettingsChanged: false);
+        Assert.Equal("small", Read(gran).Tv!.PosterSize);
+        Assert.Null(Read(gran).TailoredSettings);
+    }
 }

@@ -1334,3 +1334,50 @@ func TestPingCarriesADevicesDefaults(t *testing.T) {
 		t.Fatalf("ping must lay the device's defaults over the shared ones: tv %v shared %v", tv["defaultSettings"], shared["defaultSettings"])
 	}
 }
+
+// The user changing a tailored setting in the app takes it back: the mark goes,
+// and a change synced to Global reaches every device.
+func TestAppChangeEndsTheTailoring(t *testing.T) {
+	s := newTestServer()
+	for _, p := range []string{"tv", "mobile"} {
+		call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/"+p, `{"profile":{"focusColor":"eightBitGold"}}`, nil)
+	}
+	admin := func(body string) {
+		if code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/UserSettings", body, nil); code != 200 {
+			t.Fatalf("%s = %d %v", body, code, got)
+		}
+	}
+	tailored := func() any {
+		_, env := call(t, s, userKids, "GET", "/Moonfin/Settings", "", nil)
+		return env["tailoredSettings"]
+	}
+	focus := func(profile string) any {
+		_, got := call(t, s, userKids, "GET", "/Moonfin/Settings/Resolved/"+profile, "", nil)
+		return got["focusColor"]
+	}
+
+	admin(`{"userId":"3~31","profile":"global","set":{"focusColor":"charcoal"}}`)
+	// Unchanged values in the app's push don't count.
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/global", `{"profile":{"focusColor":"charcoal"}}`, nil)
+	if tailored() == nil {
+		t.Fatal("a push with the tailored value unchanged must keep the mark")
+	}
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/global", `{"profile":{"focusColor":"indigo"}}`, nil)
+	if got := tailored(); got != nil {
+		t.Errorf("marks after the user changed it on Global = %v", got)
+	}
+	for _, p := range []string{"global", "tv", "mobile"} {
+		if got := focus(p); got != "indigo" {
+			t.Errorf("%s focus = %v, want the user's indigo", p, got)
+		}
+	}
+
+	admin(`{"userId":"3~31","profile":"tv","set":{"focusColor":"charcoal"}}`)
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"focusColor":"teal"}}`, nil)
+	if got := tailored(); got != nil {
+		t.Errorf("marks after the user changed it on TV = %v", got)
+	}
+	if got := focus("tv"); got != "teal" {
+		t.Errorf("tv focus = %v, want teal", got)
+	}
+}

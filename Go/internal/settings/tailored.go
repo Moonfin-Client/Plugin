@@ -78,6 +78,43 @@ func EffectiveTailored(env M, profile string) []string {
 	return keys
 }
 
+// UserChanged lists the tailored settings an app is changing on one profile:
+// those it sends with a value other than the one stored there.
+func UserChanged(env M, profile string, incoming M) []string {
+	layer, _ := env[profile].(M)
+	var out []string
+	for _, k := range EffectiveTailored(env, profile) {
+		if v, ok := incoming[k]; ok && v != nil && !SameValue(v, layer[k]) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// TakeOver ends the tailoring of settings the user changed in an app: the
+// user's newer choice wins. A change to Global also drops the admin's copies
+// in the device profiles, which would otherwise keep beating it there.
+func TakeOver(env M, profile string, keys []string) {
+	if slices.Contains(keys, "homeSections") || slices.Contains(keys, "homeRowOrder") {
+		keys = append(slices.Clone(keys), "homeSections", "homeRowOrder")
+	}
+	for _, k := range keys {
+		MarkTailored(env, profile, k, false)
+		if profile != "global" {
+			continue
+		}
+		for _, p := range Profiles[1:] {
+			if !slices.Contains(Tailored(env, p), k) {
+				continue
+			}
+			if layer, ok := env[p].(M); ok {
+				delete(layer, k)
+			}
+			MarkTailored(env, p, k, false)
+		}
+	}
+}
+
 // PruneTailored drops the marks whose profile no longer holds that setting, as
 // after an app saved its whole file without it.
 func PruneTailored(env M) {

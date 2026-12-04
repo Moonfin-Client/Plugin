@@ -6571,7 +6571,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 // All devices counts as having it when every device the user has agrees on it too.
                 if (name === 'global' && canonicalJson(wanted[key]) === canonicalJson(user.original.global[key])) return;
                 // What the form shows there is the user's own when it's set.
-                var shown = name === 'global' ? user.original.global[key] : has[key];
+                var shown = name === 'global' ? user.original.global[key] : (user.settings[name] || {})[key];
                 gaps.push({ profile: name, key: key, own: isSetDefault(shown) });
             });
         });

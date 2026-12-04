@@ -262,7 +262,11 @@ func (s *Server) handlePostProfile(w http.ResponseWriter, r *http.Request) {
 // extra fields added to the success body.
 func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request, name string, incoming M, clientID string, extra M) {
 	s.save(w, r, func(env M) M {
-		return settings.SaveProfile(env, name, incoming, clientID, serverKeys(s.config(r.Context())), time.Now())
+		// A tailored setting the user changes in the app is theirs again.
+		changed := settings.UserChanged(env, name, incoming)
+		env = settings.SaveProfile(env, name, incoming, clientID, serverKeys(s.config(r.Context())), time.Now())
+		settings.TakeOver(env, name, changed)
+		return env
 	}, extra)
 }
 
