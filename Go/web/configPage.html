@@ -1840,6 +1840,25 @@
                 font-size: 14px;
             }
 
+            #MoonfinConfigPage .moonfinResetSpecial {
+                display: flex;
+                flex: 1 1 100%;
+                align-items: flex-start;
+                gap: 10px;
+                margin-top: 4px;
+                padding: 10px 14px;
+                border: 1px solid rgba(248, 113, 113, 0.35);
+                border-radius: 12px;
+                background: rgba(248, 113, 113, 0.06);
+                font-size: 0.9em;
+                cursor: pointer;
+            }
+
+            #MoonfinConfigPage .moonfinResetSpecial input {
+                margin-top: 3px;
+                accent-color: #f87171;
+            }
+
             #MoonfinConfigPage .moonfinScopeTip {
                 display: flex;
                 flex-wrap: wrap;
@@ -6150,6 +6169,10 @@
                                 <label class="moonfinModeCard is-danger">
                                     <input type="radio" name="ApplyMode" value="reset" />
                                     <span class="moonfinModeText"><span class="moonfinModeTitle">Full reset</span><span class="moonfinModeDesc">Erases each user's settings, device profiles included, and starts them over from the defaults, keeping special settings you gave someone. For all users it also removes settings left behind by deleted users.</span><span class="moonfinModeOnlyAll" hidden>Only works with every set default, not a pick.</span></span>
+                                </label>
+                                <label class="moonfinResetSpecial" hidden>
+                                    <input type="checkbox" id="ApplyResetSpecial" />
+                                    <span><strong>Also reset special settings</strong><br />Settings you gave someone specially go back to the defaults too, and stop being special.</span>
                                 </label>
                             </div>
                         </div>
@@ -11425,7 +11448,7 @@
             var actionsState = {
                 users: [],
                 targets: [],
-                apply: { users: 'all', pickedUsers: [], off: {}, settings: 'all', pickedRows: null, mode: 'merge' },
+                apply: { users: 'all', pickedUsers: [], off: {}, settings: 'all', pickedRows: null, mode: 'merge', resetSpecial: false },
                 copy: { from: '', source: null, loading: false, to: [], off: {}, settings: 'all', pickedRows: null, mode: 'merge' }
             };
 
@@ -13869,6 +13892,11 @@
                     resetInput.disabled = pick;
                     resetInput.closest('.moonfinModeCard').classList.toggle('is-disabled', pick);
                     root.querySelector('.moonfinModeOnlyAll').hidden = !pick;
+                    var resetSpecial = root.querySelector('.moonfinResetSpecial');
+                    if (resetSpecial) {
+                        resetSpecial.hidden = !destructive;
+                        resetSpecial.querySelector('input').checked = !!state.resetSpecial;
+                    }
 
                     var names = joinWithAnd(on.map(function(entry) { return entry.label; }));
                     var profileWord = on.length > 1 ? ' profiles' : ' profile';
@@ -13879,7 +13907,8 @@
                         if (!on.length) { text = 'Pick at least one profile.'; ok = false; }
                         else if (state.users === 'pick' && !state.pickedUsers.length) { text = 'Add at least one user.'; ok = false; }
                         else if (pick && !summary.count) { text = 'Choose at least one setting.'; ok = false; }
-                        else if (destructive) text = 'Erases the Moonfin settings of ' + who + ' and starts them over from the ' + names + ' defaults.';
+                        else if (destructive) text = 'Erases the Moonfin settings of ' + who + ' and starts them over from the ' + names + ' defaults' +
+                            (state.resetSpecial ? ', special settings included.' : ', keeping their special settings.');
                         else text = 'Writes ' + plural(pick ? summary.count : rows.length, pick ? 'picked default' : 'default') + ' into the ' + names + profileWord + ' of ' + who + '.';
                     } else {
                         var from = state.from ? userName(state.from) : '';
@@ -13964,7 +13993,8 @@
                     var keys = pickedKeys('apply');
                     var who = state.users === 'all' ? 'every user' : joinWithAnd(state.pickedUsers.map(userName));
                     var message = reset
-                        ? 'Reset ' + who + ' to the defaults?\n\nThis permanently erases their current Moonfin settings, device profiles included, and replaces them with the ' + joinWithAnd(on.map(function(e) { return e.label; })) + ' defaults.'
+                        ? 'Reset ' + who + ' to the defaults?\n\nThis permanently erases their current Moonfin settings, device profiles included, and replaces them with the ' + joinWithAnd(on.map(function(e) { return e.label; })) + ' defaults.' +
+                            (state.resetSpecial ? ' Special settings you gave anyone are reset too.' : ' Special settings you gave anyone are kept.')
                         : 'Apply the defaults to ' + who + '?\n\nEach default you push replaces that user\'s own choice for that setting. Everything else they chose stays.';
                     if (!window.confirm(message)) return;
 
@@ -13979,6 +14009,7 @@
                                 headers: getMoonfinAuthHeaders(),
                                 body: JSON.stringify({
                                     overwrite: reset,
+                                    resetSpecial: reset && state.resetSpecial,
                                     userIds: state.users === 'all' ? null : state.pickedUsers,
                                     profiles: on.map(function(entry) { return entry.name; }),
                                     keys: keys
@@ -14111,6 +14142,9 @@
                             renderActionsCard(target.dataset.add);
                         } else if (target.id === 'CopyFromUser') {
                             loadCopySource(target.value);
+                        } else if (target.id === 'ApplyResetSpecial') {
+                            actionsState.apply.resetSpecial = target.checked;
+                            renderActionsCard('apply');
                         } else if (target.name === 'ApplyMode' || target.name === 'CopyMode') {
                             actionsState[target.name === 'ApplyMode' ? 'apply' : 'copy'].mode = target.value;
                             renderActionsCard(target.name === 'ApplyMode' ? 'apply' : 'copy');

@@ -406,6 +406,8 @@ type applyRequest struct {
 	UserIDs   []string `json:"userIds"`
 	Profiles  []string `json:"profiles"`
 	Keys      []string `json:"keys"`
+	// ResetSpecial makes a full reset drop special settings too.
+	ResetSpecial bool `json:"resetSpecial"`
 }
 
 func (s *Server) handleApplyDefaults(w http.ResponseWriter, r *http.Request) {
@@ -433,6 +435,10 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 	}
 	if req.Overwrite && req.Keys != nil {
 		writeJSON(w, http.StatusBadRequest, M{"error": "A full reset applies every default, so it can't take a list of settings"})
+		return
+	}
+	if req.ResetSpecial && !req.Overwrite {
+		writeJSON(w, http.StatusBadRequest, M{"error": "Only a full reset can reset special settings"})
 		return
 	}
 	targets, ok := adminTargets(req.UserIDs)
@@ -512,7 +518,7 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 			}
 			// A reset starts over from the defaults but keeps what the admin
 			// gave this user specially.
-			if special, ok := old[settings.SpecialKey]; ok {
+			if special, ok := old[settings.SpecialKey]; ok && !req.ResetSpecial {
 				env[settings.SpecialKey] = special
 				for _, p := range settings.Profiles {
 					was, _ := old[p].(M)

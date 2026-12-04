@@ -1085,10 +1085,19 @@ func TestSpecialSettingsSurviveApplyDefaults(t *testing.T) {
 	if tv := resolved("tv"); tv["posterSize"] != "extraLarge" || special() == nil {
 		t.Errorf("a full reset must keep special settings: %v %v", tv["posterSize"], special())
 	}
+	if code, _ := call(t, s, adminMain, "POST", "/Moonfin/Admin/ApplyDefaults", `{"resetSpecial":true}`, nil); code != 400 {
+		t.Errorf("resetSpecial without a full reset must be refused, got %d", code)
+	}
 	// Back to everyone's value, or Not set, it's an ordinary setting again.
 	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","set":{"posterSize":"large"}}`)
 	if special() != nil {
 		t.Errorf("a value matching the default must clear the mark: %v", special())
+	}
+
+	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","set":{"posterSize":"extraLarge"}}`)
+	got = admin("/Moonfin/Admin/ApplyDefaults", `{"overwrite":true,"resetSpecial":true}`)
+	if tv := resolved("tv"); tv["posterSize"] != "large" || special() != nil || got["specialKept"] != 0.0 {
+		t.Errorf("a full reset with resetSpecial must drop them: %v %v %v", tv["posterSize"], special(), got)
 	}
 }
 
