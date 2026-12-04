@@ -131,6 +131,7 @@ var formFields = []formField{
 	{Entry: "defaultsHomeScreen", Field: "mediaBarContentType", Key: "mediaBarContentType", Defaults: true, Kind: kindString},
 	{Entry: "defaultsHomeScreen", Field: "mediaBarItemCount", Key: "mediaBarItemCount", Defaults: true, Kind: kindIntChoice},
 	{Entry: "defaultsHomeScreen", Field: "mediaBarSourceType", Key: "mediaBarSourceType", Defaults: true, Kind: kindString},
+	{Entry: "defaultsHomeScreen", Field: "mediaBarHideWatched", Key: "mediaBarHideWatched", Defaults: true, Kind: kindTribool},
 	{Entry: "defaultsHomeScreen", Field: "mediaBarAutoAdvance", Key: "mediaBarAutoAdvance", Defaults: true, Kind: kindTribool},
 	{Entry: "defaultsHomeScreen", Field: "mediaBarIntervalMs", Key: "mediaBarIntervalMs", Defaults: true, Kind: kindIntChoice},
 	{Entry: "defaultsHomeScreen", Field: "mediaBarOpacity", Key: "mediaBarOpacity", Defaults: true, Kind: kindInt},

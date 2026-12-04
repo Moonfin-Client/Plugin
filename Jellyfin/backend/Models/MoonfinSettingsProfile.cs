@@ -263,6 +263,10 @@ public class MoonfinSettingsProfile
     [JsonPropertyName("mediaBarSortOrder")]
     public string? MediaBarSortOrder { get; set; }
 
+    /// <summary>Hides watched movies and shows from the media bar.</summary>
+    [JsonPropertyName("mediaBarHideWatched")]
+    public bool? MediaBarHideWatched { get; set; }
+
     [JsonPropertyName("mediaBarNewReleaseBanner")]
     public bool? MediaBarNewReleaseBanner { get; set; }
 
