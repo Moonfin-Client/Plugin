@@ -201,4 +201,18 @@ public sealed class TailoredSettingsTests : IDisposable
         Assert.Null(after.Mobile!.PosterSize);
         Assert.Equal(["tv"], after.TailoredSettings!.Keys);
     }
+
+    [Fact]
+    public async Task CopySettingsEndsTheTailoring()
+    {
+        var gran = await SeedAsync();
+        var source = await SeedAsync();
+        await _service.SetUserSettingsAsync(gran, "tv", new MoonfinSettingsProfile { PosterSize = "extraLarge", ClockBehavior = "inMenus" }, [], Config());
+
+        // A copied value is the other user's, so Apply Defaults no longer leaves it alone.
+        await _service.CopySettingsAsync(source, [gran], ["tv"], ["posterSize"], replace: false);
+        var settings = Read(gran);
+        Assert.Equal("small", settings.Tv!.PosterSize);
+        Assert.Equal(["clockBehavior"], settings.TailoredSettings!["tv"]);
+    }
 }

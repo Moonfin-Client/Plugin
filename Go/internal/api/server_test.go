@@ -1132,6 +1132,26 @@ func TestTailoredMarksFollowTheValues(t *testing.T) {
 	}
 }
 
+// A copied value is the other user's, so Apply Defaults no longer leaves it alone.
+func TestCopySettingsEndsTailoring(t *testing.T) {
+	s := newTestServer()
+	call(t, s, adminMain, "POST", "/Moonfin/Settings/Profile/global", `{"profile":{"clockBehavior":"always"}}`, nil)
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/global", `{"profile":{"posterSize":"small"}}`, nil)
+	if code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"global","set":{"clockBehavior":"inMenus","posterSize":"large"}}`, nil); code != 200 {
+		t.Fatalf("tailor = %d %v", code, got)
+	}
+	if code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/CopySettings", `{"fromUserId":"2~20","toUserIds":["3~31"],"profiles":["global"],"keys":["clockBehavior"]}`, nil); code != 200 {
+		t.Fatalf("copy = %d %v", code, got)
+	}
+	_, env := call(t, s, userKids, "GET", "/Moonfin/Settings", "", nil)
+	if got := env["global"].(map[string]any)["clockBehavior"]; got != "always" {
+		t.Fatalf("copied clockBehavior = %v", got)
+	}
+	if want := map[string]any{"global": []any{"posterSize"}}; !reflect.DeepEqual(env["tailoredSettings"], want) {
+		t.Fatalf("marks after the copy = %v, want %v", env["tailoredSettings"], want)
+	}
+}
+
 func TestTailoredReviewCases(t *testing.T) {
 	s := newTestServer()
 	saveConfig(t, s, map[string]any{"DefaultUserSettings": map[string]any{

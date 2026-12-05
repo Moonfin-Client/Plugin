@@ -468,7 +468,8 @@ public class MoonfinSettingsService
           string? clientId = null,
           bool notifySettingsChanged = true,
           bool replace = false,
-          bool fromAdmin = false)
+          bool fromAdmin = false,
+          bool untailor = false)
     {
         var filePath = GetUserSettingsPath(userId);
         bool settingsChanged;
@@ -501,9 +502,9 @@ public class MoonfinSettingsService
                 ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 : CustomHomeSectionIds(existingProfile);
 
-            // A tailored setting the user changes in the app is theirs again.
+            // A tailored setting the user changes in the app is theirs again, and so is each one a copy writes.
             var name = profileName.ToLowerInvariant();
-            var changed = fromAdmin ? new List<string>() : UserChanged(settings, name, existingProfile, profile);
+            var changed = untailor ? SentKeys(profile) : fromAdmin ? new List<string>() : UserChanged(settings, name, existingProfile, profile);
             // Only a Global change compares the device copies with Global's old values.
             var globalBefore = name == "global" && changed.Count > 0 && settings.Global != null ? CloneProfile(settings.Global) : null;
 
@@ -1541,6 +1542,10 @@ public class MoonfinSettingsService
         return (settings, written);
     }
 
+    /// <summary>The settings a push carries a value for, the user's own keys left out.</summary>
+    private static List<string> SentKeys(MoonfinSettingsProfile profile) =>
+        ProfileProps.Where(p => !PersonalProps.Contains(p.Name) && p.GetValue(profile) != null).Select(p => ProfileJsonNames[p.Name]).ToList();
+
     /// <summary>The tailored settings an app is changing on one profile: those it sends with another value than the one that profile had.</summary>
     private List<string> UserChanged(MoonfinUserSettings settings, string profileName, MoonfinSettingsProfile? stored, MoonfinSettingsProfile incoming)
     {
@@ -1730,7 +1735,7 @@ public class MoonfinSettingsService
             {
                 foreach (var (profileName, copy) in copies)
                 {
-                    await SaveProfileAsync(userId, profileName, CloneProfile(copy), "admin-copy", notifySettingsChanged: false, replace: replace, fromAdmin: true);
+                    await SaveProfileAsync(userId, profileName, CloneProfile(copy), "admin-copy", notifySettingsChanged: false, replace: replace, fromAdmin: true, untailor: true);
                 }
 
                 NotifySettingsChanged(userId);

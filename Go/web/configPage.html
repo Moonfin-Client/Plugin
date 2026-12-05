@@ -6765,6 +6765,7 @@
                         panel.classList.toggle('is-active', panel.getAttribute('data-tab') === tabId);
                     });
                     try { window.localStorage.setItem('moonfinAdminActiveTab', tabId); } catch (e) {}
+                    refreshSaveLabel();
                 }
 
                 navItems.forEach(function(item) {
@@ -7285,6 +7286,7 @@
                                 '<div style="flex:1;min-width:0;"><div style="font-size:0.9em;color:rgba(255,255,255,0.9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(gName) + '</div></div></label>';
                         }
                         picker.innerHTML = html;
+                        if (defaultsState.pickerLoaded) defaultsState.pickerLoaded();
                     })
                     .catch(function() {
                         picker.innerHTML = '<div style="padding:8px;color:rgba(255,255,255,0.5);font-size:0.9em;">Failed to load genres.</div>';
@@ -7301,6 +7303,8 @@
                         '<div style="flex:1;min-width:0;"><div style="font-size:0.9em;color:rgba(255,255,255,0.9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(entry.label) + '</div></div></label>';
                 }
                 picker.innerHTML = html;
+                // Every picker that draws its rows here loads after the form was filled.
+                if (defaultsState.pickerLoaded) defaultsState.pickerLoaded();
             }
 
             function loadMediaLibraryPicker(pickerSelector, checkboxClass, selectedIds) {
@@ -11545,6 +11549,14 @@
                 });
             }
 
+            // Save writes to the picked user only from the User defaults tab, so only there does it say so.
+            function refreshSaveLabel() {
+                var user = defaultsState && defaultsState.user;
+                var panel = document.querySelector('.moonfinTabPanel[data-tab="defaults"]');
+                var label = document.querySelector('.moonfinSaveBar .button-submit span');
+                if (label) label.textContent = user && panel && panel.classList.contains('is-active') ? 'Save to ' + user.name : 'Save';
+            }
+
             function refreshProfileSwitcher() {
                 Array.prototype.forEach.call(document.querySelectorAll('.moonfinProfileBtn'), function(button) {
                     var name = button.dataset.profile;
@@ -11558,8 +11570,7 @@
                 var user = defaultsState.user;
                 document.querySelector('#MoonfinConfigPage').classList.toggle('is-editing-user', !!user);
                 document.querySelector('.moonfinScopeTitle').textContent = user ? user.name + '\'s settings' : 'Defaults for everyone';
-                // Save writes to the picked user, so it says so.
-                document.querySelector('.moonfinSaveBar .button-submit span').textContent = user ? 'Save to ' + user.name : 'Save';
+                refreshSaveLabel();
                 document.querySelector('.moonfinScopeAvatar').innerHTML = user
                     ? esc(user.name.replace(/\s*\(.*$/, '').split(/[\s>]+/).filter(Boolean).slice(0, 2).map(function(word) { return word.charAt(0).toUpperCase(); }).join(''))
                     : '<span class="material-icons">groups</span>';
@@ -12496,6 +12507,7 @@
                                 '<div style="font-size:0.78em;color:rgba(255,255,255,0.4);">' + typeBadge + '</div></div></label>';
                         }
                         picker.innerHTML = html;
+                        if (defaultsState.pickerLoaded) defaultsState.pickerLoaded();
                     });
                 }
 
@@ -12528,6 +12540,7 @@
                                 '</div></label>';
                         }
                         picker.innerHTML = html;
+                        if (defaultsState.pickerLoaded) defaultsState.pickerLoaded();
                     });
                 }
 
@@ -13512,10 +13525,29 @@
                         defaultsState.populated = Object.assign({}, defaults);
                         defaultsState.baseline = Object.assign({}, defaults);
                         collectDefaults(defaultsState.baseline);
+                        // Pickers still loading aren't read yet; each one sets its baseline once its rows are in.
+                        var read = {};
+                        collectDefaults(read);
+                        defaultsState.readKeys = Object.keys(read);
                     }
                     relabelInheritOptions();
                     refreshProfileSwitcher();
                 }
+
+                // A picker that loaded after the form was filled shows what it could match, and that is
+                // its untouched state. Without this, a saved value it can't show reads as cleared.
+                defaultsState.pickerLoaded = function() {
+                    var baseline = defaultsState.baseline;
+                    var known = defaultsState.readKeys;
+                    if (!baseline || !known) return;
+                    var read = {};
+                    collectDefaults(read);
+                    Object.keys(read).forEach(function(key) {
+                        if (known.indexOf(key) !== -1) return;
+                        known.push(key);
+                        baseline[key] = read[key];
+                    });
+                };
 
                 // Reads the form into the profile being edited. A device keeps only what differs from
                 // Global. Some pickers start out filled with a layout, so a value the admin didn't
@@ -13727,9 +13759,9 @@
                     }).filter(function(edit) { return edit.unset.length || Object.keys(edit.set).length; });
                 }
 
-                function editDefaultsFor(id) {
+                function editDefaultsFor(id, question) {
                     var select = document.querySelector('#DefaultsUser');
-                    if (userEdits().length && !window.confirm('Discard your unsaved changes for ' + defaultsState.user.name + '?')) {
+                    if (userEdits().length && !window.confirm(question || 'Discard your unsaved changes for ' + defaultsState.user.name + '?')) {
                         select.value = defaultsState.user.id;
                         return;
                     }
@@ -13762,6 +13794,13 @@
                             showDefaultsUserNote(error && error.message ? error.message : 'Couldn\'t load that user\'s settings.', false);
                         })
                         .finally(function() { Dashboard.hideLoadingMsg(); });
+                }
+
+                // Apply Defaults and Copy Settings change what the picked user has, so the editor loads it again.
+                function reloadEditedUser(ids) {
+                    var user = defaultsState.user;
+                    if (!user || (ids && ids.indexOf(user.id) === -1)) return;
+                    editDefaultsFor(user.id, user.name + '\'s settings changed. Load them again and drop your unsaved changes?');
                 }
 
                 function saveUserSettings() {
@@ -14064,6 +14103,7 @@
                     if (!window.confirm(message)) return;
                     // What the admin confirmed, even if the box changes while the save runs.
                     var resetTailored = reset && state.resetTailored;
+                    var userIds = state.users === 'all' ? null : state.pickedUsers.slice();
 
                     var button = document.querySelector('#ApplyDefaultsBtn');
                     button.disabled = true;
@@ -14077,7 +14117,7 @@
                                 body: JSON.stringify({
                                     overwrite: reset,
                                     resetTailored: resetTailored,
-                                    userIds: state.users === 'all' ? null : state.pickedUsers,
+                                    userIds: userIds,
                                     profiles: on.map(function(entry) { return entry.name; }),
                                     keys: keys
                                 })
@@ -14090,6 +14130,7 @@
                                 ? 'Reset ' + plural(users, 'user') + '.' + (payload.orphansDeleted ? ' Removed settings for ' + plural(payload.orphansDeleted, 'deleted user') + '.' : '')
                                 : 'Applied the defaults to ' + plural(users, 'user') + '.')
                                 + (payload.tailoredKept ? ' Kept ' + plural(payload.tailoredKept, 'tailored setting') + '.' : ''));
+                            reloadEditedUser(userIds);
                         })
                         .catch(function(error) {
                             showActionResult('apply', false, error && error.message ? error.message : 'Request failed. Check the server log.');
@@ -14110,6 +14151,7 @@
                         ? 'Replace the settings of ' + to + ' with ' + from + '\'s?\n\nTheir own changes in the ' + joinWithAnd(on.map(function(e) { return e.label; })) + ' profiles are lost.'
                         : 'Copy ' + from + '\'s settings onto ' + to + '?\n\nEach copied setting replaces their own choice. Everything else they chose stays.';
                     if (!window.confirm(message)) return;
+                    var toUserIds = state.to.slice();
 
                     var button = document.querySelector('#CopySettingsBtn');
                     button.disabled = true;
@@ -14120,7 +14162,7 @@
                         headers: getMoonfinAuthHeaders(),
                         body: JSON.stringify({
                             fromUserId: state.from,
-                            toUserIds: state.to,
+                            toUserIds: toUserIds,
                             profiles: on.map(function(entry) { return entry.name; }),
                             keys: pickedKeys('copy'),
                             replace: replace
@@ -14130,6 +14172,7 @@
                         .then(function(payload) {
                             var users = payload.usersAffected || 0;
                             showActionResult('copy', true, 'Copied ' + from + '\'s settings to ' + plural(users, 'user') + '.');
+                            reloadEditedUser(toUserIds);
                         })
                         .catch(function(error) {
                             showActionResult('copy', false, error && error.message ? error.message : 'Request failed. Check the server log.');

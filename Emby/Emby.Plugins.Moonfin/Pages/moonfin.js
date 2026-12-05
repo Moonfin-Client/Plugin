@@ -362,6 +362,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 panel.classList.toggle('is-active', panel.getAttribute('data-tab') === tabId);
             });
             try { window.localStorage.setItem('moonfinAdminActiveTab', tabId); } catch (e) {}
+            refreshSaveLabel(view);
 
             if (tabId === 'syncs') { startSyncsPolling(); } else { stopSyncsPolling(); }
             if (tabId === 'watchParties') { loadWatchPartyRooms(view); }
@@ -760,6 +761,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     '<div style="font-size:0.78em;color:rgba(128,128,128,0.4);">' + typeBadge + '</div></div></label>';
             }
             picker.innerHTML = html;
+            defaultsPickerLoaded(view);
         });
     }
 
@@ -790,6 +792,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     '<div style="font-size:0.75em;color:rgba(128,128,128,0.4);">' + typeLabel + '</div></div></label>';
             }
             picker.innerHTML = html;
+            defaultsPickerLoaded(view);
         });
     }
 
@@ -822,6 +825,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                         '<div style="flex:1;min-width:0;"><div style="font-size:0.9em;color:rgba(128,128,128,0.9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(gName) + '</div></div></label>';
                 }
                 picker.innerHTML = html;
+                defaultsPickerLoaded(view);
             })
             .catch(function () {
                 picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Failed to load genres.</div>';
@@ -859,6 +863,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             renderScreensaverPickerRows(picker, checkboxClass, items.map(function (item) {
                 return { value: item.Id, label: item.Name || 'Untitled' };
             }), selectedIds);
+            defaultsPickerLoaded(view);
         });
     }
 
@@ -885,6 +890,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             renderScreensaverPickerRows(picker, 'screensaverCollectionCb', items.map(function (item) {
                 return { value: item.Id, label: item.Name || 'Untitled' };
             }), selectedIds);
+            defaultsPickerLoaded(view);
         });
     }
 
@@ -908,6 +914,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     var gName = g.name || g.Name || '';
                     return { value: gName, label: gName };
                 }), selectedNames);
+                defaultsPickerLoaded(view);
             })
             .catch(function () {
                 picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Failed to load genres.</div>';
@@ -6245,6 +6252,14 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         });
     }
 
+    // Save writes to the picked user only from the User defaults tab, so only there does it say so.
+    function refreshSaveLabel(view) {
+        var user = defaultsState && defaultsState.user;
+        var panel = view.querySelector('.moonfinTabPanel[data-tab="defaults"]');
+        var label = view.querySelector('.moonfinSaveBar .button-submit span');
+        if (label) label.textContent = user && panel && panel.classList.contains('is-active') ? 'Save to ' + user.name : 'Save';
+    }
+
     function refreshProfileSwitcher(view) {
         Array.prototype.forEach.call(view.querySelectorAll('.moonfinProfileBtn'), function(button) {
             var name = button.dataset.profile;
@@ -6260,8 +6275,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         view.classList.toggle('is-editing-user', !!user);
         view.querySelector('.moonfinProfileBtn[data-profile="global"] .moonfinProfileLabel').textContent = user ? 'All devices' : 'Global';
         view.querySelector('.moonfinScopeTitle').textContent = user ? user.name + '\'s settings' : 'Defaults for everyone';
-        // Save writes to the picked user, so it says so.
-        view.querySelector('.moonfinSaveBar .button-submit span').textContent = user ? 'Save to ' + user.name : 'Save';
+        refreshSaveLabel(view);
         view.querySelector('.moonfinScopeAvatar').innerHTML = user
             ? escText(user.name.replace(/\s*\(.*$/, '').split(/[\s>]+/).filter(Boolean).slice(0, 2).map(function(word) { return word.charAt(0).toUpperCase(); }).join(''))
             : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12.75c1.63 0 3.07.39 4.24.9 1.08.48 1.76 1.56 1.76 2.73V18H6v-1.61c0-1.18.68-2.26 1.76-2.73 1.17-.52 2.61-.91 4.24-.91zM4 13c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm1.13 1.1c-.37-.06-.74-.1-1.13-.1-.99 0-1.93.21-2.78.58C.48 14.9 0 15.62 0 16.43V18h4.5v-1.61c0-.83.23-1.61.63-2.29zM20 13c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm4 3.43c0-.81-.48-1.53-1.22-1.85-.85-.37-1.79-.58-2.78-.58-.39 0-.76.04-1.13.1.4.68.63 1.46.63 2.29V18H24v-1.57zM12 6c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3z"/></svg>';
@@ -6501,9 +6515,28 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             defaultsState.populated = Object.assign({}, defaults);
             defaultsState.baseline = Object.assign({}, defaults);
             collectDefaults(view, defaultsState.baseline);
+            // Pickers still loading aren't read yet; each one sets its baseline once its rows are in.
+            var read = {};
+            collectDefaults(view, read);
+            defaultsState.readKeys = Object.keys(read);
         }
         relabelInheritOptions(view);
         refreshProfileSwitcher(view);
+    }
+
+    // A picker that loaded after the form was filled shows what it could match, and that is
+    // its untouched state. Without this, a saved value it can't show reads as cleared.
+    function defaultsPickerLoaded(view) {
+        var baseline = defaultsState.baseline;
+        var known = defaultsState.readKeys;
+        if (!baseline || !known) return;
+        var read = {};
+        collectDefaults(view, read);
+        Object.keys(read).forEach(function(key) {
+            if (known.indexOf(key) !== -1) return;
+            known.push(key);
+            baseline[key] = read[key];
+        });
     }
 
     // Reads the form into the profile being edited. A device keeps only what differs from
@@ -6716,9 +6749,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         }).filter(function(edit) { return edit.unset.length || Object.keys(edit.set).length; });
     }
 
-    function editDefaultsFor(view, id) {
+    function editDefaultsFor(view, id, question) {
         var select = view.querySelector('#DefaultsUser');
-        if (userEdits(view).length && !window.confirm('Discard your unsaved changes for ' + defaultsState.user.name + '?')) {
+        if (userEdits(view).length && !window.confirm(question || 'Discard your unsaved changes for ' + defaultsState.user.name + '?')) {
             select.value = defaultsState.user.id;
             return;
         }
@@ -6751,6 +6784,13 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 showDefaultsUserNote(view, error && error.message ? error.message : 'Couldn\'t load that user\'s settings.', false);
             })
             .finally(function() { loading.hide(); });
+    }
+
+    // Apply Defaults and Copy Settings change what the picked user has, so the editor loads it again.
+    function reloadEditedUser(view, ids) {
+        var user = defaultsState.user;
+        if (!user || (ids && ids.indexOf(user.id) === -1)) return;
+        editDefaultsFor(view, user.id, user.name + '\'s settings changed. Load them again and drop your unsaved changes?');
     }
 
     function saveUserSettings(view) {
@@ -7019,6 +7059,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         if (!window.confirm(message)) return;
         // What the admin confirmed, even if the box changes while the save runs.
         var resetTailored = reset && state.resetTailored;
+        var userIds = state.users === 'all' ? null : state.pickedUsers.slice();
 
         var button = view.querySelector('#ApplyDefaultsBtn');
         button.disabled = true;
@@ -7032,7 +7073,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     body: JSON.stringify({
                         overwrite: reset,
                         resetTailored: resetTailored,
-                        userIds: state.users === 'all' ? null : state.pickedUsers,
+                        userIds: userIds,
                         profiles: on.map(function(entry) { return entry.name; }),
                         keys: keys
                     })
@@ -7045,6 +7086,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     ? 'Reset ' + plural(users, 'user') + '.' + (payload.orphansDeleted ? ' Removed settings for ' + plural(payload.orphansDeleted, 'deleted user') + '.' : '')
                     : 'Applied the defaults to ' + plural(users, 'user') + '.')
                     + (payload.tailoredKept ? ' Kept ' + plural(payload.tailoredKept, 'tailored setting') + '.' : ''));
+                reloadEditedUser(view, userIds);
             })
             .catch(function(error) {
                 showActionResult(view, 'apply', false, error && error.message ? error.message : 'Request failed. Check the server log.');
@@ -7065,6 +7107,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             ? 'Replace the settings of ' + to + ' with ' + from + '\'s?\n\nTheir own changes in the ' + joinWithAnd(on.map(function(e) { return e.label; })) + ' profiles are lost.'
             : 'Copy ' + from + '\'s settings onto ' + to + '?\n\nEach copied setting replaces their own choice. Everything else they chose stays.';
         if (!window.confirm(message)) return;
+        var toUserIds = state.to.slice();
 
         var button = view.querySelector('#CopySettingsBtn');
         button.disabled = true;
@@ -7075,7 +7118,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             headers: moonfinAuthHeaders(),
             body: JSON.stringify({
                 fromUserId: state.from,
-                toUserIds: state.to,
+                toUserIds: toUserIds,
                 profiles: on.map(function(entry) { return entry.name; }),
                 keys: pickedKeys(view, 'copy'),
                 replace: replace
@@ -7085,6 +7128,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             .then(function(payload) {
                 var users = payload.usersAffected || 0;
                 showActionResult(view, 'copy', true, 'Copied ' + from + '\'s settings to ' + plural(users, 'user') + '.');
+                reloadEditedUser(view, toUserIds);
             })
             .catch(function(error) {
                 showActionResult(view, 'copy', false, error && error.message ? error.message : 'Request failed. Check the server log.');
