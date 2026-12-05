@@ -40,17 +40,6 @@ namespace Emby.Plugins.Moonfin.Api
         private object Json(object? body) => MoonfinJson.Result(Request, ResultFactory, body);
 
         /// <summary>
-        /// The defaults the admin page shows, for a client to draw a sample badge.
-        /// </summary>
-        private static object LookOf(PosterBadgeDefaults defaults) => new
-        {
-            style = defaults.Style,
-            opacity = defaults.Opacity,
-            size = defaults.Size,
-            shape = defaults.Shape
-        };
-
-        /// <summary>
         /// The badges for up to 200 items, keyed by the id the client sent. Items with no
         /// badge are left out.
         /// </summary>
@@ -67,14 +56,14 @@ namespace Emby.Plugins.Moonfin.Api
             if (rules.Count == 0)
             {
                 // Lets a client stop asking while this viewer has no rules.
-                return Json(new { enabled = false, version, defaults = LookOf(defaults), items = new Dictionary<string, object>() });
+                return Json(new { enabled = false, version, defaults = defaults.Look(), items = new Dictionary<string, object>() });
             }
 
             // No ids asks only whether this viewer gets any label, so a client can hide a
             // setting that would do nothing.
             if (string.IsNullOrWhiteSpace(request.Ids))
             {
-                return Json(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = LookOf(defaults), items = new Dictionary<string, object>() });
+                return Json(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = defaults.Look(), items = new Dictionary<string, object>() });
             }
 
             // Capped so one request cant be turned into an unbounded amount of work.
@@ -90,7 +79,7 @@ namespace Emby.Plugins.Moonfin.Api
             // Without a user there is no telling, so nothing is answered.
             if (viewer == null)
             {
-                return Json(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = LookOf(defaults), items = answer });
+                return Json(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = defaults.Look(), items = answer });
             }
 
             var clock = Stopwatch.StartNew();
@@ -134,7 +123,7 @@ namespace Emby.Plugins.Moonfin.Api
                 }
             }
 
-            return Json(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = LookOf(defaults), items = answer });
+            return Json(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = defaults.Look(), items = answer });
         }
 
         /// <summary>

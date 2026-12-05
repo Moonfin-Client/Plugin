@@ -57,16 +57,15 @@ public class PosterBadgesController : ControllerBase
         var version = PosterBadgeMatcher.Version(config?.PosterBadgeRules, defaults);
         if (rules.Count == 0)
         {
-            // Lets a client stop asking while this viewer has no rules. The look still goes
-            // out, since the apps draw their own labels, like the anime pills, in it.
-            return Ok(new { enabled = false, version, defaults = LookOf(defaults), items = new Dictionary<string, object>() });
+            // Lets a client stop asking while this viewer has no rules.
+            return Ok(new { enabled = false, version, defaults = defaults.Look(), items = new Dictionary<string, object>() });
         }
 
         // No ids asks only whether this viewer gets any label, so a client can hide a
         // setting that would do nothing.
         if (string.IsNullOrWhiteSpace(ids))
         {
-            return Ok(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = LookOf(defaults), items = new Dictionary<string, object>() });
+            return Ok(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = defaults.Look(), items = new Dictionary<string, object>() });
         }
 
         // Capped so one request cant be turned into an unbounded amount of work.
@@ -81,7 +80,7 @@ public class PosterBadgesController : ControllerBase
         var viewer = userId.HasValue ? UserReflection.ResolveUser(HttpContext.RequestServices, userId.Value) : null;
         if (viewer == null)
         {
-            return Ok(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = LookOf(defaults), items = answer });
+            return Ok(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = defaults.Look(), items = answer });
         }
 
         var clock = Stopwatch.StartNew();
@@ -132,7 +131,7 @@ public class PosterBadgesController : ControllerBase
             }
         }
 
-        return Ok(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = LookOf(defaults), items = answer });
+        return Ok(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = defaults.Look(), items = answer });
     }
 
     /// <summary>
@@ -258,18 +257,6 @@ public class PosterBadgesController : ControllerBase
 
         return (item.Path, AnimeMediaStreamReader.GetStreams(_mediaSourceManager, item));
     }
-
-    /// <summary>
-    /// The admin's default look for a label. Clients draw their own labels in it, such
-    /// as the anime Subbed and Dubbed pills, so those match the poster labels beside them.
-    /// </summary>
-    private static object LookOf(PosterBadgeDefaults defaults) => new
-    {
-        style = defaults.Style,
-        opacity = defaults.Opacity,
-        size = defaults.Size,
-        shape = defaults.Shape
-    };
 
     /// <summary>The built-in labels, for the admin page to list.</summary>
     [HttpGet("Presets")]

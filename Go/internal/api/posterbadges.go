@@ -126,8 +126,8 @@ func parseBadgeConfig(rawRules, rawDefaults any) ([]badgeRule, badgeDefaults) {
 
 func (d badgeDefaults) perCorner() int { return max(1, d.MaxPerCorner) }
 
-// look is the admin's default look for a label. Clients draw their own labels in it,
-// such as the anime Subbed and Dubbed pills, so those match the poster labels beside them.
+// look is the admin's default look for a label. Clients draw the anime pills over artwork
+// in it, so they match the poster labels beside them.
 func (d badgeDefaults) look() M {
 	return M{"style": d.Style, "opacity": d.Opacity, "size": d.Size, "shape": d.Shape}
 }

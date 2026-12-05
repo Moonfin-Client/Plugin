@@ -177,7 +177,7 @@ func TestBadgeRoutes(t *testing.T) {
 	if none["enabled"] != false {
 		t.Fatalf("no rules: %v", none)
 	}
-	// With no rules the default look still goes out, for the labels the apps draw themselves.
+	// With no rules the default look still goes out.
 	if look, _ := none["defaults"].(map[string]any); look["style"] != "solid" || look["shape"] != "rounded" {
 		t.Errorf("no rules, defaults: %v", none["defaults"])
 	}
@@ -198,7 +198,6 @@ func TestBadgeRoutes(t *testing.T) {
 	if got["enabled"] != true || got["maxPerCorner"] != 3.0 || got["version"] == "" {
 		t.Fatalf("answer: %v", got)
 	}
-	// The admin's default look goes out too, for the labels a client draws itself.
 	look, _ := got["defaults"].(map[string]any)
 	if look["style"] != "dark" || look["shape"] != "pill" || look["size"] != "medium" || look["opacity"] != 100.0 {
 		t.Errorf("defaults: %v", got["defaults"])
@@ -237,7 +236,7 @@ func TestBadgeItemsOnAHostWithoutFiles(t *testing.T) {
 	if got["enabled"] != false {
 		t.Errorf("Silo can't read files, so it has no labels: %v", got)
 	}
-	// It still sends the "admin's" look, so the anime pills follow it on Silo too.
+	// Silo has no labels but still sends the admin's look.
 	if look, _ := got["defaults"].(map[string]any); look["style"] != "dark" || look["shape"] != "pill" {
 		t.Errorf("Silo defaults: %v", got["defaults"])
 	}
