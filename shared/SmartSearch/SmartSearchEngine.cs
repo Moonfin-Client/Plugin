@@ -272,12 +272,23 @@ public sealed class SmartSearchEngine
             }
         }
 
+        private static void SetMatchTitles(SmartEntry e)
+        {
+            e.MatchTitle = SmartQuery.NormalizeName(e.Title);
+            e.MatchTitles = new[] { e.MatchTitle }
+                .Concat(e.AltTitles.Select(SmartQuery.NormalizeName))
+                .Where(t => t.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            e.MatchWords = e.MatchTitles.Select(SmartQuery.SignificantWords).ToArray();
+        }
+
         public static Snapshot Create(SmartIndex library, SmartIndex catalog)
         {
             var s = new Snapshot(library, catalog);
             foreach (var e in catalog.Entries.OrderByDescending(e => e.Votes))
             {
-                e.MatchTitle = SmartQuery.NormalizeName(e.Title);
+                SetMatchTitles(e);
                 s.People.AddTitleWords(e.MatchTitle);
                 s.Credit(e);
                 s.Votes[SmartIndex.TitleKey(e.Kind, e.TmdbId)] = e.Votes;
@@ -295,7 +306,7 @@ public sealed class SmartSearchEngine
 
             foreach (var e in library.Entries)
             {
-                e.MatchTitle = SmartQuery.NormalizeName(e.Title);
+                SetMatchTitles(e);
                 if (e.Kind != SmartQuery.Person)
                 {
                     s.People.AddTitleWords(e.MatchTitle);

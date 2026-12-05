@@ -19,7 +19,8 @@ namespace Moonfin.SmartSearch;
 /// most popular from the past year and the year ahead, which haven't had time to collect votes. Each
 /// has its keywords, top cast and directors (creators for shows). Details are cached by id, so a refresh
 /// only asks TMDB about titles it hasn't seen, about recent ones, whose dates, cast and keywords still
-/// change, and about ones cached before directors were kept.
+/// change, and about ones cached before directors or translated titles were kept. Each title also
+/// carries its original and translated titles, so it can be found by the name it has in any language.
 /// </summary>
 public static class TmdbCatalog
 {
@@ -28,6 +29,7 @@ public static class TmdbCatalog
     private const int RecentMoviePages = 20;
     private const int RecentTvPages = 10;
     private const int Parallelism = 6;
+    private const int MaxTranslatedTitles = 40;
 
     private static readonly Dictionary<int, string> Genres = new Dictionary<int, string>
     {
@@ -84,7 +86,7 @@ public static class TmdbCatalog
         }
 
         var cache = LoadDetails(detailsCachePath);
-        var toFetch = titles.Where(t => recent.Contains(Key(t)) || !cache.TryGetValue(Key(t), out var cached) || cached.Directors == null).ToList();
+        var toFetch = titles.Where(t => recent.Contains(Key(t)) || !cache.TryGetValue(Key(t), out var cached) || cached.Directors == null || cached.Titles == null).ToList();
         var fetched = 0;
         using (var gate = new SemaphoreSlim(Parallelism))
         {
@@ -124,6 +126,12 @@ public static class TmdbCatalog
             var genres = (title["genreIds"] as JsonArray ?? new JsonArray()).Select(g => Genres.TryGetValue((int)g!, out var n) ? n : string.Empty);
             var cast = details?.Cast ?? Array.Empty<string>();
             var directors = details?.Directors ?? Array.Empty<string>();
+            var original = (isMovie ? title["originalTitle"] : title["originalName"])?.ToString();
+            var altTitles = new[] { original ?? string.Empty }
+                .Concat(details?.Titles ?? Array.Empty<string>())
+                .Where(t => t.Length > 0 && !string.Equals(t, name, StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
             var entry = new SmartEntry
             {
                 Key = Key(title),
@@ -135,10 +143,15 @@ public static class TmdbCatalog
                 Votes = (int?)title["voteCount"] ?? 0,
                 TmdbId = title["id"]!.ToString(),
                 People = cast.Concat(directors).Select(SmartQuery.NormalizeName).Distinct().ToArray(),
+                AltTitles = altTitles,
                 Payload = title.ToJsonString(),
             };
             var text = new System.Text.StringBuilder(SmartIndex.TitleText(name, year, isMovie ? "Movie" : "TV series", genres, details?.Keywords ?? Array.Empty<string>(), cast, title["overview"]?.ToString()));
             SmartIndex.AppendList(text, isMovie ? " Directed by " : " Created by ", directors, 2);
+            if (!string.IsNullOrEmpty(original) && !string.Equals(original, name, StringComparison.OrdinalIgnoreCase))
+            {
+                text.Append(" Original title: ").Append(original).Append('.');
+            }
             entries.Add((entry, text.ToString()));
         }
 
@@ -180,11 +193,13 @@ public static class TmdbCatalog
             if (type == "movie")
             {
                 title["title"] = r["title"]?.ToString();
+                title["originalTitle"] = r["original_title"]?.ToString();
                 title["releaseDate"] = r["release_date"]?.ToString();
             }
             else
             {
                 title["name"] = r["name"]?.ToString();
+                title["originalName"] = r["original_name"]?.ToString();
                 title["firstAirDate"] = r["first_air_date"]?.ToString();
             }
 
@@ -197,7 +212,7 @@ public static class TmdbCatalog
     private static async Task<TitleDetails?> DetailsAsync(HttpClient http, string apiKey, string type, long id, CancellationToken cancellationToken)
     {
         var movie = type == "movie";
-        var body = await GetAsync(http, apiKey, $"https://api.themoviedb.org/3/{type}/{id}?append_to_response=keywords,credits{(movie ? ",release_dates" : string.Empty)}&language=en-US", cancellationToken).ConfigureAwait(false);
+        var body = await GetAsync(http, apiKey, $"https://api.themoviedb.org/3/{type}/{id}?append_to_response=keywords,credits,translations{(movie ? ",release_dates" : string.Empty)}&language=en-US", cancellationToken).ConfigureAwait(false);
         if (body == null)
         {
             return null;
@@ -210,8 +225,15 @@ public static class TmdbCatalog
         var directors = movie
             ? ((body["credits"]?["crew"] as JsonArray) ?? new JsonArray()).Where(c => c?["job"]?.ToString() == "Director").Select(c => c?["name"]?.ToString() ?? string.Empty)
             : ((body["created_by"] as JsonArray) ?? new JsonArray()).Select(c => c?["name"]?.ToString() ?? string.Empty);
+        // Translations without a title of their own repeat the English one, so those are skipped.
+        var titles = ((body["translations"]?["translations"] as JsonArray) ?? new JsonArray())
+            .Select(t => (movie ? t?["data"]?["title"] : t?["data"]?["name"])?.ToString() ?? string.Empty)
+            .Where(t => t.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(MaxTranslatedTitles);
         return new TitleDetails
         {
+            Titles = titles.ToArray(),
             Keywords = keywords?.Select(k => k?["name"]?.ToString() ?? string.Empty).Where(k => k.Length > 0).Take(12).ToArray() ?? Array.Empty<string>(),
             Cast = cast?.Select(c => c?["name"]?.ToString() ?? string.Empty).Where(c => c.Length > 0).Take(5).ToArray() ?? Array.Empty<string>(),
             Directors = directors.Where(d => d.Length > 0).Distinct().Take(2).ToArray(),
@@ -276,6 +298,7 @@ public static class TmdbCatalog
                         Cast = Strings(pair.Value?["Cast"]),
                         // Missing in caches written before directors were kept, which marks the title for a refetch.
                         Directors = pair.Value?["Directors"] is JsonArray ? Strings(pair.Value?["Directors"]) : null,
+                        Titles = pair.Value?["Titles"] is JsonArray ? Strings(pair.Value?["Titles"]) : null,
                         Released = pair.Value?["Released"]?.ToString() ?? string.Empty,
                     };
                 }
@@ -299,6 +322,7 @@ public static class TmdbCatalog
                 ["Keywords"] = JsonList(pair.Value.Keywords),
                 ["Cast"] = JsonList(pair.Value.Cast),
                 ["Directors"] = JsonList(pair.Value.Directors ?? Array.Empty<string>()),
+                ["Titles"] = JsonList(pair.Value.Titles ?? Array.Empty<string>()),
                 ["Released"] = pair.Value.Released,
             };
         }
@@ -320,6 +344,9 @@ public static class TmdbCatalog
 
         /// <summary>Null when the cached entry predates directors being kept.</summary>
         public string[]? Directors { get; set; } = Array.Empty<string>();
+
+        /// <summary>Translated titles. Null when the cached entry predates them being kept.</summary>
+        public string[]? Titles { get; set; } = Array.Empty<string>();
 
         public string Released { get; set; } = string.Empty;
     }

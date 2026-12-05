@@ -135,6 +135,61 @@ public sealed class SmartQuery
         return sb.ToString().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
     }
 
+    // Articles and connectors in the languages titles are most often searched in. They don't help tell
+    // titles apart and are what people leave out ("devorador estrelas" for "Devoradores de Estrelas").
+    private static readonly HashSet<string> TitleStopWords = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "a", "an", "and", "the", "of", "in", "on", "to", "for", "with",
+        "o", "os", "as", "um", "uma", "e", "de", "da", "do", "das", "dos", "em", "no", "na", "nos", "nas", "com", "por", "para",
+        "el", "la", "los", "las", "y", "del", "en", "un", "una",
+        "le", "les", "des", "du", "et",
+        "der", "die", "das", "und", "il", "lo", "gli", "di",
+    };
+
+    /// <summary>The words of an already normalized text, without articles and connectors.</summary>
+    public static string[] SignificantWords(string normalized) =>
+        normalized.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Where(w => !TitleStopWords.Contains(w)).ToArray();
+
+    /// <summary>
+    /// How much of a title the query names word by word, from 0 to 1: the share of the title's
+    /// significant words matched, or 0 unless every significant query word matches one. A word
+    /// matches when it's equal, a start of three letters or more ("devor" for "devoradores"), or
+    /// the title word with an ending added ("devoradores" for "devorador"), so plurals and cut
+    /// words still count.
+    /// </summary>
+    public static float TitleWordCoverage(IReadOnlyList<string> queryWords, IReadOnlyList<string> titleWords)
+    {
+        if (queryWords.Count == 0 || titleWords.Count == 0 || queryWords.Count > titleWords.Count)
+        {
+            return 0f;
+        }
+
+        var used = new bool[titleWords.Count];
+        foreach (var q in queryWords)
+        {
+            var found = false;
+            for (var i = 0; i < titleWords.Count && !found; i++)
+            {
+                if (!used[i] && WordMatches(q, titleWords[i]))
+                {
+                    used[i] = found = true;
+                }
+            }
+
+            if (!found)
+            {
+                return 0f;
+            }
+        }
+
+        return (float)queryWords.Count / titleWords.Count;
+    }
+
+    private static bool WordMatches(string query, string title) =>
+        query == title
+        || (query.Length >= 3 && title.StartsWith(query, StringComparison.Ordinal))
+        || (title.Length >= 4 && query.Length - title.Length <= 3 && query.StartsWith(title, StringComparison.Ordinal));
+
     /// <summary>A name in the form the directory and queries compare.</summary>
     public static string NormalizeName(string name) => string.Join(" ", Words(name));
 
