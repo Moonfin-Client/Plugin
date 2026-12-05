@@ -584,6 +584,33 @@ public partial class GamesService
         return favorites.Select(entry => entry.Game).ToList();
     }
 
+    /// <summary>Sets or clears the current user's RomM favorite for a game.</summary>
+    public async Task<bool> SetFavoriteAsync(
+        string libraryId,
+        string gameId,
+        Guid? userId,
+        bool favorite,
+        CancellationToken cancellationToken)
+    {
+        if (_romm?.Owns(libraryId) != true || _romm.Favorites == null)
+        {
+            throw new ArgumentException("Favorites are only available for RomM games.", nameof(gameId));
+        }
+
+        if (userId == null)
+        {
+            throw new RommFavoriteException(409, "notLinked");
+        }
+
+        if (_romm.ForUser(userId).FindGame(gameId) is not { } game)
+        {
+            throw new ArgumentException("The game is not from RomM.", nameof(gameId));
+        }
+
+        await _romm.Favorites.SetAsync(userId.Value, game.Id, favorite, cancellationToken).ConfigureAwait(false);
+        return favorite;
+    }
+
     // RomM's own metadata wins and LaunchBox fills the rest, the way a game's detail does.
     private void FillRecentMetadata(RecentGame game, RommGame? romm)
     {

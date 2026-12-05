@@ -56,9 +56,11 @@ public sealed class RommAccounts
 {
     // Leaves out me.write, which would let a stored token change the user's RomM password. The
     // cost is that the plugin can't revoke its own token, so unlinking only forgets it.
+    // Collections carry the user's RomM favorites, so reading and editing them are requested too.
     private static readonly string[] Scopes =
     {
         "roms.read", "platforms.read", "firmware.read", "assets.read", "assets.write", "me.read",
+        "collections.read", "collections.write",
     };
 
     private readonly Func<RommSettings?> _settings;

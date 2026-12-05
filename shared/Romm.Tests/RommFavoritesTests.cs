@@ -7,8 +7,9 @@ using Xunit;
 namespace Moonfin.Romm.Tests;
 
 /// <summary>
-/// Reads a user's RomM favorites, which RomM keeps as membership in the user's Favorites
-/// collection. The fake answers the one filtered rom listing the plugin asks for.
+/// Reads and edits a user's RomM favorites, which RomM keeps as membership in the user's
+/// Favorites collection. The fake answers the filtered rom listing and the collection calls the
+/// plugin makes.
 /// </summary>
 public sealed class RommFavoritesTests : IDisposable
 {
@@ -83,6 +84,78 @@ public sealed class RommFavoritesTests : IDisposable
         Assert.Equal(2, _romm.Calls);
     }
 
+    [Fact]
+    public async Task AddsAFavoriteToTheFavoritesCollection()
+    {
+        Link();
+
+        await Favorites().SetAsync(User, 4, true, CancellationToken.None);
+
+        Assert.Contains(4, _romm.FavoriteIds);
+        Assert.Equal("POST", _romm.LastMethod);
+        Assert.Equal("/api/collections/1/roms", _romm.LastPath);
+    }
+
+    [Fact]
+    public async Task RemovesAFavorite()
+    {
+        Link();
+
+        await Favorites().SetAsync(User, 3, false, CancellationToken.None);
+
+        Assert.DoesNotContain(3, _romm.FavoriteIds);
+        Assert.Equal("DELETE", _romm.LastMethod);
+        Assert.Equal("/api/collections/1/roms", _romm.LastPath);
+    }
+
+    [Fact]
+    public async Task CreatesTheFavoritesCollectionOnTheFirstFavorite()
+    {
+        Link();
+        _romm.HasFavoriteCollection = false;
+
+        await Favorites().SetAsync(User, 4, true, CancellationToken.None);
+
+        Assert.True(_romm.Created);
+        Assert.Contains(4, _romm.FavoriteIds);
+    }
+
+    [Fact]
+    public async Task ForgetsTheCachedListAfterAChange()
+    {
+        Link();
+        var favorites = Favorites();
+        await favorites.IdsAsync(User, CancellationToken.None);
+
+        await favorites.SetAsync(User, 4, true, CancellationToken.None);
+
+        Assert.Equal(new[] { 1, 2, 3, 4 }, (await favorites.IdsAsync(User, CancellationToken.None)).OrderBy(id => id));
+        Assert.Equal(4, _romm.Calls);
+    }
+
+    [Fact]
+    public async Task MapsAForbiddenWriteToNeedsRelink()
+    {
+        Link();
+        _romm.Forbidden = true;
+
+        var refused = await Assert.ThrowsAsync<RommFavoriteException>(
+            () => Favorites().SetAsync(User, 4, true, CancellationToken.None));
+
+        Assert.Equal(403, refused.StatusCode);
+        Assert.Equal("needsRelink", refused.Error);
+    }
+
+    [Fact]
+    public async Task MapsAMissingLinkToNotLinked()
+    {
+        var refused = await Assert.ThrowsAsync<RommFavoriteException>(
+            () => Favorites().SetAsync(User, 4, true, CancellationToken.None));
+
+        Assert.Equal(409, refused.StatusCode);
+        Assert.Equal("notLinked", refused.Error);
+    }
+
     private RommFavorites Favorites()
     {
         var source = new RommSource(
@@ -109,29 +182,88 @@ public sealed class RommFavoritesTests : IDisposable
     {
         public bool Fail { get; set; }
 
+        public bool Forbidden { get; set; }
+
+        public bool HasFavoriteCollection { get; set; } = true;
+
+        public bool Created { get; private set; }
+
+        public List<int> FavoriteIds { get; } = new() { 3, 1, 2 };
+
         public int Calls { get; private set; }
 
         public string LastQuery { get; private set; } = string.Empty;
 
+        public string LastPath { get; private set; } = string.Empty;
+
+        public string LastMethod { get; private set; } = string.Empty;
+
         public string? LastAuthorization { get; private set; }
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Calls++;
             LastQuery = request.RequestUri!.Query;
+            LastPath = request.RequestUri.AbsolutePath;
+            LastMethod = request.Method.Method;
             LastAuthorization = request.Headers.Authorization?.ToString();
             if (Fail)
             {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+                return new HttpResponseMessage(HttpStatusCode.InternalServerError);
             }
 
-            const string body = """
-                { "items": [], "total": 3, "rom_id_index": [3, 1, 2] }
-                """;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            if (LastPath == "/api/roms")
             {
-                Content = new StringContent(body, Encoding.UTF8, "application/json"),
-            });
+                return Json($$"""{ "items": [], "total": {{FavoriteIds.Count}}, "rom_id_index": [{{string.Join(",", FavoriteIds)}}] }""");
+            }
+
+            if (LastPath == "/api/collections")
+            {
+                if (request.Method == HttpMethod.Post)
+                {
+                    Created = true;
+                    HasFavoriteCollection = true;
+                    return Json(CollectionJson());
+                }
+
+                return Json(HasFavoriteCollection ? "[" + CollectionJson() + "]" : "[]");
+            }
+
+            if (LastPath == "/api/collections/1/roms")
+            {
+                if (Forbidden)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.Forbidden);
+                }
+
+                var body = request.Content == null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
+                using var document = JsonDocument.Parse(body);
+                var ids = document.RootElement.GetProperty("rom_ids").EnumerateArray().Select(value => value.GetInt32()).ToList();
+                if (request.Method == HttpMethod.Post)
+                {
+                    foreach (var id in ids.Where(id => !FavoriteIds.Contains(id)))
+                    {
+                        FavoriteIds.Add(id);
+                    }
+                }
+                else
+                {
+                    foreach (var id in ids)
+                    {
+                        FavoriteIds.Remove(id);
+                    }
+                }
+
+                return Json(CollectionJson());
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
         }
+
+        private string CollectionJson() =>
+            $$"""{ "id": 1, "name": "Favorites", "is_favorite": true, "rom_ids": [{{string.Join(",", FavoriteIds)}}] }""";
+
+        private static HttpResponseMessage Json(string json) =>
+            new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
     }
 }

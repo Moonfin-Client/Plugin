@@ -67,8 +67,52 @@ public sealed class RommFavorites
         return ids;
     }
 
+    /// <summary>
+    /// Sets or clears the user's favorite for a rom by adding it to, or removing it from, their
+    /// Favorites collection. A link that cannot edit collections asks to be made again.
+    /// </summary>
+    public async Task SetAsync(Guid userId, int romId, bool favorite, CancellationToken cancellationToken)
+    {
+        var client = IsSupported(userId) ? _source.ForUser(userId).CreateClient() : null;
+        if (client == null)
+        {
+            throw new RommFavoriteException(409, "notLinked");
+        }
+
+        try
+        {
+            await client.SetFavoriteAsync(romId, favorite, cancellationToken).ConfigureAwait(false);
+        }
+        catch (RommRequestException e) when (e.StatusCode == 403)
+        {
+            throw new RommFavoriteException(403, "needsRelink");
+        }
+        catch (Exception e) when (RommAccounts.IsRommFailure(e) && !cancellationToken.IsCancellationRequested)
+        {
+            throw new RommFavoriteException(502, "unreachable");
+        }
+
+        Forget(userId);
+    }
+
     /// <summary>Drops a user's cached favorites after a change.</summary>
     public void Forget(Guid userId) => _cache.TryRemove(userId, out _);
 
     private sealed record CachedIds(ISet<int> Ids, DateTime ExpiresUtc);
+}
+
+/// <summary>Why a favorite could not be changed, as the apps see it.</summary>
+public sealed class RommFavoriteException : Exception
+{
+    /// <summary>notLinked, needsRelink, unreachable.</summary>
+    public RommFavoriteException(int statusCode, string error)
+        : base(error)
+    {
+        StatusCode = statusCode;
+        Error = error;
+    }
+
+    public int StatusCode { get; }
+
+    public string Error { get; }
 }

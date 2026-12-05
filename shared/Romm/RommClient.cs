@@ -192,6 +192,88 @@ public sealed class RommClient
         return all;
     }
 
+    /// <summary>The collections the caller can see, the Favorites one included.</summary>
+    public async Task<IReadOnlyList<RommCollection>> ListCollectionsAsync(CancellationToken cancellationToken)
+    {
+        using var document = await GetJsonAsync("/api/collections", cancellationToken).ConfigureAwait(false);
+        return RommParser.ParseCollections(document.RootElement);
+    }
+
+    /// <summary>
+    /// Adds or removes a rom from the caller's Favorites collection, creating the collection on
+    /// the first favorite. RomM's own player does the same.
+    /// </summary>
+    public async Task SetFavoriteAsync(int romId, bool favorite, CancellationToken cancellationToken)
+    {
+        var collection = (await ListCollectionsAsync(cancellationToken).ConfigureAwait(false))
+            .FirstOrDefault(candidate => candidate.IsFavorite);
+        if (collection == null)
+        {
+            if (!favorite)
+            {
+                return;
+            }
+
+            collection = await CreateFavoriteCollectionAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (favorite)
+        {
+            await AddRomToCollectionAsync(collection.Id, romId, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await RemoveRomFromCollectionAsync(collection.Id, romId, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<RommCollection> CreateFavoriteCollectionAsync(CancellationToken cancellationToken)
+    {
+        const string path = "/api/collections?is_public=false&is_favorite=true";
+        using var form = new MultipartFormDataContent
+        {
+            { new StringContent("Favorites"), "name" },
+            { new StringContent(string.Empty), "description" },
+        };
+        using var request = NewRequest(HttpMethod.Post, path, authorize: true);
+        request.Content = form;
+        request.Headers.Accept.ParseAdd("application/json");
+        using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.Conflict)
+        {
+            // Another request created it between the listing and the create.
+            return (await ListCollectionsAsync(cancellationToken).ConfigureAwait(false))
+                .FirstOrDefault(candidate => candidate.IsFavorite) ??
+                throw new RommRequestException((int)response.StatusCode, path);
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new RommRequestException((int)response.StatusCode, path);
+        }
+
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+        return RommParser.ParseCollection(document.RootElement) ?? throw new RommRequestException(502, path);
+    }
+
+    private async Task AddRomToCollectionAsync(int collectionId, int romId, CancellationToken cancellationToken)
+    {
+        using var document = await SendJsonAsync(
+            HttpMethod.Post,
+            $"/api/collections/{collectionId}/roms",
+            new Dictionary<string, object> { ["rom_ids"] = new[] { romId } },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task RemoveRomFromCollectionAsync(int collectionId, int romId, CancellationToken cancellationToken)
+    {
+        using var document = await SendJsonAsync(
+            HttpMethod.Delete,
+            $"/api/collections/{collectionId}/roms",
+            new Dictionary<string, object> { ["rom_ids"] = new[] { romId } },
+            cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>The caller disposes the response.</summary>
     public Task<HttpResponseMessage> SendFirmwareAsync(HttpMethod method, RommFile firmware, string? range, CancellationToken cancellationToken) =>
         SendAsync(
@@ -397,6 +479,25 @@ public sealed class RommClient
     {
         using var request = NewRequest(HttpMethod.Get, pathAndQuery, authorize);
         request.Headers.Accept.ParseAdd("application/json");
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new RommRequestException((int)response.StatusCode, pathAndQuery);
+        }
+
+        using var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+        return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<JsonDocument> SendJsonAsync(HttpMethod method, string pathAndQuery, object? body, CancellationToken cancellationToken)
+    {
+        using var request = NewRequest(method, pathAndQuery, authorize: true);
+        request.Headers.Accept.ParseAdd("application/json");
+        if (body != null)
+        {
+            request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+        }
+
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {

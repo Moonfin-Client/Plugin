@@ -394,6 +394,50 @@ public class GamesController : ControllerBase
         return Ok(games);
     }
 
+    /// <summary>Sets or clears the current user's RomM favorite for a game.</summary>
+    [HttpPut("{libraryId}/Games/{gameId}/Favorite")]
+    [Authorize]
+    [Consumes(MediaTypeNames.Application.Json)]
+    [Produces(MediaTypeNames.Application.Json)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<object>> PutFavorite(
+        [FromRoute] string libraryId,
+        [FromRoute] string gameId,
+        [FromBody] GameFavoriteRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!GamesEnabled())
+        {
+            return NotFound();
+        }
+
+        var userId = this.GetUserIdFromClaims();
+        if (userId == null)
+        {
+            return Unauthorized();
+        }
+
+        try
+        {
+            var favorite = await _gamesService
+                .SetFavoriteAsync(libraryId, gameId, userId, request.Favorite, cancellationToken)
+                .ConfigureAwait(false);
+            return Ok(new { favorite });
+        }
+        catch (RommFavoriteException e)
+        {
+            return StatusCode(e.StatusCode, new { error = e.Error });
+        }
+        catch (ArgumentException)
+        {
+            return BadRequest(new { error = "Favorites are only available for RomM games." });
+        }
+    }
+
     /// <summary>Resolves a single game's full detail (ROM, core, BIOS files).</summary>
     [HttpGet("{libraryId}/Games/{gameId}")]
     [Authorize]
@@ -1170,4 +1214,10 @@ public sealed class GameCoreOverrideRequest
 public sealed class GameBackendOverrideRequest
 {
     public string? Backend { get; set; }
+}
+
+/// <summary>Request body for setting or clearing a user's RomM favorite.</summary>
+public sealed class GameFavoriteRequest
+{
+    public bool Favorite { get; set; }
 }
