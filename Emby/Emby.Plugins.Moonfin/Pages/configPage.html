@@ -3806,14 +3806,13 @@
                                 </select>
                             </div>
                             <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultMediaBarHideWatched">Hide Watched Library Items</label>
+                                <select id="DefaultMediaBarHideWatched" is="emby-select">
                                     <option value="">Not set (user decides)</option>
-                                    <option value="default">Source Default</option>
-                                    <option value="random">Random</option>
-                                    <option value="dateAddedDesc">Date Added (Newest First)</option>
-                                    <option value="dateAddedAsc">Date Added (Oldest First)</option>
-                                    <option value="releaseDateDesc">Release Date (Newest First)</option>
-                                    <option value="releaseDateAsc">Release Date (Oldest First)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
                                 </select>
+                                <div class="fieldDescription">Hide watched movies and shows from your libraries in the media bar.</div>
                             </div>
                             <div id="DefaultLibraryPickerSection">
                                 <div class="inputContainer">

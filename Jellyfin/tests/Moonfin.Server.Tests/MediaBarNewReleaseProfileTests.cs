@@ -14,7 +14,7 @@ public class MediaBarNewReleaseProfileTests
     {
         const string sent = "{\"mediaBarNewReleaseKinds\":\"newSeason,newMovie\"," +
             "\"mediaBarNewMovieDays\":120,\"mediaBarNewMovieDetail\":false," +
-            "\"mediaBarFollowedFirst\":true}";
+            "\"mediaBarFollowedFirst\":true,\"mediaBarHideWatched\":true}";
 
         var json = JsonSerializer.Serialize(JsonSerializer.Deserialize<MoonfinSettingsProfile>(sent));
 
@@ -22,6 +22,7 @@ public class MediaBarNewReleaseProfileTests
         Assert.Contains("\"mediaBarNewMovieDays\":120", json);
         Assert.Contains("\"mediaBarNewMovieDetail\":false", json);
         Assert.Contains("\"mediaBarFollowedFirst\":true", json);
+        Assert.Contains("\"mediaBarHideWatched\":true", json);
     }
 
     [Fact]
@@ -31,5 +32,6 @@ public class MediaBarNewReleaseProfileTests
         var profile = JsonSerializer.Deserialize<MoonfinSettingsProfile>("{}")!;
 
         Assert.Null(profile.MediaBarFollowedFirst);
+        Assert.Null(profile.MediaBarHideWatched);
     }
 }
