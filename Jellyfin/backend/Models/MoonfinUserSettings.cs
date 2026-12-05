@@ -41,6 +41,14 @@ public class MoonfinUserSettings
     [JsonPropertyName("hiddenContentBaselines")]
     public Dictionary<string, HiddenContentBaseline>? HiddenContentBaselines { get; set; }
 
+    /// <summary>
+    /// Per profile, the settings an admin tailored for this user: values that differ from
+    /// everyone's default. Applying the defaults leaves them alone, and the user can still change
+    /// them. Only the admin routes write it.
+    /// </summary>
+    [JsonPropertyName("tailoredSettings")]
+    public Dictionary<string, List<string>>? TailoredSettings { get; set; }
+
     // ─── Legacy v1 flat fields (for migration) ─────────────────────────
     // These are populated when reading a v1 file, then migrated to profiles.
 
