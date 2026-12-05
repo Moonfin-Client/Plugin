@@ -244,6 +244,17 @@ public sealed class RommStreamingPlatform
     public string Label { get; set; } = string.Empty;
 }
 
+/// <summary>
+/// The states RomM's resume picker offers for a rom: the ones that resume as they are, and the
+/// rest the broker can import.
+/// </summary>
+public sealed class RommStatePicks
+{
+    public IReadOnlyList<int> Native { get; set; } = Array.Empty<int>();
+
+    public IReadOnlyList<int> Pickable { get; set; } = Array.Empty<int>();
+}
+
 /// <summary>A container RomM reserved for a session. The game launches in the background.</summary>
 public sealed class RommStreamClaim
 {

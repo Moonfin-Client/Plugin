@@ -92,6 +92,78 @@ public sealed class RommStreamingTests : IDisposable
     }
 
     [Fact]
+    public async Task StartsOnTheNewestStateRommWouldResume()
+    {
+        Link();
+        _romm.NativePicks.AddRange(new[] { 7, 11 });
+        _romm.PickablePicks.AddRange(new[] { 7, 11, 3 });
+        _romm.States.Add((7, _now.AddMinutes(-10)));
+        _romm.States.Add((11, _now.AddMinutes(-1)));
+        // A newer state the broker would have to import is not what a claim
+        // without a pick resumes, so it must not be named.
+        _romm.States.Add((3, _now));
+
+        await Streaming().StartAsync(User, Game, Psx, CancellationToken.None);
+
+        using var claim = JsonDocument.Parse(_romm.ClaimBody!);
+        Assert.Equal(11, claim.RootElement.GetProperty("state_id").GetInt32());
+    }
+
+    [Fact]
+    public async Task StartsFreshWhenNoStateResumesNatively()
+    {
+        Link();
+        _romm.PickablePicks.Add(3);
+        _romm.States.Add((3, _now));
+
+        await Streaming().StartAsync(User, Game, Psx, CancellationToken.None);
+
+        using var claim = JsonDocument.Parse(_romm.ClaimBody!);
+        Assert.False(claim.RootElement.TryGetProperty("state_id", out _));
+    }
+
+    [Fact]
+    public async Task AStateLookupFailureStillStartsTheGame()
+    {
+        Link();
+        _romm.PicksFail = true;
+
+        var session = await Streaming().StartAsync(User, Game, Psx, CancellationToken.None);
+
+        Assert.NotEmpty(session.SessionId);
+        using var claim = JsonDocument.Parse(_romm.ClaimBody!);
+        Assert.False(claim.RootElement.TryGetProperty("state_id", out _));
+    }
+
+    [Fact]
+    public async Task TheGamePageFindsProgressInRomm()
+    {
+        Link();
+        _romm.NativePicks.Add(11);
+        _romm.States.Add((11, _now));
+
+        Assert.True(await Streaming().HasResumeAsync(User, Game.Id, Psx, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task TheGamePageFindsASaveArchiveTheClaimRestores()
+    {
+        Link();
+        // No states, but the claim restores the newest save for the emulator.
+        _romm.Saves.Add(5);
+
+        Assert.True(await Streaming().HasResumeAsync(User, Game.Id, Psx, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task TheGamePageOffersAFreshStartWithoutProgress()
+    {
+        Link();
+
+        Assert.False(await Streaming().HasResumeAsync(User, Game.Id, Psx, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task AsksARecordedLinkWithoutTheScopeToLinkAgain()
     {
         Link(scopes: new[] { "roms.read" });
@@ -341,6 +413,16 @@ public sealed class RommStreamingTests : IDisposable
 
         public int ConfigCalls { get; private set; }
 
+        public List<int> NativePicks { get; } = new();
+
+        public List<int> PickablePicks { get; } = new();
+
+        public List<(int Id, DateTime UpdatedUtc)> States { get; } = new();
+
+        public List<int> Saves { get; } = new();
+
+        public bool PicksFail { get; set; }
+
         public int Claims { get; private set; }
 
         public int Heartbeats { get; private set; }
@@ -374,6 +456,31 @@ public sealed class RommStreamingTests : IDisposable
                     return ClaimFailure is { } failure
                         ? Json(failure.Body, (HttpStatusCode)failure.Status)
                         : Json("""{ "platform": "psx", "container": "webstation-s1", "label": "Station 1", "rom_name": "Vagrant Story", "claimed_at": "2026-11-19T12:00:00Z" }""", HttpStatusCode.Accepted);
+            }
+
+            if (path.StartsWith("/api/streaming/states/", StringComparison.Ordinal))
+            {
+                return PicksFail
+                    ? Json("""{ "detail": "boom" }""", HttpStatusCode.InternalServerError)
+                    : Json(JsonSerializer.Serialize(new { native = NativePicks, pickable = PickablePicks }));
+            }
+
+            switch (path)
+            {
+                case "/api/states":
+                    return Json(JsonSerializer.Serialize(States.Select(state => new
+                    {
+                        id = state.Id,
+                        file_name = $"state-{state.Id}.state",
+                        updated_at = state.UpdatedUtc,
+                    })));
+                case "/api/saves":
+                    return Json(JsonSerializer.Serialize(Saves.Select(id => new
+                    {
+                        id,
+                        file_name = $"save-{id}.srm",
+                        updated_at = new DateTime(2026, 11, 19, 12, 0, 0, DateTimeKind.Utc),
+                    })));
             }
 
             if (SessionsGone && path.StartsWith("/api/streaming/sessions/", StringComparison.Ordinal))

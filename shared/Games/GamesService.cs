@@ -954,6 +954,12 @@ public partial class GamesService
         var stream = _romm.Streaming == null
             ? null
             : await _romm.Streaming.OfferAsync(userId, platform, cancellationToken).ConfigureAwait(false);
+        if (stream?.Label != null && userId.HasValue)
+        {
+            // A stream's progress lives in RomM, not in the plugin's save store.
+            stream.HasSave = await _romm.Streaming!.HasResumeAsync(userId.Value, game.Id, platform, cancellationToken).ConfigureAwait(false);
+        }
+
         // A stream choice only holds while the game can still stream, such as before RomM's admin
         // drops the platform's container. The app then falls back to its normal player.
         if (!string.Equals(backendOverride, EmulatorJsBackend, StringComparison.Ordinal) &&

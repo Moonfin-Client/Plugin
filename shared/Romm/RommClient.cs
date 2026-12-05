@@ -324,11 +324,41 @@ public sealed class RommClient
     /// Reserves a container for the game. RomM answers at once and launches in the background, so
     /// the room's address comes from <see cref="GetStreamStatusAsync"/> later.
     /// </summary>
-    public async Task<RommStreamClaim> ClaimStreamAsync(int romId, CancellationToken cancellationToken)
+    /// <summary>Claims a container; <paramref name="stateId"/> asks RomM to load that state first.</summary>
+    public async Task<RommStreamClaim> ClaimStreamAsync(int romId, int? stateId, CancellationToken cancellationToken)
     {
         const string path = "/api/streaming/sessions";
-        using var document = await SendJsonAsync(HttpMethod.Post, path, new Dictionary<string, object> { ["rom_id"] = romId }, cancellationToken).ConfigureAwait(false);
+        var body = new Dictionary<string, object> { ["rom_id"] = romId };
+        if (stateId.HasValue)
+        {
+            body["state_id"] = stateId.Value;
+        }
+
+        using var document = await SendJsonAsync(HttpMethod.Post, path, body, cancellationToken).ConfigureAwait(false);
         return RommParser.ParseStreamClaim(document.RootElement) ?? throw new RommRequestException(502, path);
+    }
+
+    /// <summary>Which of a rom's states the claim would resume as they are, and which it can import.</summary>
+    public async Task<RommStatePicks> GetStreamStatePicksAsync(int romId, CancellationToken cancellationToken)
+    {
+        using var document = await GetJsonAsync($"/api/streaming/states/{romId}", cancellationToken).ConfigureAwait(false);
+        return RommParser.ParseStatePicks(document.RootElement);
+    }
+
+    /// <summary>The current user's states for a rom.</summary>
+    public async Task<IReadOnlyList<RommAsset>> ListStatesAsync(int romId, CancellationToken cancellationToken)
+    {
+        using var document = await GetJsonAsync($"/api/states?rom_id={romId}", cancellationToken).ConfigureAwait(false);
+        return RommParser.ParseAssets(document.RootElement);
+    }
+
+    /// <summary>Whether RomM holds a save archive the claim restores for <paramref name="emulator"/>.</summary>
+    public async Task<bool> HasSavesAsync(int romId, string emulator, CancellationToken cancellationToken)
+    {
+        var path = $"/api/saves?rom_id={romId}" +
+            (emulator.Length == 0 ? string.Empty : $"&emulator={Uri.EscapeDataString(emulator)}");
+        using var document = await GetJsonAsync(path, cancellationToken).ConfigureAwait(false);
+        return RommParser.ParseAssets(document.RootElement).Count > 0;
     }
 
     public async Task<RommStreamStatus> GetStreamStatusAsync(string platform, CancellationToken cancellationToken)
