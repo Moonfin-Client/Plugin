@@ -68,7 +68,7 @@ public sealed class MoonfinThemeValidator
         ["topNavbarStyle"] = ["classic", "tabline", "atlas"],
         ["sidebarStyle"] = ["classic", "reel", "mosaic"],
         ["bottomNavbarStyle"] = ["dock", "split", "strip"],
-        ["detailScreenStyle"] = ["classic", "modern", "spotlight", "nouveau", "minimalist", "stage", "premiere", "quickLook", "frost"],
+        ["detailScreenStyle"] = ["classic", "modern", "spotlight", "nouveau", "minimalist", "stage", "premiere", "quickLook", "frost", "marquee"],
         ["homeRowsStyle"] = ["v1", "v2", "carousel"],
         ["libraryStyle"] = ["classic", "modern", "docked"],
         ["musicLibraryStyle"] = ["classic", "quickAccess", "immersive"],

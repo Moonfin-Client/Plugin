@@ -62,7 +62,7 @@ namespace Emby.Plugins.Moonfin.Services
             ["topNavbarStyle"] = new[] { "classic", "tabline", "atlas" },
             ["sidebarStyle"] = new[] { "classic", "reel", "mosaic" },
             ["bottomNavbarStyle"] = new[] { "dock", "split", "strip" },
-            ["detailScreenStyle"] = new[] { "classic", "modern", "spotlight", "nouveau", "minimalist", "stage", "premiere", "quickLook", "frost" },
+            ["detailScreenStyle"] = new[] { "classic", "modern", "spotlight", "nouveau", "minimalist", "stage", "premiere", "quickLook", "frost", "marquee" },
             ["homeRowsStyle"] = new[] { "v1", "v2", "carousel" },
             ["libraryStyle"] = new[] { "classic", "modern", "docked" },
             ["musicLibraryStyle"] = new[] { "classic", "quickAccess", "immersive" },

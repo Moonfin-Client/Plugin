@@ -58,7 +58,7 @@ var (
 		{"topNavbarStyle", []string{"classic", "tabline", "atlas"}},
 		{"sidebarStyle", []string{"classic", "reel", "mosaic"}},
 		{"bottomNavbarStyle", []string{"dock", "split", "strip"}},
-		{"detailScreenStyle", []string{"classic", "modern", "spotlight", "nouveau", "minimalist", "stage", "premiere", "quickLook", "frost"}},
+		{"detailScreenStyle", []string{"classic", "modern", "spotlight", "nouveau", "minimalist", "stage", "premiere", "quickLook", "frost", "marquee"}},
 		{"homeRowsStyle", []string{"v1", "v2", "carousel"}},
 		{"libraryStyle", []string{"classic", "modern", "docked"}},
 		{"musicLibraryStyle", []string{"classic", "quickAccess", "immersive"}},
