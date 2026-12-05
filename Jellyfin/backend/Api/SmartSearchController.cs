@@ -1,5 +1,6 @@
 using System.Net.Mime;
 using System.Text.Json.Nodes;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Model.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -108,7 +109,7 @@ public class SmartSearchController : ControllerBase
             }
 
             // The same show in two libraries would otherwise fill two cards with one title.
-            if (!shown.Add($"{hit.Entry.Kind}|{item.Name}|{item.ProductionYear}"))
+            if (!shown.Add($"{hit.Entry.Kind}|{(item as Episode)?.SeriesName}|{item.ParentIndexNumber}|{item.IndexNumber}|{item.Name}|{item.ProductionYear}"))
             {
                 continue;
             }

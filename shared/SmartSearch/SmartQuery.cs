@@ -21,6 +21,7 @@ public sealed class SmartQuery
     public const string MusicAlbum = "MusicAlbum";
     public const string Person = "Person";
     public const string Book = "Book";
+    public const string Episode = "Episode";
 
     private static readonly Dictionary<string, string[]> KindWords = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
@@ -37,10 +38,13 @@ public sealed class SmartQuery
         ["actresses"] = new[] { Person }, ["director"] = new[] { Person }, ["directors"] = new[] { Person },
         ["book"] = new[] { Book }, ["books"] = new[] { Book }, ["novel"] = new[] { Book }, ["novels"] = new[] { Book },
         ["audiobook"] = new[] { Book }, ["audiobooks"] = new[] { Book },
+        ["episode"] = new[] { Episode }, ["episodes"] = new[] { Episode },
     };
 
     private static readonly Regex Decade = new Regex(
         @"\b(?:(early|mid|late)[\s-]+)?(?:the\s+)?(?:'|’)?((?:19|20)?\d)0s\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static readonly Regex EpisodeNumber = new Regex(@"^(?:\d+|[ivx]+)$", RegexOptions.Compiled);
 
     private static readonly Regex PlayedBy = new Regex(@"\bwho (played|plays|voiced|voices)\b|\b(played|voiced) by\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
@@ -92,9 +96,15 @@ public sealed class SmartQuery
         query.ReadYears(today);
 
         var words = Words(query.Text);
-        foreach (var word in words)
+        for (var i = 0; i < words.Count; i++)
         {
-            if (KindWords.TryGetValue(word, out var kinds))
+            // "star wars episode iv" is a movie title, not a request for episodes.
+            if (words[i] is "episode" or "episodes" && i + 1 < words.Count && EpisodeNumber.IsMatch(words[i + 1]))
+            {
+                continue;
+            }
+
+            if (KindWords.TryGetValue(words[i], out var kinds))
             {
                 query.Kinds.UnionWith(kinds);
             }
