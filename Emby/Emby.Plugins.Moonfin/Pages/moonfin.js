@@ -7060,6 +7060,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         // What the admin confirmed, even if the box changes while the save runs.
         var resetTailored = reset && state.resetTailored;
         var userIds = state.users === 'all' ? null : state.pickedUsers.slice();
+        var reload = false;
 
         var button = view.querySelector('#ApplyDefaultsBtn');
         button.disabled = true;
@@ -7086,7 +7087,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     ? 'Reset ' + plural(users, 'user') + '.' + (payload.orphansDeleted ? ' Removed settings for ' + plural(payload.orphansDeleted, 'deleted user') + '.' : '')
                     : 'Applied the defaults to ' + plural(users, 'user') + '.')
                     + (payload.tailoredKept ? ' Kept ' + plural(payload.tailoredKept, 'tailored setting') + '.' : ''));
-                reloadEditedUser(view, userIds);
+                reload = true;
             })
             .catch(function(error) {
                 showActionResult(view, 'apply', false, error && error.message ? error.message : 'Request failed. Check the server log.');
@@ -7094,6 +7095,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             .finally(function() {
                 loading.hide();
                 renderActionsCard(view, 'apply');
+                // After the action's own spinner, so the reload shows its own.
+                if (reload) reloadEditedUser(view, userIds);
             });
     }
 
@@ -7108,6 +7111,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             : 'Copy ' + from + '\'s settings onto ' + to + '?\n\nEach copied setting replaces their own choice. Everything else they chose stays.';
         if (!window.confirm(message)) return;
         var toUserIds = state.to.slice();
+        var reload = false;
 
         var button = view.querySelector('#CopySettingsBtn');
         button.disabled = true;
@@ -7128,7 +7132,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             .then(function(payload) {
                 var users = payload.usersAffected || 0;
                 showActionResult(view, 'copy', true, 'Copied ' + from + '\'s settings to ' + plural(users, 'user') + '.');
-                reloadEditedUser(view, toUserIds);
+                reload = true;
             })
             .catch(function(error) {
                 showActionResult(view, 'copy', false, error && error.message ? error.message : 'Request failed. Check the server log.');
@@ -7136,6 +7140,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             .finally(function() {
                 loading.hide();
                 renderActionsCard(view, 'copy');
+                // After the action's own spinner, so the reload shows its own.
+                if (reload) reloadEditedUser(view, toUserIds);
             });
     }
 

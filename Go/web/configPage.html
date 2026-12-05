@@ -14104,6 +14104,7 @@
                     // What the admin confirmed, even if the box changes while the save runs.
                     var resetTailored = reset && state.resetTailored;
                     var userIds = state.users === 'all' ? null : state.pickedUsers.slice();
+                    var reload = false;
 
                     var button = document.querySelector('#ApplyDefaultsBtn');
                     button.disabled = true;
@@ -14130,7 +14131,7 @@
                                 ? 'Reset ' + plural(users, 'user') + '.' + (payload.orphansDeleted ? ' Removed settings for ' + plural(payload.orphansDeleted, 'deleted user') + '.' : '')
                                 : 'Applied the defaults to ' + plural(users, 'user') + '.')
                                 + (payload.tailoredKept ? ' Kept ' + plural(payload.tailoredKept, 'tailored setting') + '.' : ''));
-                            reloadEditedUser(userIds);
+                            reload = true;
                         })
                         .catch(function(error) {
                             showActionResult('apply', false, error && error.message ? error.message : 'Request failed. Check the server log.');
@@ -14138,6 +14139,8 @@
                         .finally(function() {
                             Dashboard.hideLoadingMsg();
                             renderActionsCard('apply');
+                            // After the action's own spinner, so the reload shows its own.
+                            if (reload) reloadEditedUser(userIds);
                         });
                 }
 
@@ -14152,6 +14155,7 @@
                         : 'Copy ' + from + '\'s settings onto ' + to + '?\n\nEach copied setting replaces their own choice. Everything else they chose stays.';
                     if (!window.confirm(message)) return;
                     var toUserIds = state.to.slice();
+                    var reload = false;
 
                     var button = document.querySelector('#CopySettingsBtn');
                     button.disabled = true;
@@ -14172,7 +14176,7 @@
                         .then(function(payload) {
                             var users = payload.usersAffected || 0;
                             showActionResult('copy', true, 'Copied ' + from + '\'s settings to ' + plural(users, 'user') + '.');
-                            reloadEditedUser(toUserIds);
+                            reload = true;
                         })
                         .catch(function(error) {
                             showActionResult('copy', false, error && error.message ? error.message : 'Request failed. Check the server log.');
@@ -14180,6 +14184,8 @@
                         .finally(function() {
                             Dashboard.hideLoadingMsg();
                             renderActionsCard('copy');
+                            // After the action's own spinner, so the reload shows its own.
+                            if (reload) reloadEditedUser(toUserIds);
                         });
                 }
 

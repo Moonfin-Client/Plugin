@@ -502,9 +502,9 @@ public class MoonfinSettingsService
                 ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 : CustomHomeSectionIds(existingProfile);
 
-            // A tailored setting the user changes in the app is theirs again, and so is each one a copy writes.
+            // A tailored setting the user changes in the app is theirs again.
             var name = profileName.ToLowerInvariant();
-            var changed = untailor ? SentKeys(profile) : fromAdmin ? new List<string>() : UserChanged(settings, name, existingProfile, profile);
+            var changed = fromAdmin ? new List<string>() : UserChanged(settings, name, existingProfile, profile);
             // Only a Global change compares the device copies with Global's old values.
             var globalBefore = name == "global" && changed.Count > 0 && settings.Global != null ? CloneProfile(settings.Global) : null;
 
@@ -533,6 +533,14 @@ public class MoonfinSettingsService
 
             var savedProfile = existingProfile ?? profile;
             TakeOver(settings, name, changed, globalBefore);
+            // A copied value is the other user's, so it isn't tailored for this one on that profile.
+            if (untailor)
+            {
+                foreach (var key in SentKeys(profile))
+                {
+                    MarkTailored(settings, name, key, false);
+                }
+            }
 
             // Update metadata
             StripServerWideKeys(settings);

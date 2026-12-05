@@ -716,29 +716,18 @@ func (s *Server) handleCopySettings(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 		}
-		for _, p := range settings.Profiles {
-			c, ok := copies[p]
-			if !ok {
-				continue
-			}
-			var globalBefore M
-			if p == "global" {
-				globalBefore, _ = target["global"].(M)
-				globalBefore = clone(globalBefore)
-			}
+		for p, c := range copies {
 			if req.Replace {
 				target = settings.ReplaceProfile(target, p, clone(c), "admin-copy", serverKeys(cfg), time.Now())
 			} else {
 				target = settings.SaveProfile(target, p, clone(c), "admin-copy", serverKeys(cfg), time.Now())
 			}
-			// A copied value is the other user's, so it isn't tailored for this one any more.
-			sent := make([]string, 0, len(c))
+			// A copied value is the other user's, so it isn't tailored for this one on that profile.
 			for k, v := range c {
 				if v != nil {
-					sent = append(sent, k)
+					settings.MarkTailored(target, p, k, false)
 				}
 			}
-			settings.TakeOver(target, p, sent, globalBefore)
 		}
 		raw, err := json.Marshal(target)
 		if err != nil {
