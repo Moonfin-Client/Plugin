@@ -173,8 +173,13 @@ func TestBadgeRoutes(t *testing.T) {
 	host.Catalog = catalog
 	s := NewServer("1.2.3", host)
 
-	if _, got := call(t, s, userMain, "GET", "/Moonfin/PosterBadges/Items", "", map[string]any{"ids": "1"}); got["enabled"] != false {
-		t.Fatalf("no rules: %v", got)
+	_, none := call(t, s, userMain, "GET", "/Moonfin/PosterBadges/Items", "", map[string]any{"ids": "1"})
+	if none["enabled"] != false {
+		t.Fatalf("no rules: %v", none)
+	}
+	// With no rules the default look still goes out.
+	if look, _ := none["defaults"].(map[string]any); look["style"] != "solid" || look["shape"] != "rounded" {
+		t.Errorf("no rules, defaults: %v", none["defaults"])
 	}
 
 	config, _ := json.Marshal(M{
@@ -183,7 +188,7 @@ func TestBadgeRoutes(t *testing.T) {
 			{"Label": "No German", "Enabled": true, "Conditions": []M{{"Field": "Audio.Language", "Match": "none", "Operator": "is", "Value": "ger"}}},
 			{"Label": "Desktop", "Enabled": true, "Preset": "4k", "Profiles": []string{"desktop"}},
 		},
-		"PosterBadgeDefaults": M{"MaxPerCorner": 3},
+		"PosterBadgeDefaults": M{"MaxPerCorner": 3, "Style": "dark", "Shape": "pill"},
 	})
 	if code, _ := call(t, s, adminMain, "POST", "/Moonfin/Admin/Configuration", string(config), nil); code != http.StatusNoContent {
 		t.Fatalf("save: %d", code)
@@ -192,6 +197,10 @@ func TestBadgeRoutes(t *testing.T) {
 	_, got := call(t, s, userMain, "GET", "/Moonfin/PosterBadges/Items", "", map[string]any{"ids": "1, 2,1,9", "profile": "tv"})
 	if got["enabled"] != true || got["maxPerCorner"] != 3.0 || got["version"] == "" {
 		t.Fatalf("answer: %v", got)
+	}
+	look, _ := got["defaults"].(map[string]any)
+	if look["style"] != "dark" || look["shape"] != "pill" || look["size"] != "medium" || look["opacity"] != 100.0 {
+		t.Errorf("defaults: %v", got["defaults"])
 	}
 	items := got["items"].(map[string]any)
 	if len(items) != 1 || len(items["1"].([]any)) != 2 {
@@ -221,10 +230,15 @@ func TestBadgeRoutes(t *testing.T) {
 
 func TestBadgeItemsOnAHostWithoutFiles(t *testing.T) {
 	s := newTestServer()
-	config := `{"PosterBadgeRules":[{"Label":"4K","Preset":"4k","Enabled":true}]}`
+	config := `{"PosterBadgeRules":[{"Label":"4K","Preset":"4k","Enabled":true}],"PosterBadgeDefaults":{"Style":"dark","Shape":"pill"}}`
 	call(t, s, adminMain, "POST", "/Moonfin/Admin/Configuration", config, nil)
-	if _, got := call(t, s, userMain, "GET", "/Moonfin/PosterBadges/Items", "", map[string]any{"ids": "1"}); got["enabled"] != false {
+	_, got := call(t, s, userMain, "GET", "/Moonfin/PosterBadges/Items", "", map[string]any{"ids": "1"})
+	if got["enabled"] != false {
 		t.Errorf("Silo can't read files, so it has no labels: %v", got)
+	}
+	// Silo has no labels but still sends the admin's look.
+	if look, _ := got["defaults"].(map[string]any); look["style"] != "dark" || look["shape"] != "pill" {
+		t.Errorf("Silo defaults: %v", got["defaults"])
 	}
 }
 
