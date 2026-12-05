@@ -128,6 +128,37 @@ public sealed class RommSnapshot
     public RommGame? FindGame(int id) => _gamesById.TryGetValue(id, out var game) ? game : null;
 
     /// <summary>
+    /// A view of this snapshot with only the given ROM ids, and the platforms that still
+    /// have a visible game. The game objects are shared; only the lists and indexes are new.
+    /// </summary>
+    public RommSnapshot Filter(ISet<int> visibleRomIds)
+    {
+        var games = new List<RommGame>();
+        var platformIds = new HashSet<int>();
+        foreach (var game in Games)
+        {
+            if (!visibleRomIds.Contains(game.Id))
+            {
+                continue;
+            }
+
+            games.Add(game);
+            platformIds.Add(game.PlatformId);
+        }
+
+        var platforms = new List<RommPlatform>();
+        foreach (var platform in Platforms)
+        {
+            if (platformIds.Contains(platform.Id))
+            {
+                platforms.Add(platform);
+            }
+        }
+
+        return new RommSnapshot(platforms, games, DateTime.UtcNow);
+    }
+
+    /// <summary>
     /// A fingerprint of what clients can see, so a refresh that changed nothing doesn't
     /// trigger an artwork pass.
     /// </summary>

@@ -109,6 +109,18 @@ public sealed class RommClient
     }
 
     /// <summary>
+    /// The ROM ids this token can see, as RomM's own visibility filter computes them. Null when
+    /// the server predates the id index, so the caller can fall back to its own listing.
+    /// </summary>
+    public async Task<HashSet<int>?> VisibleRomIdsAsync(CancellationToken cancellationToken)
+    {
+        using var document = await GetJsonAsync(
+            "/api/roms?with_rom_id_index=true&limit=1",
+            cancellationToken).ConfigureAwait(false);
+        return RommParser.ParseRomIdIndex(document.RootElement);
+    }
+
+    /// <summary>
     /// Checks the address and token the way the admin page needs: the server's version from the
     /// open heartbeat, then a platform listing, which fails when the token is wrong.
     /// </summary>

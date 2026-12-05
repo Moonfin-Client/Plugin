@@ -157,6 +157,31 @@ public static class RommParser
         return result;
     }
 
+    /// <summary>
+    /// The ids in a listing's <c>rom_id_index</c>, or null when the server didn't send one
+    /// (an older RomM that only pages the full listing).
+    /// </summary>
+    public static HashSet<int>? ParseRomIdIndex(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("rom_id_index", out var index) ||
+            index.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var ids = new HashSet<int>();
+        foreach (var item in index.EnumerateArray())
+        {
+            if (item.TryGetInt32(out var id))
+            {
+                ids.Add(id);
+            }
+        }
+
+        return ids;
+    }
+
     private static RommGame? ParseRom(JsonElement rom, IReadOnlyDictionary<int, RommPlatform> platforms, RommFileRules rules)
     {
         var id = Int(rom, "id");

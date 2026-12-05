@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Net.Http;
 using System.Threading;
@@ -56,8 +57,13 @@ public sealed class RommSource
     private readonly Func<CancellationToken, Task<ICollection<string>>>? _streamableSlugs;
     private readonly object _gate = new object();
     private readonly ConcurrentDictionary<Guid, RommSource> _userSources = new ConcurrentDictionary<Guid, RommSource>();
+    private readonly RommInventory? _sharedInventory;
+    private readonly Func<RommSettings, CancellationToken, Task<HashSet<int>?>>? _visibleRomIds;
     private string? _inventorySignature;
     private RommInventory? _inventory;
+    private RommInventory? _userInventory;
+    private Action? _sharedChangedHandler;
+    private string? _userSourcesSignature;
 
     /// <param name="settings">Read on every call, so a saved change applies right away.</param>
     /// <param name="httpClient">Hands out the HttpClient each RomM call uses.</param>
@@ -65,19 +71,25 @@ public sealed class RommSource
     /// <param name="loadOverride">Replaces the RomM listing, for tests.</param>
     /// <param name="accountsFolder">Where users' own RomM links are kept. Without it everyone uses the admin's token.</param>
     /// <param name="streamableSlugs">The platforms the deployment streams, for a user source without a streaming service of its own.</param>
+    /// <param name="sharedInventory">The admin snapshot a linked user's view filters; null for the admin source.</param>
+    /// <param name="visibleRomIds">Fetches the ROM ids RomM lets this user see; null when there is no user view.</param>
     public RommSource(
         Func<RommSettings?> settings,
         Func<HttpClient> httpClient,
         RommFileRules rules,
         Func<RommSettings, CancellationToken, Task<RommSnapshot>>? loadOverride = null,
         string? accountsFolder = null,
-        Func<CancellationToken, Task<ICollection<string>>>? streamableSlugs = null)
+        Func<CancellationToken, Task<ICollection<string>>>? streamableSlugs = null,
+        RommInventory? sharedInventory = null,
+        Func<RommSettings, CancellationToken, Task<HashSet<int>?>>? visibleRomIds = null)
     {
         _settings = settings;
         _httpClient = httpClient;
         _rules = rules;
         _loadOverride = loadOverride;
         _streamableSlugs = streamableSlugs;
+        _sharedInventory = sharedInventory;
+        _visibleRomIds = visibleRomIds;
         Accounts = accountsFolder == null ? null : new RommAccounts(settings, httpClient, accountsFolder);
         Streaming = Accounts == null ? null : new RommStreaming(this, httpClient);
     }
@@ -157,6 +169,14 @@ public sealed class RommSource
             return this;
         }
 
+        // A changed admin token starts a new shared inventory, so cached user views must go.
+        var signature = Settings?.Signature;
+        if (!string.Equals(_userSourcesSignature, signature, StringComparison.Ordinal))
+        {
+            _userSources.Clear();
+            _userSourcesSignature = signature;
+        }
+
         return _userSources.GetOrAdd(userId.Value, id => new RommSource(
             () =>
             {
@@ -169,7 +189,13 @@ public sealed class RommSource
             _loadOverride,
             // The platforms the deployment streams belong to the server, not to the person
             // reading the library; their own token decides what they may play, not what is listed.
-            streamableSlugs: StreamableSlugsAsync));
+            streamableSlugs: StreamableSlugsAsync,
+            // The file listing is the admin's; RomM's own visibility index says which of those
+            // ids this user may see, and their token is used for every action.
+            sharedInventory: CurrentInventory(),
+            visibleRomIds: (settings, cancellationToken) =>
+                new RommClient(_httpClient(), settings.BaseUrl, settings.Token)
+                    .VisibleRomIdsAsync(cancellationToken)));
     }
 
     public RommClient? CreateClient()
@@ -314,6 +340,48 @@ public sealed class RommSource
 
         lock (_gate)
         {
+            if (_sharedInventory != null)
+            {
+                if (_userInventory != null &&
+                    string.Equals(_inventorySignature, settings.Signature, StringComparison.Ordinal))
+                {
+                    return _userInventory;
+                }
+
+                var shared = _sharedInventory;
+                var userInventory = new RommInventory(async cancellationToken =>
+                {
+                    var sharedSnapshot = await SharedSnapshotAsync(shared, cancellationToken).ConfigureAwait(false);
+                    if (sharedSnapshot == null)
+                    {
+                        throw new InvalidOperationException("The shared RomM inventory could not be loaded.");
+                    }
+
+                    var visible = _visibleRomIds == null
+                        ? null
+                        : await _visibleRomIds(settings, cancellationToken).ConfigureAwait(false);
+                    if (visible == null)
+                    {
+                        // RomM without the id index: keep the per-user listing as a compatibility path.
+                        return await LoadAsync(settings, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    return sharedSnapshot.Filter(visible);
+                });
+                userInventory.Changed += () => Changed?.Invoke();
+                // A new admin snapshot changes the filtered view even when the ids did not.
+                if (_sharedChangedHandler != null)
+                {
+                    shared.Changed -= _sharedChangedHandler;
+                }
+
+                _sharedChangedHandler = () => userInventory.StartRefresh();
+                shared.Changed += _sharedChangedHandler;
+                _userInventory = userInventory;
+                _inventorySignature = settings.Signature;
+                return userInventory;
+            }
+
             if (_inventory == null || !string.Equals(_inventorySignature, settings.Signature, StringComparison.Ordinal))
             {
                 var inventory = new RommInventory(cancellationToken => _loadOverride != null
@@ -326,5 +394,31 @@ public sealed class RommSource
 
             return _inventory;
         }
+    }
+
+    /// <summary>
+    /// Waits for the shared admin snapshot, starting its first load if needed. The admin load
+    /// has its own timeout; a recent failure backs off, so the user view reports no games and
+    /// tries again rather than blocking.
+    /// </summary>
+    private static async Task<RommSnapshot?> SharedSnapshotAsync(
+        RommInventory shared,
+        CancellationToken cancellationToken)
+    {
+        var snapshot = shared.Current;
+        if (snapshot != null)
+        {
+            return snapshot;
+        }
+
+        var pending = shared.StartRefresh();
+        if (pending != null)
+        {
+            await pending.ConfigureAwait(false);
+            return shared.Current;
+        }
+
+        await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken).ConfigureAwait(false);
+        return shared.Current;
     }
 }
