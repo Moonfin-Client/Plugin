@@ -71,7 +71,7 @@ type Server struct {
 	ext      external
 
 	web           fs.FS
-	webTag        string
+	webDate       string
 	webServer     string
 	webPluginMode bool
 
@@ -112,7 +112,7 @@ func NewServer(version string, h Host) *Server {
 	if s.web == nil {
 		s.web = bundledWeb()
 	}
-	s.webTag = bundleTag(s.web)
+	s.webDate = bundleDate(s.web)
 	s.notify.on = h.Notify
 	s.smart.helper = h.SmartSearch
 	s.anime = newAnimeMarkers(h.AnimeDir, h.Catalog)
