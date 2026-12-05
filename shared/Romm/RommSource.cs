@@ -75,9 +75,13 @@ public sealed class RommSource
         _rules = rules;
         _loadOverride = loadOverride;
         Accounts = accountsFolder == null ? null : new RommAccounts(settings, httpClient, accountsFolder);
+        Favorites = Accounts == null ? null : new RommFavorites(this);
     }
 
     public RommAccounts? Accounts { get; }
+
+    /// <summary>The users' RomM favorites. Needs their own links, so null without them.</summary>
+    public RommFavorites? Favorites { get; }
 
     /// <summary>Raised when a RomM load changed the games clients see.</summary>
     public event Action? Changed;
