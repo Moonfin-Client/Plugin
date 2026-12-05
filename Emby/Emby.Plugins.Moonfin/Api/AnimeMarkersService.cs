@@ -112,7 +112,12 @@ namespace Emby.Plugins.Moonfin.Api
             Diagnostics.Write($"  series=\"{series.Name}\" filler={fillerEnabled} audio={audioEnabled}");
 
             var result = new SeriesMarkerResult();
-            if (fillerEnabled)
+            if (fillerEnabled && !Resolver.IsInLibrarySelection(series))
+            {
+                // The selection keeps the nightly scan to the chosen libraries.
+                Diagnostics.Write("  filler skipped: this series is not in a selected library");
+            }
+            else if (fillerEnabled)
             {
                 try
                 {
