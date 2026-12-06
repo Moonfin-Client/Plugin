@@ -74,10 +74,37 @@ public class RommInventoryTests
         Assert.Equal(1, loads);
     }
 
-    private static RommSnapshot Snapshot(string updatedAt)
+    [Fact]
+    public async Task ACachedSnapshotServesTheFirstReadAndRefreshesBehindIt()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"romm-cache-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var store = RommSnapshotStore.ForSettings(folder, "http://romm.test:8080\nrmm_abc");
+            store.Save(Snapshot("cached", DateTime.UtcNow.AddHours(-1)));
+
+            var inventory = new RommInventory(
+                _ => Task.FromResult(Snapshot("fresh")),
+                store: store);
+
+            Assert.Equal("cached", inventory.Current!.Games.Single().UpdatedAt);
+            var first = inventory.Get();
+            Assert.Equal("cached", first!.Games.Single().UpdatedAt);
+
+            await inventory.StartRefresh()!;
+            Assert.Equal("fresh", inventory.Current!.Games.Single().UpdatedAt);
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    private static RommSnapshot Snapshot(string updatedAt, DateTime? loadedUtc = null)
     {
         var platform = new RommPlatform { Id = 10, SystemId = "SNES", Name = "SNES", Core = "snes" };
         var game = new RommGame { Id = 1, PlatformId = 10, UpdatedAt = updatedAt, Rom = new RommFile { Id = 2 } };
-        return new RommSnapshot(new[] { platform }, new[] { game }, DateTime.UtcNow);
+        return new RommSnapshot(new[] { platform }, new[] { game }, loadedUtc ?? DateTime.UtcNow);
     }
 }
