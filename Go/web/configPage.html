@@ -7231,7 +7231,7 @@
             ];
 
             // Fallback pickers leave auto out because an empty value already means no fallback.
-            function fillLanguageSelect(selector, excludeAuto) {
+            function fillLanguageSelect(selector, excludeAuto, includeOriginal) {
                 var select = document.querySelector(selector);
                 if (!select || select.dataset.filled) return;
                 select.dataset.filled = 'true';
@@ -7242,6 +7242,9 @@
                     var label = LANGUAGE_OPTIONS[i][1];
                     html += '<option value="' + esc(code) + '">'
                         + esc(code === 'auto' ? label : label + ' (' + code + ')') + '</option>';
+                    if (code === 'auto' && includeOriginal) {
+                        html += '<option value="originallanguage">Original Language</option>';
+                    }
                 }
                 select.innerHTML = html;
             }
@@ -12017,7 +12020,7 @@
                     setSelectValue('#DefaultControlsHideDelay', defaults.controlsHideDelay != null ? String(defaults.controlsHideDelay) : '', 'Configured delay');
                     setSelectValue('#DefaultHdrControlsDimming', defaults.hdrControlsDimming != null ? String(defaults.hdrControlsDimming) : '', 'Configured dimming');
 
-                    fillLanguageSelect('#DefaultDefaultAudioLanguage');
+                    fillLanguageSelect('#DefaultDefaultAudioLanguage', false, true);
                     fillLanguageSelect('#DefaultDefaultSubtitleLanguage');
                     fillLanguageSelect('#DefaultFallbackAudioLanguage', true);
                     fillLanguageSelect('#DefaultFallbackSubtitleLanguage', true);
