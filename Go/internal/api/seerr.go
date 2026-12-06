@@ -162,6 +162,23 @@ func (s *Server) handleSeerrLogin(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, M{"error": "authToken is required"})
 			return
 		}
+		// The token decides which Seerr account signs in, so it has to be the
+		// caller's own. plex.tv is asked before Seerr sees the token, because
+		// Seerr doesn't say which Plex account it signed in.
+		owner, err := s.plexTokenOwnerOf(ctx, body.AuthToken)
+		if errors.Is(err, ErrSignedOut) {
+			writeJSON(w, http.StatusUnauthorized, M{"error": "Plex doesn't accept that sign-in. Sign in to Plex again.", "success": false})
+			return
+		}
+		if err != nil {
+			slog.WarnContext(ctx, "couldn't check whose Plex token this is", "user", caller.UserID, "error", err)
+			writeJSON(w, http.StatusBadGateway, M{"error": "Couldn't check the Plex account with plex.tv. Try again.", "success": false})
+			return
+		}
+		if owner != caller.UserID {
+			writeJSON(w, http.StatusForbidden, M{"error": "That Plex account isn't the one signed in to Moonbase.", "success": false})
+			return
+		}
 		endpoint, payload = "auth/plex", M{"authToken": body.AuthToken}
 	case "local":
 		if body.Username == "" {
@@ -180,8 +197,9 @@ func (s *Server) handleSeerrLogin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, M{"error": err.Error(), "success": false})
 		return
 	}
-	// The token decides which Seerr account signs in, so it has to be the caller's own.
-	if endpoint == "auth/plex" && user.PlexID != caller.UserID {
+	// Seerr filters plexId out of its answer, so it's usually 0. When it does
+	// send one, it has to match too.
+	if endpoint == "auth/plex" && user.PlexID != 0 && user.PlexID != caller.UserID {
 		seerrSignOut(ctx, cfg.SeerrURL, session)
 		writeJSON(w, http.StatusForbidden, M{"error": "That Plex account isn't the one signed in to Moonbase.", "success": false})
 		return
@@ -196,6 +214,15 @@ func (s *Server) handleSeerrLogin(w http.ResponseWriter, r *http.Request) {
 		"success": true, "seerrUserId": session.SeerrUserID, "displayName": session.DisplayName,
 		"avatar": session.Avatar, "permissions": session.Permissions,
 	})
+}
+
+var errNoPlexTokenOwner = errors.New("this host can't look up Plex tokens")
+
+func (s *Server) plexTokenOwnerOf(ctx context.Context, token string) (int, error) {
+	if s.plexTokenOwner == nil {
+		return 0, errNoPlexTokenOwner
+	}
+	return s.plexTokenOwner(ctx, token)
 }
 
 func (s *Server) handleSeerrStatus(w http.ResponseWriter, r *http.Request) {

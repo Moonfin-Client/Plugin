@@ -43,6 +43,11 @@ type Host struct {
 	// SeerrPlexLogin lets callers sign in to Seerr with their Plex account,
 	// since UserID is their plex.tv account id.
 	SeerrPlexLogin bool
+	// PlexTokenOwner says whose plex.tv account a Plex token belongs to. The
+	// Seerr Plex sign-in uses it to check that the token is the caller's own,
+	// since Seerr leaves plexId out of what it sends back. Nil refuses Plex
+	// sign-ins.
+	PlexTokenOwner func(ctx context.Context, token string) (int, error)
 	// Notify holds the settings stream open and sends phone pushes. Silo
 	// buffers each plugin response, so it leaves this off.
 	Notify bool
@@ -95,6 +100,7 @@ type Server struct {
 	// seerrMu guards the stored Seerr sessions.
 	seerrMu        sync.Mutex
 	seerrPlexLogin bool
+	plexTokenOwner func(context.Context, string) (int, error)
 
 	notify      notifier
 	remindersMu sync.Mutex
@@ -108,7 +114,8 @@ func NewServer(version string, h Host) *Server {
 	}
 	s := &Server{version: version, name: h.Name, backURL: h.AdminBackURL, kv: h.KV, catalog: h.Catalog,
 		identify: h.Identify, flagsDir: h.FlagsDir, pins: h.Pins, mux: http.NewServeMux(), ext: newExternal(), arrCache: ttlCache{m: map[string]cached{}},
-		web: h.Web, webServer: h.WebServer, webPluginMode: h.WebPluginMode, seerrPlexLogin: h.SeerrPlexLogin}
+		web: h.Web, webServer: h.WebServer, webPluginMode: h.WebPluginMode, seerrPlexLogin: h.SeerrPlexLogin,
+		plexTokenOwner: h.PlexTokenOwner}
 	if s.web == nil {
 		s.web = bundledWeb()
 	}
