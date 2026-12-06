@@ -20,7 +20,8 @@ public sealed class GameLibraryAccessFilterTests
 
     private static readonly GameLibraryAccess ChildAccess = new(
         userId => userId == Child ? "child" : null,
-        (libraryId, _) => libraryId == SharedLibrary);
+        libraryId => new object[] { libraryId },
+        (folder, _) => (string)folder == SharedLibrary);
 
     [Fact]
     public async Task HiddenLibrary_AnswersNotFoundWithoutRunningTheAction()
