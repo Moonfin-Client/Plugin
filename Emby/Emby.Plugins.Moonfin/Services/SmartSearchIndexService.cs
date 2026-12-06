@@ -16,7 +16,7 @@ namespace Emby.Plugins.Moonfin.Services
 {
     /// <summary>
     /// Feeds the shared smart search engine from this Emby library: movies, shows, the people
-    /// credited on them, music artists and albums, and books.
+    /// credited on them, music artists and albums, books and, when turned on, episodes.
     /// </summary>
     public class SmartSearchIndexService
     {
@@ -147,6 +147,14 @@ namespace Emby.Plugins.Moonfin.Services
             foreach (var book in Page(new[] { "Book" }, cancellationToken))
             {
                 library.AddBook(book.Id.ToString("N"), book.Name, book.ProductionYear ?? 0, GetPeople(book).Select(p => p.Name), book.Genres, book.Overview);
+            }
+
+            if (Plugin.Instance?.Configuration?.SmartSearchEpisodes == true)
+            {
+                foreach (var episode in Page(new[] { "Episode" }, cancellationToken).OfType<Episode>())
+                {
+                    library.AddEpisode(episode.Id.ToString("N"), episode.Name, episode.ProductionYear ?? 0, episode.SeriesName, episode.Overview);
+                }
             }
 
             return library;

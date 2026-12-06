@@ -77,6 +77,7 @@ public sealed class SmartIndex
     public const float InRangeBoost = 0.05f;
     public const float MismatchPenalty = 0.3f;
     public const float PersonPenalty = 0.15f;
+    public const float EpisodePenalty = 0.15f;
     public const float ExactTitleBoost = 0.3f;
     public const float TitleInQueryBoost = 0.1f;
     public const int MaxVotes = 40000;
@@ -237,6 +238,12 @@ public sealed class SmartIndex
             if (e.Kind == SmartQuery.Person && !aboutPeople)
             {
                 score -= PersonPenalty;
+            }
+
+            // An episode's plot outscores the movies and shows a vague query is usually after.
+            if (e.Kind == SmartQuery.Episode && !query.Kinds.Contains(SmartQuery.Episode))
+            {
+                score -= EpisodePenalty;
             }
 
             // "actor from breaking bad": a person query that names a title they're credited on.

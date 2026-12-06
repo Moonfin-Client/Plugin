@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Emby.Plugins.Moonfin.Services;
 using MediaBrowser.Common;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Net;
 using MediaBrowser.Model.Services;
 using MediaBrowser.Model.Tasks;
@@ -76,7 +77,7 @@ namespace Emby.Plugins.Moonfin.Api
                 if (item == null || (hit.Entry.Kind != SmartQuery.Person && !item.IsVisibleStandalone(user))) continue;
 
                 // The same show in two libraries would otherwise fill two cards with one title.
-                if (!shown.Add($"{hit.Entry.Kind}|{item.Name}|{item.ProductionYear}")) continue;
+                if (!shown.Add($"{hit.Entry.Kind}|{(item as Episode)?.SeriesName}|{item.ParentIndexNumber}|{item.IndexNumber}|{item.Name}|{item.ProductionYear}")) continue;
 
                 var card = SettingsService.MapItemToDto(item, user);
                 items.Add(request.Debug ? new { Card = card, hit.Score, hit.Similarity } : card);

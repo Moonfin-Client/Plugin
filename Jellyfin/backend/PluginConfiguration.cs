@@ -147,6 +147,12 @@ public class PluginConfiguration : BasePluginConfiguration, IGamesConfig
     public string SmartSearchModel { get; set; } = "english";
 
     /// <summary>
+    /// Adds TV episodes to the smart search index, so a plot like "the episode where Homer becomes a
+    /// bodyguard" finds the episode. Off by default, since big TV libraries make the build much longer.
+    /// </summary>
+    public bool SmartSearchEpisodes { get; set; }
+
+    /// <summary>
     /// Watches Live TV recordings and tags the ones that come out incomplete. The other Live TV
     /// recording settings only act while this is on.
     /// </summary>
