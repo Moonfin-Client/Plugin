@@ -59,6 +59,7 @@ public sealed class RommSource
     private readonly ConcurrentDictionary<Guid, RommSource> _userSources = new ConcurrentDictionary<Guid, RommSource>();
     private readonly RommInventory? _sharedInventory;
     private readonly Func<RommSettings, CancellationToken, Task<HashSet<int>?>>? _visibleRomIds;
+    private readonly string? _snapshotFolder;
     private string? _inventorySignature;
     private RommInventory? _inventory;
     private RommInventory? _userInventory;
@@ -73,6 +74,7 @@ public sealed class RommSource
     /// <param name="streamableSlugs">The platforms the deployment streams, for a user source without a streaming service of its own.</param>
     /// <param name="sharedInventory">The admin snapshot a linked user's view filters; null for the admin source.</param>
     /// <param name="visibleRomIds">Fetches the ROM ids RomM lets this user see; null when there is no user view.</param>
+    /// <param name="snapshotFolder">Where the admin inventory is cached; null keeps it in memory only.</param>
     public RommSource(
         Func<RommSettings?> settings,
         Func<HttpClient> httpClient,
@@ -81,7 +83,8 @@ public sealed class RommSource
         string? accountsFolder = null,
         Func<CancellationToken, Task<ICollection<string>>>? streamableSlugs = null,
         RommInventory? sharedInventory = null,
-        Func<RommSettings, CancellationToken, Task<HashSet<int>?>>? visibleRomIds = null)
+        Func<RommSettings, CancellationToken, Task<HashSet<int>?>>? visibleRomIds = null,
+        string? snapshotFolder = null)
     {
         _settings = settings;
         _httpClient = httpClient;
@@ -90,6 +93,7 @@ public sealed class RommSource
         _streamableSlugs = streamableSlugs;
         _sharedInventory = sharedInventory;
         _visibleRomIds = visibleRomIds;
+        _snapshotFolder = snapshotFolder;
         Accounts = accountsFolder == null ? null : new RommAccounts(settings, httpClient, accountsFolder);
         Streaming = Accounts == null ? null : new RommStreaming(this, httpClient);
     }
@@ -384,9 +388,14 @@ public sealed class RommSource
 
             if (_inventory == null || !string.Equals(_inventorySignature, settings.Signature, StringComparison.Ordinal))
             {
-                var inventory = new RommInventory(cancellationToken => _loadOverride != null
-                    ? _loadOverride(settings, cancellationToken)
-                    : LoadAsync(settings, cancellationToken));
+                var store = _snapshotFolder == null
+                    ? null
+                    : RommSnapshotStore.ForSettings(_snapshotFolder, settings.Signature);
+                var inventory = new RommInventory(
+                    cancellationToken => _loadOverride != null
+                        ? _loadOverride(settings, cancellationToken)
+                        : LoadAsync(settings, cancellationToken),
+                    store: store);
                 inventory.Changed += () => Changed?.Invoke();
                 _inventory = inventory;
                 _inventorySignature = settings.Signature;

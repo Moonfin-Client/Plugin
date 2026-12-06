@@ -225,6 +225,34 @@ public class RommSourceTests
         }
     }
 
+    [Fact]
+    public void ACachedSnapshotServesBeforeTheListing()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"romm-cache-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            RommSnapshotStore
+                .ForSettings(folder, "http://romm.test:8080\nrmm_abc")
+                .Save(Snapshot());
+            var source = new RommSource(
+                () => RommSettings.From("http://romm.test:8080", "rmm_abc", LibraryId),
+                () => throw new InvalidOperationException("The test serves from the cache."),
+                RommTestRules.Rules,
+                loadOverride: (_, _) => throw new InvalidOperationException("The cache should answer first."),
+                snapshotFolder: folder);
+
+            var snapshot = source.Snapshot();
+
+            Assert.NotNull(snapshot);
+            Assert.Equal(12, snapshot!.Games.Single().Id);
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
     private static RommSource Source() => new(
         () => RommSettings.From("http://romm.test:8080", "rmm_abc", LibraryId),
         () => throw new InvalidOperationException("The test loads through the override."),

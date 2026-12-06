@@ -12,6 +12,7 @@ namespace Moonfin.Romm;
 public sealed class RommInventory
 {
     private readonly Func<CancellationToken, Task<RommSnapshot>> _load;
+    private readonly RommSnapshotStore? _store;
     private readonly TimeSpan _maxAge;
     private readonly TimeSpan _retryAfterFailure;
     private readonly TimeSpan _firstLoadWait;
@@ -27,15 +28,26 @@ public sealed class RommInventory
         TimeSpan? maxAge = null,
         TimeSpan? retryAfterFailure = null,
         TimeSpan? firstLoadWait = null,
-        TimeSpan? loadTimeout = null)
+        TimeSpan? loadTimeout = null,
+        RommSnapshotStore? store = null)
     {
         _load = load;
+        _store = store;
         _maxAge = maxAge ?? TimeSpan.FromMinutes(5);
         _retryAfterFailure = retryAfterFailure ?? TimeSpan.FromSeconds(30);
         _firstLoadWait = firstLoadWait ?? TimeSpan.FromSeconds(10);
         // Each RomM request has its own timeout, so this only bounds a load that keeps answering.
         // A large library takes a while: 72,000 games is about 145 pages of 5 MB each.
         _loadTimeout = loadTimeout ?? TimeSpan.FromMinutes(15);
+
+        // The last good snapshot from disk serves the first request; it is old enough that Get
+        // starts a refresh immediately, so the library is fresh once RomM answers.
+        var persisted = store?.Load();
+        if (persisted != null)
+        {
+            _snapshot = persisted;
+            _signature = persisted.ContentSignature();
+        }
     }
 
     /// <summary>Raised after a load that changed what clients see, including the first one.</summary>
@@ -107,6 +119,17 @@ public sealed class RommInventory
             _signature = signature;
             Volatile.Write(ref _snapshot, loaded);
             LastError = null;
+            if (_store != null && (changed || !_store.Exists))
+            {
+                try
+                {
+                    _store.Save(loaded);
+                }
+                catch (Exception)
+                {
+                    // A cache write must not turn a good load into a failed one.
+                }
+            }
         }
         catch (Exception ex)
         {
