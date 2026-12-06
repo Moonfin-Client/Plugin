@@ -150,6 +150,9 @@ public sealed class RommSource
         }
 
         var snapshot = IsReady() ? Snapshot() : null;
+        var cache = _snapshotFolder == null
+            ? null
+            : RommSnapshotStore.ForSettings(_snapshotFolder, settings.Signature);
         return new
         {
             url = settings.BaseUrl,
@@ -158,6 +161,7 @@ public sealed class RommSource
             loadedUtc = snapshot?.LoadedUtc,
             platforms = snapshot?.Platforms.Count,
             games = snapshot?.Games.Count,
+            cacheBytes = cache?.SizeBytes,
             lastError = LastError,
         };
     }

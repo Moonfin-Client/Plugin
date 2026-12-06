@@ -55,6 +55,7 @@ public class RommSnapshotStoreTests
             store.Save(snapshot);
             var loaded = store.Load();
 
+            Assert.True(store.SizeBytes > 0);
             Assert.NotNull(loaded);
             Assert.Equal(snapshot.LoadedUtc, loaded!.LoadedUtc);
             var loadedPlatform = Assert.Single(loaded.Platforms);

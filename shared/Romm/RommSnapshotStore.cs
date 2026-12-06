@@ -41,6 +41,23 @@ public sealed class RommSnapshotStore
     /// <summary>Whether a cache file is present, without reading it.</summary>
     public bool Exists => File.Exists(_path);
 
+    /// <summary>The cache file's size in bytes, or null when it isn't there.</summary>
+    public long? SizeBytes
+    {
+        get
+        {
+            try
+            {
+                var file = new FileInfo(_path);
+                return file.Exists ? file.Length : null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+    }
+
     /// <summary>The last saved snapshot, or null when there is none, it is old, or it can't be read.</summary>
     public RommSnapshot? Load()
     {
