@@ -52,6 +52,10 @@ namespace Emby.Plugins.Moonfin.Api
 
         private Guid? UserId() => AuthHelpers.GetCurrentUserId(Request, _authContext);
 
+        // A library the caller can't see in Emby answers 404, the same as one that doesn't exist.
+        private bool CanSeeLibrary(string libraryId) =>
+            Plugin.Instance?.GameLibraryAccess?.CanSee(UserId(), libraryId) == true;
+
         // A user linked to RomM browses and downloads with their own RomM account.
         private RommSource? Romm() => Plugin.Instance?.Romm?.ForUser(UserId());
 
@@ -66,12 +70,14 @@ namespace Emby.Plugins.Moonfin.Api
         public object Get(GetGameLibrariesRequest request)
         {
             var games = Games();
-            if (!GamesEnabled() || games == null) return Json(Array.Empty<object>());
-            return Json(games.GetGameLibraries());
+            var access = Plugin.Instance?.GameLibraryAccess;
+            if (!GamesEnabled() || games == null || access == null) return Json(Array.Empty<object>());
+            return Json(access.Visible(UserId(), games.GetGameLibraries()));
         }
 
         public async Task<object> Get(GetGameSystemsRequest request)
         {
+            if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var artwork = Artwork();
             if (!GamesEnabled() || artwork == null) return Json(Array.Empty<object>());
 
@@ -86,6 +92,7 @@ namespace Emby.Plugins.Moonfin.Api
 
         public object Get(GetGamesRequest request)
         {
+            if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var games = Games();
             if (!GamesEnabled() || games == null) return Json(Array.Empty<object>());
             return Json(games.GetGames(request.LibraryId, request.System, UserId()));
@@ -93,6 +100,7 @@ namespace Emby.Plugins.Moonfin.Api
 
         public async Task<object> Get(GetRecentGamesRequest request)
         {
+            if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var games = Games();
             var artwork = Artwork();
             if (!GamesEnabled() || games == null || artwork == null) return Json(Array.Empty<object>());
@@ -111,6 +119,7 @@ namespace Emby.Plugins.Moonfin.Api
 
         public async Task<object> Get(GetGameDetailRequest request)
         {
+            if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var games = Games();
             if (!GamesEnabled() || games == null) return NotFound();
             var game = await games.GetGameAsync(request.LibraryId, request.GameId, UserId(), Request.CancellationToken).ConfigureAwait(false);
@@ -123,6 +132,7 @@ namespace Emby.Plugins.Moonfin.Api
         /// </summary>
         public async Task<object> Put(PutGameCoreRequest request)
         {
+            if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var games = Games();
             if (!GamesEnabled() || games == null) return NotFound();
             var userId = UserId();
@@ -147,6 +157,7 @@ namespace Emby.Plugins.Moonfin.Api
         /// </summary>
         public async Task<object> Put(PutGameBackendRequest request)
         {
+            if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var games = Games();
             if (!GamesEnabled() || games == null) return NotFound();
             var userId = UserId();
@@ -170,6 +181,7 @@ namespace Emby.Plugins.Moonfin.Api
         /// <summary>Returns one system's locally cataloged artwork state without scheduling provider work.</summary>
         public async Task<object> Get(GetArtworkManifestRequest request)
         {
+            if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var artwork = Artwork();
             if (!GamesEnabled() || artwork == null || string.IsNullOrWhiteSpace(request.System)) return ArtworkNotFound(confirmedMissing: false);
 
@@ -191,6 +203,7 @@ namespace Emby.Plugins.Moonfin.Api
         /// <summary>Moves already cataloged artwork up the queue in the order the client asks for.</summary>
         public async Task<object> Post(PostArtworkPriorityRequest request)
         {
+            if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var artwork = Artwork();
             if (!GamesEnabled() || artwork == null) return NotFound();
 
@@ -249,6 +262,7 @@ namespace Emby.Plugins.Moonfin.Api
         /// <summary>Serves one versioned artwork file without changing the catalog or the queue.</summary>
         public async Task<object> Get(GetGameArtworkRequest request)
         {
+            if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var artwork = Artwork();
             if (!GamesEnabled() || artwork == null || !GameArtworkApi.IsRole(request.Role)) return ArtworkNotFound(confirmedMissing: false);
 
@@ -265,6 +279,7 @@ namespace Emby.Plugins.Moonfin.Api
         /// <summary>Reopens one game's artwork and queues it again.</summary>
         public async Task<object> Post(RefreshGameArtworkRequest request)
         {
+            if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var artwork = Artwork();
             if (!GamesEnabled() || artwork == null) return NotFound();
 
@@ -289,6 +304,7 @@ namespace Emby.Plugins.Moonfin.Api
         /// </summary>
         public object Post(RefreshLibraryArtworkRequest request)
         {
+            if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var artwork = Artwork();
             if (!GamesEnabled() || artwork == null) return NotFound();
 
@@ -312,6 +328,7 @@ namespace Emby.Plugins.Moonfin.Api
         /// </summary>
         public async Task<object> Get(GetGameThumbRequest request)
         {
+            if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var artwork = Artwork();
             if (!GamesEnabled() || artwork == null) return ArtworkNotFound(confirmedMissing: false);
 
@@ -513,6 +530,7 @@ namespace Emby.Plugins.Moonfin.Api
 
         public async Task<object> Get(GetGameRomRequest request)
         {
+            if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var games = Games();
             if (!GamesEnabled() || games == null) return NotFound();
             var romm = Romm();
@@ -547,6 +565,7 @@ namespace Emby.Plugins.Moonfin.Api
 
         public async Task<object> Get(GetGameBiosRequest request)
         {
+            if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var games = Games();
             if (!GamesEnabled() || games == null) return NotFound();
             var romm = Romm();
@@ -565,6 +584,7 @@ namespace Emby.Plugins.Moonfin.Api
 
         public object Head(HeadGameRomRequest request)
         {
+            if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var romm = Romm();
             if (GamesEnabled() && romm?.Owns(request.LibraryId) == true)
             {
@@ -578,6 +598,7 @@ namespace Emby.Plugins.Moonfin.Api
 
         public object Head(HeadGameBiosRequest request)
         {
+            if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var romm = Romm();
             if (GamesEnabled() && romm?.Owns(request.LibraryId) == true)
             {
