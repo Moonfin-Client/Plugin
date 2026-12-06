@@ -216,6 +216,8 @@ namespace Emby.Plugins.Moonfin.Models
         [JsonPropertyName("preferSdhSubtitles")] public bool? PreferSdhSubtitles { get; set; }
         [JsonPropertyName("preferTextSubtitles")] public bool? PreferTextSubtitles { get; set; }
         [JsonPropertyName("preferExternalSubtitles")] public bool? PreferExternalSubtitles { get; set; }
+        [JsonPropertyName("quickSubtitleToggle")] public bool? QuickSubtitleToggle { get; set; }
+        [JsonPropertyName("quickSubtitleToggleToast")] public bool? QuickSubtitleToggleToast { get; set; }
         [JsonPropertyName("subtitlesUseEmbeddedStyles")] public bool? SubtitlesUseEmbeddedStyles { get; set; }
         [JsonPropertyName("subtitlesUseEmbeddedFontSizes")] public bool? SubtitlesUseEmbeddedFontSizes { get; set; }
         [JsonPropertyName("pgsDirectPlay")] public bool? PgsDirectPlay { get; set; }
