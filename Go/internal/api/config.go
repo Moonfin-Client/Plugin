@@ -37,6 +37,13 @@ type Config struct {
 	CalendarCacheMinutes int
 	CalendarAdminsOnly   bool
 	Sonarr, Radarr       arrServer
+	// Reclaimerr Leaving Soon settings.
+	ReclaimerrEnabled           bool
+	ReclaimerrURL               string
+	ReclaimerrAPIToken          string
+	ReclaimerrCacheMinutes      int
+	ReclaimerrIncludeCandidates bool
+	ReclaimerrAdminsOnly        bool
 	// WatchParty is the Watch Parties tab. Only the Plex companion hosts parties.
 	WatchParty watchparty.Settings
 	// ClientLogUpload is EnableClientLogUpload, whether the apps may send
@@ -145,6 +152,12 @@ func configFrom(c M) Config {
 	cfg.CalendarAdminsOnly, _ = c["CalendarAdminsOnly"].(bool)
 	cfg.Sonarr = arrServerFrom(c, "Sonarr")
 	cfg.Radarr = arrServerFrom(c, "Radarr")
+	cfg.ReclaimerrEnabled, _ = c["ReclaimerrEnabled"].(bool)
+	cfg.ReclaimerrURL = normalizeReclaimerrURL(str(c["ReclaimerrUrl"]))
+	cfg.ReclaimerrAPIToken = normalizeReclaimerrToken(str(c["ReclaimerrApiToken"]))
+	cfg.ReclaimerrCacheMinutes = min(1440, wholeNumber(c["ReclaimerrCacheMinutes"], 5))
+	cfg.ReclaimerrIncludeCandidates = c["ReclaimerrIncludeCandidates"] != false
+	cfg.ReclaimerrAdminsOnly, _ = c["ReclaimerrAdminsOnly"].(bool)
 	cfg.WatchParty = watchparty.DefaultSettings()
 	for key, dst := range map[string]*bool{
 		"WatchPartiesEnabled": &cfg.WatchParty.Enabled, "WatchPartyChat": &cfg.WatchParty.Chat,

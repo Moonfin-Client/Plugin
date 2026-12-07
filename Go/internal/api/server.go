@@ -91,6 +91,8 @@ type Server struct {
 
 	arrCache ttlCache
 
+	reclaimerrCache reclaimerrCacheState
+
 	// pinMu serializes PIN changes apart from mu, since each check runs a
 	// deliberately slow hash.
 	pinMu sync.Mutex
@@ -167,6 +169,7 @@ func (s *Server) routes() {
 	s.animeMarkerRoutes()
 	s.gameRoutes()
 	s.seasonalRoutes()
+	s.reclaimerrRoutes()
 	if s.pins {
 		s.pinRoutes()
 	}

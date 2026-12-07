@@ -14,6 +14,7 @@ using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Querying;
 using MediaBrowser.Model.Services;
 using Moonfin.Calendar;
+using Moonfin.Reclaimerr;
 
 namespace Emby.Plugins.Moonfin.Api
 {
@@ -119,6 +120,14 @@ namespace Emby.Plugins.Moonfin.Api
                 calendarReminders = true,
                 // Older plugins leave this out, so the app shows no download queue details.
                 arrQueueAvailable = seerrEnabled && !string.IsNullOrEmpty(config?.GetEffectiveSeerrUrl()),
+                reclaimerrAvailable = ReclaimerrSettings.From(
+                    config?.ReclaimerrEnabled ?? false,
+                    config?.ReclaimerrUrl,
+                    config?.ReclaimerrApiToken,
+                    config?.ReclaimerrCacheMinutes ?? 5,
+                    config?.ReclaimerrIncludeCandidates ?? true,
+                    config?.ReclaimerrAdminsOnly ?? false) != null
+                    && ReclaimerrAccess.Refusal(config?.ReclaimerrAdminsOnly == true, AuthHelpers.IsCurrentUserAdmin(Request, _authContext)) == null,
                 // Older plugins leave this out, which the app reads as true.
                 pushSupported = config?.PushEnabled ?? false,
                 defaultSettings = MoonfinSettingsService.AdminDefaultsFor(request.Profile, config)
@@ -844,7 +853,9 @@ namespace Emby.Plugins.Moonfin.Api
         /// A trimmed BaseItemDto for a card. With a user it carries their played state too, which
         /// cards read for the checkmark and the resume bar.
         /// </summary>
-        internal static object MapItemToDto(BaseItem item, User? user)
+        internal static object MapItemToDto(BaseItem item, User? user) => MapItemToDictionary(item, user);
+
+        internal static Dictionary<string, object?> MapItemToDictionary(BaseItem item, User? user)
         {
             // Every image a card can ask for. Without Thumb and Banner a row set to either falls
             // back to the backdrop even when the library has the real art.
@@ -869,21 +880,21 @@ namespace Emby.Plugins.Moonfin.Api
 
             // PascalCase because clients read these as a BaseItemDto, the
             // shape the core item APIs return.
-            return new
+            return new Dictionary<string, object?>
             {
-                Id = item.Id,
-                Name = item.Name,
-                Type = item.GetType().Name,
-                ProductionYear = item.ProductionYear,
-                OfficialRating = item.OfficialRating,
-                RunTimeTicks = item.RunTimeTicks,
-                Genres = item.Genres,
-                Overview = item.Overview,
-                CommunityRating = item.CommunityRating,
-                CriticRating = item.CriticRating,
-                ImageTags = imageTags,
-                BackdropImageTags = backdropTags,
-                UserData = userData
+                ["Id"] = item.Id,
+                ["Name"] = item.Name,
+                ["Type"] = item.GetType().Name,
+                ["ProductionYear"] = item.ProductionYear,
+                ["OfficialRating"] = item.OfficialRating,
+                ["RunTimeTicks"] = item.RunTimeTicks,
+                ["Genres"] = item.Genres,
+                ["Overview"] = item.Overview,
+                ["CommunityRating"] = item.CommunityRating,
+                ["CriticRating"] = item.CriticRating,
+                ["ImageTags"] = imageTags,
+                ["BackdropImageTags"] = backdropTags,
+                ["UserData"] = userData
             };
         }
 

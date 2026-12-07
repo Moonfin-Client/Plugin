@@ -69,6 +69,7 @@
     <Compile Include="../../shared/Recommendations/*.cs" Link="Recommendations/%(Filename)%(Extension)" />
     <Compile Include="../../shared/SmartSearch/*.cs" Link="SmartSearch/%(Filename)%(Extension)" />
     <Compile Include="../../shared/PosterBadges/*.cs" Link="PosterBadges/%(Filename)%(Extension)" />
+    <Compile Include="../../shared/Reclaimerr/*.cs" Link="Reclaimerr/%(Filename)%(Extension)" />
     <Compile Include="../../shared/WatchParty/*.cs" Link="WatchParty/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../shared/WatchParty/preview.png" LogicalName="Moonfin.WatchParty.preview.png" />
     <EmbeddedResource Include="../../shared/WatchParty/invite.html" LogicalName="Moonfin.WatchParty.invite.html" />
