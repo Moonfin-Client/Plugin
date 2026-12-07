@@ -20,7 +20,8 @@ internal static class JellyfinGameLibraryAccess
     /// The library folders a configured id stands for. The picker stores the ids the apps see, and
     /// some of those are views rather than libraries (Folders, a grouped Movies view, Live TV).
     /// IsVisible only applies a user's library access to library folders, so a view stands for
-    /// every library folder: only a user who can see them all gets through.
+    /// every library folder: only a user who can see them all gets through, and a view with a
+    /// folder that cannot be resolved passes no one.
     /// </summary>
     internal static IReadOnlyCollection<object>? FoldersBehind(ILibraryManager libraryManager, string libraryId)
     {
@@ -34,10 +35,19 @@ internal static class JellyfinGameLibraryAccess
             return new object[] { item };
         }
 
-        return libraryManager.GetVirtualFolders()
-            .Select(folder => Guid.TryParse(folder.ItemId, out var folderId) ? libraryManager.GetItemById(folderId) : null)
-            .Where(folder => folder != null)
-            .Cast<object>()
-            .ToList();
+        // A folder that cannot be resolved could be one the user is barred from, so the view
+        // then stands for a folder no one can see and passes no one.
+        var folders = new List<object>();
+        foreach (var folder in libraryManager.GetVirtualFolders())
+        {
+            if (!Guid.TryParse(folder.ItemId, out var folderId) || libraryManager.GetItemById(folderId) is not { } folderItem)
+            {
+                return null;
+            }
+
+            folders.Add(folderItem);
+        }
+
+        return folders;
     }
 }

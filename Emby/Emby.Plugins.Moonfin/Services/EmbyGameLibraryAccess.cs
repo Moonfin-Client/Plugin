@@ -23,7 +23,8 @@ namespace Emby.Plugins.Moonfin.Services
         /// The library folders a configured id stands for, matched the way
         /// <see cref="EmbyGameLibraryHost.FindLibraries"/> serves it: the library folder with that
         /// id, else the folder the id's item names. A view that names no library folder stands for
-        /// every one, so only a user who can see them all gets through.
+        /// every one, so only a user who can see them all gets through, and a view with a folder that
+        /// cannot be resolved passes no one.
         /// </summary>
         internal static IReadOnlyCollection<object>? FoldersBehind(ILibraryManager libraryManager, string libraryId)
         {
@@ -44,7 +45,16 @@ namespace Emby.Plugins.Moonfin.Services
                 return FolderItem(libraryManager, byName.ItemId) is { } namedItem ? new object[] { namedItem } : null;
             }
 
-            return folders.Select(f => FolderItem(libraryManager, f.ItemId)).Where(f => f != null).Cast<object>().ToList();
+            // A folder that cannot be resolved could be one the user is barred from, so the view
+            // then stands for a folder no one can see and passes no one.
+            var behind = new List<object>();
+            foreach (var folder in folders)
+            {
+                if (FolderItem(libraryManager, folder.ItemId) is not { } folderItem) return null;
+                behind.Add(folderItem);
+            }
+
+            return behind;
         }
 
         private static BaseItem? FolderItem(ILibraryManager libraryManager, string? itemId) =>

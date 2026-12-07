@@ -37,6 +37,17 @@ public class EmbyGameLibraryAccessTests
         Assert.Equal(new object[] { Games, Movies }, EmbyGameLibraryAccess.FoldersBehind(Library(), "22")!);
     }
 
+    [Fact]
+    public void AViewWithAFolderThatCannotBeResolved_StandsForNothing()
+    {
+        // The unresolved folder could be one the user is barred from, so the view must not pass
+        // on the folders that did resolve.
+        var library = Library();
+        ((ItemLibraryManager)(object)library).Folders.Add(new VirtualFolderInfo { Name = "Gone", ItemId = "13" });
+
+        Assert.Null(EmbyGameLibraryAccess.FoldersBehind(library, "22"));
+    }
+
     [Theory]
     [InlineData("99")]
     [InlineData("not-an-id")]
