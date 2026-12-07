@@ -19,6 +19,7 @@ using Moonfin.Calendar;
 using Moonfin.Games;
 using Moonfin.MiniGames;
 using Moonfin.Pin;
+using Moonfin.Reclaimerr;
 using Moonfin.Romm;
 using Moonfin.WatchParty;
 
@@ -45,6 +46,8 @@ namespace Emby.Plugins.Moonfin
         public SeasonalSuggestionsCacheService? SeasonalSuggestions { get; private set; }
         public SeerrAvailabilityService? SeerrAvailability { get; private set; }
         public SeasonalRowService? SeasonalRows { get; private set; }
+        public ReclaimerrSource? Reclaimerr { get; private set; }
+        public ReclaimerrLeavingSoonService? ReclaimerrLeavingSoon { get; private set; }
         public StudioLogoCacheService? StudioLogoCache { get; private set; }
         public StudioLogoFetchService? StudioLogoFetch { get; private set; }
         public GameThumbService? GameThumbs { get; private set; }
@@ -245,6 +248,23 @@ namespace Emby.Plugins.Moonfin
             SeasonalSuggestions = new SeasonalSuggestionsCacheService(seasonalLogger);
             SeerrAvailability = new SeerrAvailabilityService(SeerrService, SettingsService);
             SeasonalRows = new SeasonalRowService(configManager, SettingsService, RatingLimits, TmdbRatings, SeasonalKeywords, SeasonalSuggestions, SeerrAvailability, seasonalLogger);
+            var reclaimerrHttp = MoonfinHttp.CreateClient(TimeSpan.FromSeconds(15), "Moonfin/1.0");
+            Reclaimerr = new ReclaimerrSource(
+                () =>
+                {
+                    var config = Instance?.Configuration;
+                    return config == null
+                        ? null
+                        : ReclaimerrSettings.From(
+                            config.ReclaimerrEnabled,
+                            config.ReclaimerrUrl,
+                            config.ReclaimerrApiToken,
+                            config.ReclaimerrCacheMinutes,
+                            config.ReclaimerrIncludeCandidates,
+                            config.ReclaimerrAdminsOnly);
+                },
+                () => reclaimerrHttp);
+            ReclaimerrLeavingSoon = new ReclaimerrLeavingSoonService(Reclaimerr, RatingLimits, logManager.GetLogger("MoonfinReclaimerr"));
             StudioLogoCache = new StudioLogoCacheService(mdbLogger);
             StudioLogoFetch = new StudioLogoFetchService(StudioLogoCache, mdbLogger);
             // One client for every RomM call. A ROM stream outlives the timeout, which only covers the headers.

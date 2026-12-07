@@ -49,6 +49,24 @@ namespace Emby.Plugins.Moonfin
         /// <summary>How many hours a download can sit stalled before it counts as stuck.</summary>
         public int StuckDownloadStalledHours { get; set; } = 6;
 
+        /// <summary>Enable Reclaimerr Leaving Soon integration so clients can show movies and series scheduled for deletion or flagged as cleanup candidates.</summary>
+        public bool ReclaimerrEnabled { get; set; } = false;
+
+        /// <summary>Reclaimerr server URL for server-to-server calls. Example: http://reclaimerr:8000</summary>
+        public string? ReclaimerrUrl { get; set; }
+
+        /// <summary>Scoped Reclaimerr API bearer token kept on the server.</summary>
+        public string? ReclaimerrApiToken { get; set; }
+
+        /// <summary>How many minutes Reclaimerr's Leaving Soon response is cached before refreshing. 0 refreshes every time.</summary>
+        public int ReclaimerrCacheMinutes { get; set; } = 5;
+
+        /// <summary>Also include rule-matched cleanup candidates without a fixed deletion countdown date.</summary>
+        public bool ReclaimerrIncludeCandidates { get; set; } = true;
+
+        /// <summary>Keeps the Reclaimerr Leaving Soon row to server administrators.</summary>
+        public bool ReclaimerrAdminsOnly { get; set; } = false;
+
         /// <summary>Firebase service-account JSON, pasted by the admin, used to mint FCM access tokens for direct push delivery. Secret: never logged. Leave empty to use the hosted relay instead.</summary>
         public string? FcmServiceAccountJson { get; set; }
 

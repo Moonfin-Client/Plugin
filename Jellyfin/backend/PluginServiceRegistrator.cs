@@ -10,6 +10,7 @@ using Moonfin.Games;
 using Moonfin.LiveTv;
 using Moonfin.MiniGames;
 using Moonfin.Pin;
+using Moonfin.Reclaimerr;
 using Moonfin.Romm;
 using Moonfin.Server.Services;
 using Moonfin.WatchParty;
@@ -62,6 +63,22 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<SeasonalSuggestionsCacheService>();
         serviceCollection.AddSingleton<SeerrAvailabilityService>();
         serviceCollection.AddSingleton<SeasonalRowService>();
+        serviceCollection.AddSingleton(provider => new ReclaimerrSource(
+            () =>
+            {
+                var config = MoonfinPlugin.Instance?.Configuration;
+                return config == null
+                    ? null
+                    : ReclaimerrSettings.From(
+                        config.ReclaimerrEnabled,
+                        config.ReclaimerrUrl,
+                        config.ReclaimerrApiToken,
+                        config.ReclaimerrCacheMinutes,
+                        config.ReclaimerrIncludeCandidates,
+                        config.ReclaimerrAdminsOnly);
+            },
+            () => provider.GetRequiredService<IHttpClientFactory>().CreateClient("MoonfinHttpClient")));
+        serviceCollection.AddSingleton<ReclaimerrLeavingSoonService>();
         serviceCollection.AddSingleton<CustomRowCacheService>();
         serviceCollection.AddSingleton<CustomRowFetchService>();
         serviceCollection.AddSingleton<CollectionOrderService>();

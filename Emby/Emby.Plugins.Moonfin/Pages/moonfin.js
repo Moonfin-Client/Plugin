@@ -560,6 +560,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         { parent: 'SeerrEnabled', off: ['true'], fields: ['DefaultSeerrOffNote'] },
         { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'ArrInclude4kServers', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
         { parent: 'StuckDownloadNotify', fields: ['StuckDownloadStalledHours'] },
+        { parent: 'ReclaimerrEnabled', fields: ['ReclaimerrUrl', 'ReclaimerrApiToken', 'ReclaimerrIncludeCandidates', 'ReclaimerrCacheMinutes', 'ReclaimerrAdminsOnly', 'ReclaimerrTestBtn'] },
         { parent: 'LiveTvDetectIncompleteRecordings', fields: ['LiveTvAutoRecordCompleteShowing', 'LiveTvDeleteIncompleteCopies', 'LiveTvIncompleteThresholdPercent'] },
         { parent: 'MdblistOfficialListsEnabled', fields: ['MdblistOfficialListsMaxItems'] },
         { parent: 'SmartSearchEnabled', fields: ['SmartSearchModel'] },
@@ -659,6 +660,39 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             });
             select.innerHTML = html;
             select.value = selectedId;
+        });
+    }
+
+    function initReclaimerrTest(view) {
+        var button = view.querySelector('#ReclaimerrTestBtn');
+        if (!button || button.dataset.wired === '1') return;
+        button.dataset.wired = '1';
+        button.addEventListener('click', function () {
+            var statusEl = view.querySelector('#ReclaimerrTestStatus');
+            var serverUrl = ApiClient.serverAddress ? ApiClient.serverAddress() : '';
+            var headers = moonfinAuthHeaders();
+            headers['Content-Type'] = 'application/json';
+            statusEl.textContent = 'Checking...';
+            button.disabled = true;
+            fetch(serverUrl + '/Moonfin/Reclaimerr/Test', {
+                method: 'POST',
+                headers: headers,
+                body: JSON.stringify({
+                    url: view.querySelector('#ReclaimerrUrl').value.trim(),
+                    apiToken: view.querySelector('#ReclaimerrApiToken').value.trim()
+                })
+            })
+                .then(function (r) { return r.json(); })
+                .then(function (result) {
+                    if (!result.ok) {
+                        statusEl.textContent = result.error || 'The test failed.';
+                        return;
+                    }
+                    var countText = result.itemCount != null ? ' (' + result.itemCount + ' items)' : '';
+                    statusEl.textContent = 'Connected to Reclaimerr' + (result.version ? ' ' + result.version : '') + countText + '.';
+                })
+                .catch(function () { statusEl.textContent = 'The test failed.'; })
+                .finally(function () { button.disabled = false; });
         });
     }
 
@@ -1563,6 +1597,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         { type: 'sinceyouwatched5', label: 'Since You Watched 5' },
         { type: 'rewatch', label: 'Rewatch' },
         { type: 'seasonal', label: 'Seasonal' },
+        { type: 'leaving_soon', label: 'Leaving Soon' },
         { type: 'seerr_shortcuts', label: 'Seerr Browse' },
         { type: 'seerr_recent_requests', label: 'Seerr Recent Requests' },
         { type: 'seerr_recently_added', label: 'Seerr Recently Added' },
@@ -2907,6 +2942,13 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             view.querySelector('#ArrInclude4kServers').value = config.ArrInclude4kServers === false ? 'false' : 'true';
             view.querySelector('#StuckDownloadNotify').checked = config.StuckDownloadNotify === true;
             view.querySelector('#StuckDownloadStalledHours').value = config.StuckDownloadStalledHours != null ? config.StuckDownloadStalledHours : 6;
+            view.querySelector('#ReclaimerrEnabled').checked = config.ReclaimerrEnabled === true;
+            view.querySelector('#ReclaimerrUrl').value = config.ReclaimerrUrl || '';
+            view.querySelector('#ReclaimerrApiToken').value = config.ReclaimerrApiToken || '';
+            view.querySelector('#ReclaimerrIncludeCandidates').checked = config.ReclaimerrIncludeCandidates !== false;
+            view.querySelector('#ReclaimerrCacheMinutes').value = config.ReclaimerrCacheMinutes != null ? config.ReclaimerrCacheMinutes : 5;
+            view.querySelector('#ReclaimerrAdminsOnly').value = config.ReclaimerrAdminsOnly === true ? 'true' : 'false';
+            initReclaimerrTest(view);
             view.querySelector('#MdblistApiKey').value = config.MdblistApiKey || '';
             view.querySelector('#MdblistOfficialListsEnabled').checked = config.MdblistOfficialListsEnabled !== false;
             view.querySelector('#MdblistOfficialListsMaxItems').value = config.MdblistOfficialListsMaxItems || 250;
@@ -3337,6 +3379,12 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             config.ArrInclude4kServers = view.querySelector('#ArrInclude4kServers').value !== 'false';
             config.StuckDownloadNotify = view.querySelector('#StuckDownloadNotify').checked;
             config.StuckDownloadStalledHours = wholeNumberIn(view.querySelector('#StuckDownloadStalledHours').value, 1, 168, 6);
+            config.ReclaimerrEnabled = view.querySelector('#ReclaimerrEnabled').checked;
+            config.ReclaimerrUrl = (view.querySelector('#ReclaimerrUrl').value || '').trim() || null;
+            config.ReclaimerrApiToken = (view.querySelector('#ReclaimerrApiToken').value || '').trim() || null;
+            config.ReclaimerrIncludeCandidates = view.querySelector('#ReclaimerrIncludeCandidates').checked;
+            config.ReclaimerrCacheMinutes = wholeNumberIn(view.querySelector('#ReclaimerrCacheMinutes').value, 0, 1440, 5);
+            config.ReclaimerrAdminsOnly = view.querySelector('#ReclaimerrAdminsOnly').value === 'true';
             config.MdblistApiKey = (view.querySelector('#MdblistApiKey').value || '').trim() || null;
             config.MdblistOfficialListsEnabled = view.querySelector('#MdblistOfficialListsEnabled').checked;
             config.MdblistOfficialListsMaxItems = parseInt(view.querySelector('#MdblistOfficialListsMaxItems').value, 10) || 250;

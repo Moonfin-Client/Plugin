@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Moonfin.Calendar;
+using Moonfin.Reclaimerr;
 using Moonfin.Server.Helpers;
 using Moonfin.Server.Models;
 using Moonfin.Server.Services;
@@ -156,6 +157,14 @@ public class MoonfinController : ControllerBase
             CalendarDaysAhead = Math.Max(0, config?.CalendarDaysAhead ?? 90),
             CalendarReminders = true,
             ArrQueueAvailable = config?.SeerrEnabled == true && !string.IsNullOrEmpty(config.GetEffectiveSeerrUrl()),
+            ReclaimerrAvailable = ReclaimerrSettings.From(
+                config?.ReclaimerrEnabled ?? false,
+                config?.ReclaimerrUrl,
+                config?.ReclaimerrApiToken,
+                config?.ReclaimerrCacheMinutes ?? 5,
+                config?.ReclaimerrIncludeCandidates ?? true,
+                config?.ReclaimerrAdminsOnly ?? false) != null
+                && ReclaimerrAccess.Refusal(config?.ReclaimerrAdminsOnly ?? false, this.IsAdminFromClaims()) == null,
             SocketRelay = config?.EnableSocketRelay ?? false,
             PushSupported = config?.PushEnabled ?? false,
             DefaultSettings = _settingsService.AdminDefaultsFor(profile)
@@ -1927,6 +1936,12 @@ public class MoonfinPingResponse
     /// </summary>
     [JsonPropertyName("arrQueueAvailable")]
     public bool? ArrQueueAvailable { get; set; }
+
+    /// <summary>
+    /// True when Reclaimerr is enabled and configured and this user passes the admins-only setting.
+    /// </summary>
+    [JsonPropertyName("reclaimerrAvailable")]
+    public bool? ReclaimerrAvailable { get; set; }
 
     /// <summary>
     /// True when the server can deliver push right now, through its own service account or the

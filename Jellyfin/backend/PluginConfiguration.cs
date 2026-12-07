@@ -90,6 +90,38 @@ public class PluginConfiguration : BasePluginConfiguration, IGamesConfig
     public int StuckDownloadStalledHours { get; set; } = 6;
 
     /// <summary>
+    /// Enable Reclaimerr Leaving Soon integration so clients can show movies and series
+    /// scheduled for deletion or flagged as cleanup candidates.
+    /// </summary>
+    public bool ReclaimerrEnabled { get; set; } = false;
+
+    /// <summary>
+    /// Reclaimerr server URL for server-to-server communication.
+    /// Example: http://reclaimerr:8000 or https://reclaimerr.example.com
+    /// </summary>
+    public string? ReclaimerrUrl { get; set; }
+
+    /// <summary>
+    /// Scoped Reclaimerr API bearer token kept on the server.
+    /// </summary>
+    public string? ReclaimerrApiToken { get; set; }
+
+    /// <summary>
+    /// How many minutes Reclaimerr's Leaving Soon response is cached before asking Reclaimerr again. 0 asks every time.
+    /// </summary>
+    public int ReclaimerrCacheMinutes { get; set; } = 5;
+
+    /// <summary>
+    /// Also include rule-matched cleanup candidates that do not yet have a fixed deletion countdown date.
+    /// </summary>
+    public bool ReclaimerrIncludeCandidates { get; set; } = true;
+
+    /// <summary>
+    /// Keeps the Reclaimerr Leaving Soon row to server administrators.
+    /// </summary>
+    public bool ReclaimerrAdminsOnly { get; set; } = false;
+
+    /// <summary>
     /// Server-wide MDBList API key shared with all users.
     /// Users who set their own key will use that instead.
     /// </summary>

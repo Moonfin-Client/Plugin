@@ -2320,6 +2320,68 @@
                         </div>
                     </div>
 
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle">Reclaimerr Integration</h3>
+                        <div class="checkboxContainer">
+                            <label>
+                                <input type="checkbox" id="ReclaimerrEnabled" is="emby-checkbox" />
+                                <span>Enable Reclaimerr (Leaving Soon)</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Connects to <a href="https://github.com/jessielw/Reclaimerr" target="_blank">Reclaimerr</a> so
+                                Moonfin clients can display a Leaving Soon home row of movies and series scheduled for deletion
+                                or flagged as cleanup candidates.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="ReclaimerrUrl">Reclaimerr URL</label>
+                            <input type="url" id="ReclaimerrUrl" is="emby-input" placeholder="http://reclaimerr:8000" />
+                            <div class="fieldDescription">
+                                Base address where this server can reach Reclaimerr (no trailing slash). The API token stays on
+                                the server, so remote clients do not need direct access to Reclaimerr.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="ReclaimerrApiToken">Reclaimerr API Token</label>
+                            <input type="password" id="ReclaimerrApiToken" is="emby-input" placeholder="Enter your Reclaimerr API token" />
+                            <div class="fieldDescription">
+                                Scoped API bearer token created in Reclaimerr with read access to Leaving Soon and Candidates.
+                            </div>
+                        </div>
+                        <div class="checkboxContainer">
+                            <label>
+                                <input type="checkbox" id="ReclaimerrIncludeCandidates" is="emby-checkbox" />
+                                <span>Include cleanup candidates without a deletion date</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Shows rule-matched cleanup candidates alongside items that already have a deletion countdown.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="ReclaimerrCacheMinutes">Cache duration (minutes)</label>
+                            <input type="number" id="ReclaimerrCacheMinutes" is="emby-input" min="0" max="1440" step="1" />
+                            <div class="fieldDescription">
+                                How long Reclaimerr's list is cached on the server before refreshing (default 5; 0 refreshes on every load).
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="ReclaimerrAdminsOnly">Who can see Leaving Soon</label>
+                            <select id="ReclaimerrAdminsOnly" is="emby-select">
+                                <option value="false">Everyone</option>
+                                <option value="true">Admins only</option>
+                            </select>
+                            <div class="fieldDescription">
+                                Restrict the Leaving Soon row to server administrators, or let all users see items from their allowed libraries.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <button is="emby-button" type="button" id="ReclaimerrTestBtn" class="raised">
+                                <span>Test Reclaimerr connection</span>
+                            </button>
+                            <div class="fieldDescription" id="ReclaimerrTestStatus"></div>
+                        </div>
+                    </div>
+
                     </section>
                     <section class="moonfinTabPanel" data-tab="games">
                     <div class="verticalSection">
@@ -6603,6 +6665,7 @@
                 { parent: 'SeerrEnabled', off: ['true'], fields: ['DefaultSeerrOffNote'] },
                 { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'ArrInclude4kServers', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
                 { parent: 'StuckDownloadNotify', fields: ['StuckDownloadStalledHours'] },
+                { parent: 'ReclaimerrEnabled', fields: ['ReclaimerrUrl', 'ReclaimerrApiToken', 'ReclaimerrIncludeCandidates', 'ReclaimerrCacheMinutes', 'ReclaimerrAdminsOnly', 'ReclaimerrTestBtn'] },
                 { parent: 'MdblistOfficialListsEnabled', fields: ['MdblistOfficialListsMaxItems'] },
                 { parent: 'SmartSearchEnabled', fields: ['SmartSearchModel'] },
                 { parent: 'WatchPartiesEnabled', fields: ['WatchPartyEveryoneControl', 'WatchPartyChat', 'WatchPartyReactions', 'WatchPartyAlerts', 'WatchPartyMaxMembers'] },
@@ -6979,6 +7042,7 @@
                 { type: 'sinceyouwatched5', label: "Since You Watched 5" },
                 { type: 'rewatch', label: "Rewatch" },
                 { type: 'seasonal', label: 'Seasonal' },
+                { type: 'leaving_soon', label: 'Leaving Soon' },
                 { type: 'seerr_shortcuts', label: 'Seerr Browse' },
                 { type: 'seerr_recent_requests', label: 'Seerr Recent Requests' },
                 { type: 'seerr_recently_added', label: 'Seerr Recently Added' },
@@ -8105,94 +8169,6 @@
                         + '<span class="homeLayoutBadge ' + homeSectionBadgeClass(section) + '">' + esc(homeSectionMeta(section)) + '</span>'
                         + '</div>'
                         + (editable ? '<button type="button" class="homeLayoutIconButton" data-action="edit" title="Edit">&#x270E;</button>' : '')
-                        + '<button type="button" class="homeLayoutIconButton" data-action="up" title="Move up"' + (index === 0 ? ' disabled' : '') + '>&#x2191;</button>'
-                        + '<button type="button" class="homeLayoutIconButton" data-action="down" title="Move down"' + (index === HOME_LAYOUT_STATE.sections.length - 1 ? ' disabled' : '') + '>&#x2193;</button>'
-                        + '<button type="button" class="homeLayoutIconButton" data-action="remove" title="Remove">&#x2715;</button>';
-                    container.appendChild(row);
-                });
-            }
-
-            function renderHomeAvailableRows() {
-                var container = document.querySelector('#DefaultHomeAvailableRows');
-                if (!container) return;
-                var tab = HOME_LAYOUT_STATE.activeTab;
-
-                // Custom lists are made with a form rather than picked from a catalog.
-                var isCustomTab = tab === 'custom';
-                var customForm = document.querySelector('#DefaultHomeCustomListForm');
-                var searchInput = document.querySelector('#DefaultHomeAvailableSearch');
-                container.style.display = isCustomTab ? 'none' : '';
-                if (searchInput) searchInput.style.display = isCustomTab ? 'none' : '';
-                if (customForm) customForm.style.display = isCustomTab ? '' : 'none';
-                if (isCustomTab) {
-                    refreshCustomListForm();
-                    return;
-                }
-
-                var search = (HOME_LAYOUT_STATE.search || '').toLowerCase();
-                var keys = currentHomeLayoutKeys();
-                var candidates = (HOME_LAYOUT_STATE.available[tab] || []).filter(function(candidate) {
-                    if (!search) return true;
-                    return (candidate.label || '').toLowerCase().indexOf(search) !== -1
-                        || (candidate.meta || '').toLowerCase().indexOf(search) !== -1;
-                });
-
-                container.innerHTML = '';
-                if (candidates.length === 0) {
-                    container.innerHTML = '<div class="homeLayoutEmpty">No rows found.</div>';
-                    return;
-                }
-
-                candidates.forEach(function(candidate) {
-                    var added = !!keys[candidateKey(candidate)];
-                    var row = document.createElement('div');
-                    row.className = 'homeAvailableRow' + (added ? ' is-added' : '');
-                    row.dataset.key = candidate.key;
-                    row.innerHTML =
-                        '<div class="homeAvailableRowText">'
-                        + '<div class="homeAvailableRowTitle">' + esc(candidate.label) + '</div>'
-                        + '</div>'
-                        + '<button type="button" class="homeLayoutAddButton" data-action="add"' + (added ? ' disabled' : '') + '>Add</button>';
-                    container.appendChild(row);
-                });
-            }
-
-            function scrollSelectedHomeLayoutRowIntoView() {
-                window.setTimeout(function() {
-                    var container = document.querySelector('#DefaultHomeRowOrder');
-                    if (!container) return;
-                    var selected = container.querySelector('.homeLayoutRow.is-selected');
-                    if (!selected) return;
-                    selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-                }, 0);
-            }
-
-            function renderHomeSectionsEditor() {
-                renderHomeLayoutRows();
-                renderHomeLayoutTabs();
-                renderHomeAvailableRows();
-            }
-
-            function findHomeLayoutCandidate(key) {
-                var candidates = HOME_LAYOUT_STATE.available[HOME_LAYOUT_STATE.activeTab] || [];
-                for (var i = 0; i < candidates.length; i++) {
-                    if (candidates[i].key === key) return candidates[i];
-                }
-                return null;
-            }
-
-            function loadHomeSectionsEditor(savedSections, legacyOrder) {
-                initializeHomeLayoutAvailableRows();
-                HOME_LAYOUT_STATE.sections = normalizeHomeSections(savedSections, legacyOrder);
-
-                // Adding a genre, collection or playlist row switches its category toggle on,
-                // and that has to mean rows added here and now, or every save forces them again.
-                HOME_LAYOUT_STATE.pluginSourcesAtLoad = {};
-                HOME_LAYOUT_STATE.sections.forEach(function(section) {
-                    if (section && section.pluginSource) {
-                        HOME_LAYOUT_STATE.pluginSourcesAtLoad[section.pluginSource] = true;
-                    }
-                });
                 HOME_LAYOUT_STATE.selectedIndex = HOME_LAYOUT_STATE.sections.length > 0 ? HOME_LAYOUT_STATE.sections.length - 1 : null;
                 renumberHomeLayoutSections();
                 bindHomeLayoutEditorEvents();
@@ -11786,6 +11762,13 @@
                     document.querySelector('#ArrInclude4kServers').value = config.ArrInclude4kServers === false ? 'false' : 'true';
                     document.querySelector('#StuckDownloadNotify').checked = config.StuckDownloadNotify === true;
                     document.querySelector('#StuckDownloadStalledHours').value = config.StuckDownloadStalledHours != null ? config.StuckDownloadStalledHours : 6;
+                    document.querySelector('#ReclaimerrEnabled').checked = config.ReclaimerrEnabled === true;
+                    document.querySelector('#ReclaimerrUrl').value = config.ReclaimerrUrl || '';
+                    document.querySelector('#ReclaimerrApiToken').value = config.ReclaimerrApiToken || '';
+                    document.querySelector('#ReclaimerrIncludeCandidates').checked = config.ReclaimerrIncludeCandidates !== false;
+                    document.querySelector('#ReclaimerrCacheMinutes').value = config.ReclaimerrCacheMinutes != null ? config.ReclaimerrCacheMinutes : 5;
+                    document.querySelector('#ReclaimerrAdminsOnly').value = config.ReclaimerrAdminsOnly === true ? 'true' : 'false';
+                    initReclaimerrTest();
                     loadWebhookProvisioningStatus();
                     document.querySelector('#PushRelayEnabled').checked = config.PushRelayEnabled !== false;
                     document.querySelector('#PushRelayUrl').value = config.PushRelayUrl || '';
@@ -12369,6 +12352,39 @@
                     });
                 }
 
+                function initReclaimerrTest() {
+                    var button = document.querySelector('#ReclaimerrTestBtn');
+                    if (!button || button.dataset.wired === '1') return;
+                    button.dataset.wired = '1';
+                    button.addEventListener('click', function() {
+                        var statusEl = document.querySelector('#ReclaimerrTestStatus');
+                        var serverUrl = ApiClient.serverAddress ? ApiClient.serverAddress() : '';
+                        var headers = gameCoresHeaders();
+                        headers['Content-Type'] = 'application/json';
+                        statusEl.textContent = 'Checking...';
+                        button.disabled = true;
+                        fetch(serverUrl + '/Moonfin/Reclaimerr/Test', {
+                            method: 'POST',
+                            headers: headers,
+                            body: JSON.stringify({
+                                url: document.querySelector('#ReclaimerrUrl').value.trim(),
+                                apiToken: document.querySelector('#ReclaimerrApiToken').value.trim()
+                            })
+                        })
+                            .then(function(r) { return r.json(); })
+                            .then(function(result) {
+                                if (!result.ok) {
+                                    statusEl.textContent = result.error || 'The test failed.';
+                                    return;
+                                }
+                                var countText = result.itemCount != null ? ' (' + result.itemCount + ' items)' : '';
+                                statusEl.textContent = 'Connected to Reclaimerr' + (result.version ? ' ' + result.version : '') + countText + '.';
+                            })
+                            .catch(function() { statusEl.textContent = 'The test failed.'; })
+                            .finally(function() { button.disabled = false; });
+                    });
+                }
+
                 function initRommTest() {
                     var button = document.querySelector('#GamesRommTestBtn');
                     if (!button || button.dataset.wired === '1') return;
@@ -12746,6 +12762,12 @@
                         config.ArrInclude4kServers = document.querySelector('#ArrInclude4kServers').value !== 'false';
                         config.StuckDownloadNotify = document.querySelector('#StuckDownloadNotify').checked;
                         config.StuckDownloadStalledHours = wholeNumberIn(document.querySelector('#StuckDownloadStalledHours').value, 1, 168, 6);
+                        config.ReclaimerrEnabled = document.querySelector('#ReclaimerrEnabled').checked;
+                        config.ReclaimerrUrl = document.querySelector('#ReclaimerrUrl').value.trim() || null;
+                        config.ReclaimerrApiToken = document.querySelector('#ReclaimerrApiToken').value.trim() || null;
+                        config.ReclaimerrIncludeCandidates = document.querySelector('#ReclaimerrIncludeCandidates').checked;
+                        config.ReclaimerrCacheMinutes = wholeNumberIn(document.querySelector('#ReclaimerrCacheMinutes').value, 0, 1440, 5);
+                        config.ReclaimerrAdminsOnly = document.querySelector('#ReclaimerrAdminsOnly').value === 'true';
                         config.PushRelayEnabled = document.querySelector('#PushRelayEnabled').checked;
                         config.PushRelayUrl = document.querySelector('#PushRelayUrl').value || 'https://push.moonfin.io/send';
                         config.PushRelayAppKey = document.querySelector('#PushRelayAppKey').value || null;

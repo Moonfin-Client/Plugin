@@ -43,7 +43,9 @@ public class ItemCardDtoMapper
         _logger = logger;
     }
 
-    public object Map(BaseItem item, object? user)
+    public object Map(BaseItem item, object? user) => MapToDictionary(item, user);
+
+    public Dictionary<string, object?> MapToDictionary(BaseItem item, object? user)
     {
         var imageTags = new Dictionary<string, string>();
         foreach (var type in CardImageTypes)
@@ -57,21 +59,21 @@ public class ItemCardDtoMapper
 
         var backdropTags = item.GetImages(ImageType.Backdrop).Select(GetTag).ToList();
 
-        return new
+        return new Dictionary<string, object?>
         {
-            item.Id,
-            item.Name,
-            Type = item.GetBaseItemKind().ToString(),
-            item.ProductionYear,
-            item.OfficialRating,
-            item.RunTimeTicks,
-            item.Genres,
-            item.Overview,
-            item.CommunityRating,
-            item.CriticRating,
-            ImageTags = imageTags,
-            BackdropImageTags = backdropTags,
-            UserData = BuildUserData(item, user)
+            ["Id"] = item.Id,
+            ["Name"] = item.Name,
+            ["Type"] = item.GetBaseItemKind().ToString(),
+            ["ProductionYear"] = item.ProductionYear,
+            ["OfficialRating"] = item.OfficialRating,
+            ["RunTimeTicks"] = item.RunTimeTicks,
+            ["Genres"] = item.Genres,
+            ["Overview"] = item.Overview,
+            ["CommunityRating"] = item.CommunityRating,
+            ["CriticRating"] = item.CriticRating,
+            ["ImageTags"] = imageTags,
+            ["BackdropImageTags"] = backdropTags,
+            ["UserData"] = BuildUserData(item, user)
         };
     }
 

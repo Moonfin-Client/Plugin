@@ -2554,6 +2554,68 @@
                     </div>
 
                     <div class="verticalSection">
+                        <h3 class="sectionTitle">Reclaimerr Integration</h3>
+                        <div class="checkboxContainer">
+                            <label>
+                                <input type="checkbox" id="ReclaimerrEnabled" is="emby-checkbox" />
+                                <span>Enable Reclaimerr (Leaving Soon)</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Connects to <a href="https://github.com/jessielw/Reclaimerr" target="_blank">Reclaimerr</a> so
+                                Moonfin clients can display a Leaving Soon home row of movies and series scheduled for deletion
+                                or flagged as cleanup candidates.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="ReclaimerrUrl">Reclaimerr URL</label>
+                            <input type="url" id="ReclaimerrUrl" is="emby-input" placeholder="http://reclaimerr:8000" />
+                            <div class="fieldDescription">
+                                Base address where Emby can reach Reclaimerr (no trailing slash). The API token stays on the
+                                server, so remote clients do not need direct access to Reclaimerr.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="ReclaimerrApiToken">Reclaimerr API Token</label>
+                            <input type="password" id="ReclaimerrApiToken" is="emby-input" placeholder="Enter your Reclaimerr API token" />
+                            <div class="fieldDescription">
+                                Scoped API bearer token created in Reclaimerr with read access to Leaving Soon and Candidates.
+                            </div>
+                        </div>
+                        <div class="checkboxContainer">
+                            <label>
+                                <input type="checkbox" id="ReclaimerrIncludeCandidates" is="emby-checkbox" />
+                                <span>Include cleanup candidates without a deletion date</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Shows rule-matched cleanup candidates alongside items that already have a deletion countdown.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="ReclaimerrCacheMinutes">Cache duration (minutes)</label>
+                            <input type="number" id="ReclaimerrCacheMinutes" is="emby-input" min="0" max="1440" step="1" />
+                            <div class="fieldDescription">
+                                How long Reclaimerr's list is cached on the server before refreshing (default 5; 0 refreshes on every load).
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="ReclaimerrAdminsOnly">Who can see Leaving Soon</label>
+                            <select id="ReclaimerrAdminsOnly" is="emby-select">
+                                <option value="false">Everyone</option>
+                                <option value="true">Admins only</option>
+                            </select>
+                            <div class="fieldDescription">
+                                Restrict the Leaving Soon row to server administrators, or let all users see items from their allowed libraries.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <button is="emby-button" type="button" id="ReclaimerrTestBtn" class="raised">
+                                <span>Test Reclaimerr connection</span>
+                            </button>
+                            <div class="fieldDescription" id="ReclaimerrTestStatus"></div>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection">
                         <h3 class="sectionTitle">Push Notifications (Optional)</h3>
                         <div class="inputContainer">
                             <label class="inputLabel inputLabelUnfocused" for="FcmServiceAccountJson">Firebase Service Account JSON</label>

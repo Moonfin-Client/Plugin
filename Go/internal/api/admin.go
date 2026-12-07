@@ -109,7 +109,7 @@ var derivedConfigKeys = []string{"Messages", "UploadedThemes", "HasServiceAccoun
 
 // secretConfigKeys never go back to the page. It gets secretMask in place of
 // a saved one, and a save that sends the mask back keeps the saved value.
-var secretConfigKeys = []string{"SonarrApiKey", "RadarrApiKey"}
+var secretConfigKeys = []string{"SonarrApiKey", "RadarrApiKey", "ReclaimerrApiToken"}
 
 const secretMask = "********"
 
