@@ -661,8 +661,8 @@
         addKeptReports(card);
     }
 
-    // The newest reports Moonbase kept, each replaced in turn by a new one.
 
+    // The newest reports Moonbase kept, each replaced in turn by a new one.
     function addKeptReports(card) {
         var section = document.createElement('div');
         section.innerHTML = '<h3 class="sectionTitle" style="margin-top:1.5em;">Recent Reports</h3>'

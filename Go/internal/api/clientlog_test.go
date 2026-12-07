@@ -211,3 +211,51 @@ func TestClientLogsStartOverFromAnUnreadableIndex(t *testing.T) {
 		t.Fatalf("kept %d after a bad index", n)
 	}
 }
+
+// failingKV refuses writes to one key while fail is set.
+type failingKV struct {
+	store.KV
+	key  string
+	fail bool
+}
+
+func (f *failingKV) Put(ctx context.Context, key string, value []byte) error {
+	if f.fail && key == f.key {
+		return fmt.Errorf("refused %s", key)
+	}
+	return f.KV.Put(ctx, key, value)
+}
+
+func TestClientLogsNeverListAReportWithAnothersText(t *testing.T) {
+	kv := &failingKV{KV: store.NewMemKV(), key: clientLogSlotKey(0)}
+	s := NewServer("1.2.3", testHost(kv))
+	for i := range clientLogSlots {
+		postReport(s, userMain, "", fmt.Sprintf("report %d", i))
+		time.Sleep(2 * time.Millisecond)
+	}
+	// The next report goes in the oldest's slot, and that write fails.
+	kv.fail = true
+	if w := postReport(s, userMain, "", "report new"); w.Code != 200 {
+		t.Fatalf("upload = %d", w.Code)
+	}
+	reports := keptReports(t, s)
+	for _, r := range reports {
+		entry := r.(map[string]any)
+		resp := serve(context.Background(), s, adminMain, "GET", "/Moonfin/Admin/ClientLogs/"+entry["Id"].(string), "", nil)
+		if got := string(readAll(t, resp)); got == "report new" || got == "report 0" {
+			t.Fatalf("listed report reads %q", got)
+		}
+	}
+	if len(reports) != clientLogSlots-1 {
+		t.Fatalf("kept %d", len(reports))
+	}
+	// A delete whose slot can't be emptied fails and stays listed.
+	first := reports[0].(map[string]any)
+	kv.key = clientLogSlotKey(int(first["Slot"].(float64)))
+	if status, _ := call(t, s, adminMain, "DELETE", "/Moonfin/Admin/ClientLogs/"+first["Id"].(string), "", nil); status != 500 {
+		t.Fatalf("failed delete = %d", status)
+	}
+	if n := len(keptReports(t, s)); n != clientLogSlots-1 {
+		t.Fatalf("after failed delete kept %d", n)
+	}
+}

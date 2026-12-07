@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Moonfin-Client/Plugin/Go/internal/store"
 )
@@ -23,7 +24,14 @@ import (
 const (
 	clientLogSlots    = 5
 	keyClientLogIndex = "clientlogs"
+	// clientLogWriteTimeout bounds the writes, which run on past a client
+	// hanging up so they're never left half done.
+	clientLogWriteTimeout = 30 * time.Second
 )
+
+func clientLogWriteContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), clientLogWriteTimeout)
+}
 
 func clientLogSlotKey(slot int) string { return "clientlog/" + strconv.Itoa(slot) }
 
@@ -89,8 +97,8 @@ func (s *Server) keepClientLog(ctx context.Context, entry storedClientLog, repor
 	entry.KeptBytes = kept
 	entry.Truncated = kept < len(report)
 
-	// A client hanging up mustn't stop the writes halfway.
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := clientLogWriteContext(ctx)
+	defer cancel()
 	s.clientLogMu.Lock()
 	defer s.clientLogMu.Unlock()
 	logs, err := s.loadClientLogIndex(ctx)
@@ -142,7 +150,11 @@ func packClientLog(report []byte) ([]byte, int, error) {
 		if i := bytes.IndexByte(tail, '\n'); i >= 0 && i < len(tail)-1 {
 			tail = tail[i+1:]
 		}
-		kept = bytes.ToValidUTF8(tail, nil)
+		// With no line break to cut at, don't start inside a character.
+		for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
+			tail = tail[1:]
+		}
+		kept = tail
 	}
 	return nil, 0, fmt.Errorf("report doesn't fit in %d bytes", store.MaxValueBytes)
 }
@@ -223,7 +235,8 @@ func (s *Server) handleGetClientLog(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteClientLog(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx, cancel := clientLogWriteContext(r.Context())
+	defer cancel()
 	s.clientLogMu.Lock()
 	defer s.clientLogMu.Unlock()
 	entry, logs, found, err := s.findClientLog(ctx, r.PathValue("id"))
