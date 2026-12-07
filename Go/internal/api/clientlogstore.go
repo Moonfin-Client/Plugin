@@ -1,0 +1,237 @@
+package api
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Moonfin-Client/Plugin/Go/internal/store"
+)
+
+// The newest reports are also kept, so an admin can read them on the Help
+// tab without the host's log. They take a fixed set of slots, the oldest
+// giving way to a new one, so nothing ever needs clearing out.
+const (
+	clientLogSlots    = 5
+	keyClientLogIndex = "clientlogs"
+)
+
+func clientLogSlotKey(slot int) string { return "clientlog/" + strconv.Itoa(slot) }
+
+// storedClientLog describes a kept report. The report itself is gzipped
+// under its slot's key.
+type storedClientLog struct {
+	ID          string `json:"Id"`
+	Slot        int    `json:"Slot"`
+	FileName    string `json:"FileName"`
+	UserID      int    `json:"UserId"`
+	UserName    string `json:"UserName"`
+	ProfileName string `json:"ProfileName,omitempty"`
+	Client      string `json:"Client"`
+	Device      string `json:"Device"`
+	DeviceID    string `json:"DeviceId"`
+	Version     string `json:"Version"`
+	// UserAgent stands in on Silo, whose proxy passes it on but not the
+	// MediaBrowser header the other fields come from.
+	UserAgent  string    `json:"UserAgent,omitempty"`
+	UploadedAt time.Time `json:"UploadedAt"`
+	Bytes      int       `json:"Bytes"`
+	KeptBytes  int       `json:"KeptBytes"`
+	Truncated  bool      `json:"Truncated"`
+}
+
+func (s *Server) adminClientLogRoutes() {
+	m := s.mux
+	m.HandleFunc("GET /Moonfin/Admin/ClientLogs", s.admin(s.handleListClientLogs))
+	m.HandleFunc("GET /Moonfin/Admin/ClientLogs/{id}", s.admin(s.handleGetClientLog))
+	m.HandleFunc("DELETE /Moonfin/Admin/ClientLogs/{id}", s.admin(s.handleDeleteClientLog))
+}
+
+func (s *Server) loadClientLogIndex(ctx context.Context) ([]storedClientLog, error) {
+	raw, found, err := s.kv.Get(ctx, keyClientLogIndex)
+	if err != nil || !found || len(raw) == 0 {
+		return nil, err
+	}
+	var logs []storedClientLog
+	if err := json.Unmarshal(raw, &logs); err != nil {
+		return nil, fmt.Errorf("decode %s: %w", keyClientLogIndex, err)
+	}
+	return slices.DeleteFunc(logs, func(l storedClientLog) bool { return l.Slot < 0 || l.Slot >= clientLogSlots }), nil
+}
+
+func (s *Server) saveClientLogIndex(ctx context.Context, logs []storedClientLog) error {
+	raw, err := json.Marshal(logs)
+	if err != nil {
+		return err
+	}
+	return s.kv.Put(ctx, keyClientLogIndex, raw)
+}
+
+// keepClientLog stores a report in a free slot, or the oldest report's.
+func (s *Server) keepClientLog(ctx context.Context, entry storedClientLog, report []byte) error {
+	packed, kept, err := packClientLog(report)
+	if err != nil {
+		return err
+	}
+	var id [8]byte
+	_, _ = rand.Read(id[:])
+	entry.ID = hex.EncodeToString(id[:])
+	entry.Bytes = len(report)
+	entry.KeptBytes = kept
+	entry.Truncated = kept < len(report)
+
+	s.clientLogMu.Lock()
+	defer s.clientLogMu.Unlock()
+	logs, err := s.loadClientLogIndex(ctx)
+	if err != nil {
+		return err
+	}
+	used := map[int]bool{}
+	for _, l := range logs {
+		used[l.Slot] = true
+	}
+	entry.Slot = -1
+	for slot := range clientLogSlots {
+		if !used[slot] {
+			entry.Slot = slot
+			break
+		}
+	}
+	if entry.Slot < 0 {
+		oldest := slices.MinFunc(logs, func(a, b storedClientLog) int { return a.UploadedAt.Compare(b.UploadedAt) })
+		entry.Slot = oldest.Slot
+		logs = slices.DeleteFunc(logs, func(l storedClientLog) bool { return l.Slot == oldest.Slot })
+	}
+	if err := s.kv.Put(ctx, clientLogSlotKey(entry.Slot), packed); err != nil {
+		return err
+	}
+	return s.saveClientLogIndex(ctx, append(logs, entry))
+}
+
+// packClientLog gzips the report, dropping its oldest lines until it fits
+// one stored value. It returns how many bytes of the report were kept.
+func packClientLog(report []byte) ([]byte, int, error) {
+	kept := report
+	for range 8 {
+		packed, err := gzipBytes(kept)
+		if err != nil {
+			return nil, 0, err
+		}
+		if len(packed) <= store.MaxValueBytes {
+			return packed, len(kept), nil
+		}
+		// Aim a little under the limit, from how well this report compresses.
+		keep := int(float64(len(kept)) * float64(store.MaxValueBytes) / float64(len(packed)) * 0.9)
+		tail := kept[len(kept)-keep:]
+		if i := bytes.IndexByte(tail, '\n'); i >= 0 && i < len(tail)-1 {
+			tail = tail[i+1:]
+		}
+		kept = tail
+	}
+	return nil, 0, fmt.Errorf("report doesn't fit in %d bytes", store.MaxValueBytes)
+}
+
+func gzipBytes(b []byte) ([]byte, error) {
+	var buf bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	if _, err := zw.Write(b); err != nil {
+		return nil, err
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func (s *Server) findClientLog(ctx context.Context, id string) (storedClientLog, []storedClientLog, bool, error) {
+	logs, err := s.loadClientLogIndex(ctx)
+	if err != nil {
+		return storedClientLog{}, nil, false, err
+	}
+	for _, l := range logs {
+		if l.ID == id {
+			return l, logs, true, nil
+		}
+	}
+	return storedClientLog{}, logs, false, nil
+}
+
+func (s *Server) handleListClientLogs(w http.ResponseWriter, r *http.Request) {
+	s.clientLogMu.Lock()
+	logs, err := s.loadClientLogIndex(r.Context())
+	s.clientLogMu.Unlock()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Couldn't read the kept reports")
+		return
+	}
+	slices.SortFunc(logs, func(a, b storedClientLog) int { return b.UploadedAt.Compare(a.UploadedAt) })
+	writeJSON(w, http.StatusOK, M{"Reports": logs, "Slots": clientLogSlots})
+}
+
+func (s *Server) handleGetClientLog(w http.ResponseWriter, r *http.Request) {
+	s.clientLogMu.Lock()
+	defer s.clientLogMu.Unlock()
+	entry, _, found, err := s.findClientLog(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Couldn't read the kept reports")
+		return
+	}
+	if !found {
+		writeError(w, http.StatusNotFound, "No such report")
+		return
+	}
+	raw, ok, err := s.kv.Get(r.Context(), clientLogSlotKey(entry.Slot))
+	if err != nil || !ok || len(raw) == 0 {
+		writeError(w, http.StatusInternalServerError, "Couldn't read the report")
+		return
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Couldn't read the report")
+		return
+	}
+	report, err := io.ReadAll(zr)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Couldn't read the report")
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.URL.Query().Get("download") != "" {
+		w.Header().Set("Content-Disposition", `attachment; filename="`+strings.ReplaceAll(entry.FileName, `"`, "")+`"`)
+	}
+	_, _ = w.Write(report)
+}
+
+func (s *Server) handleDeleteClientLog(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	s.clientLogMu.Lock()
+	defer s.clientLogMu.Unlock()
+	entry, logs, found, err := s.findClientLog(ctx, r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Couldn't read the kept reports")
+		return
+	}
+	if !found {
+		writeError(w, http.StatusNotFound, "No such report")
+		return
+	}
+	logs = slices.DeleteFunc(logs, func(l storedClientLog) bool { return l.ID == entry.ID })
+	if err := s.saveClientLogIndex(ctx, logs); err != nil {
+		writeError(w, http.StatusInternalServerError, "Couldn't remove the report")
+		return
+	}
+	// The slot's key stays, emptied, for the next report to reuse.
+	_ = s.kv.Put(ctx, clientLogSlotKey(entry.Slot), nil)
+	w.WriteHeader(http.StatusNoContent)
+}
