@@ -4,11 +4,10 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -64,7 +63,9 @@ func (s *Server) loadClientLogIndex(ctx context.Context) ([]storedClientLog, err
 	}
 	var logs []storedClientLog
 	if err := json.Unmarshal(raw, &logs); err != nil {
-		return nil, fmt.Errorf("decode %s: %w", keyClientLogIndex, err)
+		// Start over rather than lose every later report to it.
+		slog.WarnContext(ctx, "kept client reports unreadable, starting over", "err", err)
+		return nil, nil
 	}
 	return slices.DeleteFunc(logs, func(l storedClientLog) bool { return l.Slot < 0 || l.Slot >= clientLogSlots }), nil
 }
@@ -83,13 +84,13 @@ func (s *Server) keepClientLog(ctx context.Context, entry storedClientLog, repor
 	if err != nil {
 		return err
 	}
-	var id [8]byte
-	_, _ = rand.Read(id[:])
-	entry.ID = hex.EncodeToString(id[:])
+	entry.ID = newMessageID()
 	entry.Bytes = len(report)
 	entry.KeptBytes = kept
 	entry.Truncated = kept < len(report)
 
+	// A client hanging up mustn't stop the writes halfway.
+	ctx = context.WithoutCancel(ctx)
 	s.clientLogMu.Lock()
 	defer s.clientLogMu.Unlock()
 	logs, err := s.loadClientLogIndex(ctx)
@@ -111,6 +112,11 @@ func (s *Server) keepClientLog(ctx context.Context, entry storedClientLog, repor
 		oldest := slices.MinFunc(logs, func(a, b storedClientLog) int { return a.UploadedAt.Compare(b.UploadedAt) })
 		entry.Slot = oldest.Slot
 		logs = slices.DeleteFunc(logs, func(l storedClientLog) bool { return l.Slot == oldest.Slot })
+		// Drop the oldest from the index before its slot is reused, so a
+		// failure part way never lists it with the new report's text.
+		if err := s.saveClientLogIndex(ctx, logs); err != nil {
+			return err
+		}
 	}
 	if err := s.kv.Put(ctx, clientLogSlotKey(entry.Slot), packed); err != nil {
 		return err
@@ -136,7 +142,7 @@ func packClientLog(report []byte) ([]byte, int, error) {
 		if i := bytes.IndexByte(tail, '\n'); i >= 0 && i < len(tail)-1 {
 			tail = tail[i+1:]
 		}
-		kept = tail
+		kept = bytes.ToValidUTF8(tail, nil)
 	}
 	return nil, 0, fmt.Errorf("report doesn't fit in %d bytes", store.MaxValueBytes)
 }
@@ -173,6 +179,9 @@ func (s *Server) handleListClientLogs(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Couldn't read the kept reports")
 		return
+	}
+	if logs == nil {
+		logs = []storedClientLog{}
 	}
 	slices.SortFunc(logs, func(a, b storedClientLog) int { return b.UploadedAt.Compare(a.UploadedAt) })
 	writeJSON(w, http.StatusOK, M{"Reports": logs, "Slots": clientLogSlots})
@@ -226,12 +235,16 @@ func (s *Server) handleDeleteClientLog(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "No such report")
 		return
 	}
+	// Empty the slot first, so a report shown as deleted is gone. Its key
+	// stays for the next report to reuse.
+	if err := s.kv.Put(ctx, clientLogSlotKey(entry.Slot), nil); err != nil {
+		writeError(w, http.StatusInternalServerError, "Couldn't remove the report")
+		return
+	}
 	logs = slices.DeleteFunc(logs, func(l storedClientLog) bool { return l.ID == entry.ID })
 	if err := s.saveClientLogIndex(ctx, logs); err != nil {
 		writeError(w, http.StatusInternalServerError, "Couldn't remove the report")
 		return
 	}
-	// The slot's key stays, emptied, for the next report to reuse.
-	_ = s.kv.Put(ctx, clientLogSlotKey(entry.Slot), nil)
 	w.WriteHeader(http.StatusNoContent)
 }

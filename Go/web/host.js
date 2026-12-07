@@ -656,13 +656,12 @@
             + '<div class="checkboxContainer checkboxContainer-withDescription">'
             + '<label class="emby-checkbox-label"><input type="checkbox" id="EnableClientLogUpload" is="emby-checkbox" /><span>Enable client log upload</span></label>'
             + '<div class="fieldDescription"></div></div>';
-        card.querySelector('.fieldDescription').textContent = 'Lets Moonfin apps send diagnostic and crash reports to Moonbase, which writes them to its log and keeps the newest ' + keptReportSlots + ' below. This is what makes the app’s Send report to server button work. Reports have server addresses, IP addresses and access tokens stripped out before they leave the device.';
+        card.querySelector('.fieldDescription').textContent = 'Lets Moonfin apps send diagnostic and crash reports to Moonbase, which writes them to its log and keeps the newest few below. This is what makes the app’s Send report to server button work. Reports have server addresses, IP addresses and access tokens stripped out before they leave the device.';
         help.insertBefore(card, help.firstChild);
         addKeptReports(card);
     }
 
     // The newest reports Moonbase kept, each replaced in turn by a new one.
-    var keptReportSlots = 5;
 
     function addKeptReports(card) {
         var section = document.createElement('div');

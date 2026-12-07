@@ -195,3 +195,19 @@ func TestClientLogTooBigToKeepLosesItsOldestLines(t *testing.T) {
 		t.Fatalf("entry = %v", entry)
 	}
 }
+
+func TestClientLogsStartOverFromAnUnreadableIndex(t *testing.T) {
+	kv := store.NewMemKV()
+	s := NewServer("1.2.3", testHost(kv))
+	_, body := call(t, s, adminMain, "GET", "/Moonfin/Admin/ClientLogs", "", nil)
+	if reports, ok := body["Reports"].([]any); !ok || len(reports) != 0 {
+		t.Fatalf("empty list = %v", body["Reports"])
+	}
+	_ = kv.Put(context.Background(), keyClientLogIndex, []byte("{not json"))
+	if w := postReport(s, userMain, "", "after"); w.Code != 200 {
+		t.Fatalf("upload = %d", w.Code)
+	}
+	if n := len(keptReports(t, s)); n != 1 {
+		t.Fatalf("kept %d after a bad index", n)
+	}
+}
