@@ -96,6 +96,11 @@ func (s *Server) keepClientLog(ctx context.Context, entry storedClientLog, repor
 	entry.Bytes = len(report)
 	entry.KeptBytes = kept
 	entry.Truncated = kept < len(report)
+	// The header values come from the client; clip them so five entries
+	// always fit the index's one stored value.
+	for _, v := range []*string{&entry.Client, &entry.Device, &entry.DeviceID, &entry.Version, &entry.UserAgent} {
+		*v = clipClientLogField(*v)
+	}
 
 	ctx, cancel := clientLogWriteContext(ctx)
 	defer cancel()
@@ -130,6 +135,14 @@ func (s *Server) keepClientLog(ctx context.Context, entry storedClientLog, repor
 		return err
 	}
 	return s.saveClientLogIndex(ctx, append(logs, entry))
+}
+
+// clipClientLogField cuts v to at most 512 bytes, at a character boundary.
+func clipClientLogField(v string) string {
+	if len(v) <= 512 {
+		return v
+	}
+	return strings.ToValidUTF8(v[:512], "")
 }
 
 // packClientLog gzips the report, dropping its oldest lines until it fits
@@ -200,10 +213,17 @@ func (s *Server) handleListClientLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGetClientLog(w http.ResponseWriter, r *http.Request) {
+	// Hold the lock only while reading, so a client that stops reading the
+	// response can't hold up uploads and deletes.
 	s.clientLogMu.Lock()
-	defer s.clientLogMu.Unlock()
 	entry, _, found, err := s.findClientLog(r.Context(), r.PathValue("id"))
-	if err != nil {
+	var raw []byte
+	var ok bool
+	if err == nil && found {
+		raw, ok, err = s.kv.Get(r.Context(), clientLogSlotKey(entry.Slot))
+	}
+	s.clientLogMu.Unlock()
+	if err != nil && !found {
 		writeError(w, http.StatusInternalServerError, "Couldn't read the kept reports")
 		return
 	}
@@ -211,7 +231,6 @@ func (s *Server) handleGetClientLog(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "No such report")
 		return
 	}
-	raw, ok, err := s.kv.Get(r.Context(), clientLogSlotKey(entry.Slot))
 	if err != nil || !ok || len(raw) == 0 {
 		writeError(w, http.StatusInternalServerError, "Couldn't read the report")
 		return

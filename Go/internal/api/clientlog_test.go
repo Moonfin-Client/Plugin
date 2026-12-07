@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Moonfin-Client/Plugin/Go/internal/store"
 )
@@ -193,6 +194,23 @@ func TestClientLogTooBigToKeepLosesItsOldestLines(t *testing.T) {
 	entry := keptReports(t, s)[0].(map[string]any)
 	if entry["Truncated"] != true || entry["Bytes"] != float64(len(report)) {
 		t.Fatalf("entry = %v", entry)
+	}
+	resp := serve(context.Background(), s, adminMain, "GET", "/Moonfin/Admin/ClientLogs/"+entry["Id"].(string), "", nil)
+	if got := string(readAll(t, resp)); got != report[len(report)-kept:] {
+		t.Fatalf("stored report isn't the newest whole lines (%d bytes)", len(got))
+	}
+}
+
+func TestClientLogClipsLongHeaders(t *testing.T) {
+	s := newTestServer()
+	entry := storedClientLog{UserAgent: strings.Repeat("é", 400), Client: strings.Repeat("x", 2000)}
+	if err := s.keepClientLog(context.Background(), entry, []byte("report")); err != nil {
+		t.Fatal(err)
+	}
+	got := keptReports(t, s)[0].(map[string]any)
+	ua, client := got["UserAgent"].(string), got["Client"].(string)
+	if len(ua) > 512 || !utf8.ValidString(ua) || len(client) != 512 {
+		t.Fatalf("kept UserAgent %d bytes, Client %d bytes", len(ua), len(client))
 	}
 }
 
