@@ -1992,8 +1992,7 @@
             color: #fff;
         }
 
-        #MoonfinConfigPage .moonfinScope svg,
-        #MoonfinConfigPage .moonfinScopeTip svg {
+        #MoonfinConfigPage .moonfinScope svg {
             width: 22px;
             height: 22px;
             flex-shrink: 0;
@@ -2062,8 +2061,7 @@
             pointer-events: none;
         }
 
-        #MoonfinConfigPage .moonfinScopeBack,
-        #MoonfinConfigPage .moonfinScopeTipGo {
+        #MoonfinConfigPage .moonfinScopeBack {
             display: inline-flex;
             align-items: center;
             gap: 4px;
@@ -2082,35 +2080,8 @@
             height: 18px;
         }
 
-        #MoonfinConfigPage .moonfinScopeBack:hover,
-        #MoonfinConfigPage .moonfinScopeTipGo:hover {
+        #MoonfinConfigPage .moonfinScopeBack:hover {
             background: rgba(128, 128, 128, 0.12);
-        }
-
-        #MoonfinConfigPage .moonfinScopeTip {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 8px 12px;
-            margin: -4px 0 12px;
-            padding: 10px 14px;
-            border: 1px solid rgba(255, 193, 7, 0.45);
-            border-radius: 12px;
-            background: rgba(255, 193, 7, 0.1);
-            font-size: 0.9em;
-        }
-
-        #MoonfinConfigPage .moonfinScopeTip > svg {
-            color: #e0a800;
-        }
-
-        #MoonfinConfigPage .moonfinScopeTipText {
-            flex: 1 1 220px;
-        }
-
-        #MoonfinConfigPage .moonfinScopeTipGo {
-            border-color: rgba(255, 193, 7, 0.6);
-            white-space: nowrap;
         }
 
         #MoonfinConfigPage .is-tailored {
@@ -2138,45 +2109,6 @@
             width: 14px;
             height: 14px;
             fill: currentColor;
-        }
-
-        #MoonfinConfigPage .is-theirs {
-            position: relative;
-            padding-left: 12px;
-            border-left: 3px solid #1f9ea6;
-        }
-
-        #MoonfinConfigPage .moonfinTailoredBadge.moonfinTheirsBadge {
-            background: rgba(31, 158, 166, 0.18);
-            color: #13838a;
-        }
-
-        #MoonfinConfigPage .moonfinResetTailored {
-            display: flex;
-            flex: 1 1 100%;
-            align-items: flex-start;
-            gap: 10px;
-            margin-top: 4px;
-            padding: 10px 14px;
-            border: 1px solid rgba(217, 83, 79, 0.4);
-            border-radius: 12px;
-            background: rgba(217, 83, 79, 0.06);
-            font-size: 0.9em;
-            cursor: pointer;
-        }
-
-        #MoonfinConfigPage .moonfinResetTailored input {
-            margin-top: 3px;
-            accent-color: #d9534f;
-        }
-
-        #MoonfinConfigPage .moonfinActionsFlash {
-            animation: moonfinActionsFlash 1.6s ease-out;
-        }
-
-        @keyframes moonfinActionsFlash {
-            from { box-shadow: 0 0 0 3px rgba(0, 164, 220, 0.8); }
-            to { box-shadow: 0 0 0 3px rgba(0, 164, 220, 0); }
         }
 
         #MoonfinConfigPage .moonfinActionFoot {
@@ -2989,11 +2921,6 @@
                             <button type="button" class="moonfinScopeBack" data-scope-back hidden>
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.4L17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg><span>Done</span>
                             </button>
-                        </div>
-                        <div id="DefaultsUserTip" class="moonfinScopeTip" hidden>
-                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z"/></svg>
-                            <span class="moonfinScopeTipText"></span>
-                            <button type="button" class="moonfinScopeTipGo" data-scope-push>Push from Actions</button>
                         </div>
 
                         <div id="DefaultsProfileSwitch" class="moonfinProfileSwitch" role="group" aria-label="Which defaults to edit">
@@ -6473,11 +6400,7 @@
                                 </label>
                                 <label class="moonfinModeCard is-danger">
                                     <input type="radio" name="ApplyMode" value="reset" />
-                                    <span class="moonfinModeText"><span class="moonfinModeTitle">Full reset</span><span class="moonfinModeDesc">Erases each user's settings, device profiles included, and starts them over from the defaults, keeping settings you tailored for someone. For all users it also removes settings left behind by deleted users.</span><span class="moonfinModeOnlyAll" hidden>Only works with every set default, not a pick.</span></span>
-                                </label>
-                                <label class="moonfinResetTailored" hidden>
-                                    <input type="checkbox" id="ApplyResetTailored" />
-                                    <span><strong>Also reset tailored settings</strong><br />Settings you tailored for someone go back to the defaults too.</span>
+                                    <span class="moonfinModeText"><span class="moonfinModeTitle">Full reset</span><span class="moonfinModeDesc">Erases each user's settings, device profiles and tailored settings included, and starts them over from the defaults. For all users it also removes settings left behind by deleted users.</span><span class="moonfinModeOnlyAll" hidden>Only works with every set default, not a pick.</span></span>
                                 </label>
                             </div>
                         </div>

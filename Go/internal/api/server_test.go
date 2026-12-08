@@ -1191,22 +1191,12 @@ func TestTailoredSettingsSurviveApplyDefaults(t *testing.T) {
 	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"posterSize":"extraLarge","clockBehavior":"always"}}`, nil)
 	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/mobile", `{"profile":{"posterSize":"small"}}`, nil)
 
-	got := admin("/Moonfin/Admin/ApplyDefaults", `{}`)
-	if got["tailoredKept"] != 1.0 {
-		t.Errorf("merge must report the kept tailored setting: %v", got)
-	}
+	admin("/Moonfin/Admin/ApplyDefaults", `{}`)
 	if tv := resolved("tv"); tv["posterSize"] != "extraLarge" || tv["clockBehavior"] != "never" {
 		t.Errorf("merge must keep the tailored setting and push the rest: %v %v", tv["posterSize"], tv["clockBehavior"])
 	}
 	if m := resolved("mobile"); m["posterSize"] != "large" {
 		t.Errorf("a setting that isn't tailored gets the default: %v", m["posterSize"])
-	}
-	admin("/Moonfin/Admin/ApplyDefaults", `{"overwrite":true}`)
-	if tv := resolved("tv"); tv["posterSize"] != "extraLarge" || tailored() == nil {
-		t.Errorf("a full reset must keep tailored settings: %v %v", tv["posterSize"], tailored())
-	}
-	if code, _ := call(t, s, adminMain, "POST", "/Moonfin/Admin/ApplyDefaults", `{"resetTailored":true}`, nil); code != 400 {
-		t.Errorf("resetTailored without a full reset must be refused, got %d", code)
 	}
 	// Back to everyone's value, or Not set, it's an ordinary setting again.
 	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","set":{"posterSize":"large"}}`)
@@ -1215,9 +1205,9 @@ func TestTailoredSettingsSurviveApplyDefaults(t *testing.T) {
 	}
 
 	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","set":{"posterSize":"extraLarge"}}`)
-	got = admin("/Moonfin/Admin/ApplyDefaults", `{"overwrite":true,"resetTailored":true}`)
-	if tv := resolved("tv"); tv["posterSize"] != "large" || tailored() != nil || got["tailoredKept"] != 0.0 {
-		t.Errorf("a full reset with resetTailored must drop them: %v %v %v", tv["posterSize"], tailored(), got)
+	admin("/Moonfin/Admin/ApplyDefaults", `{"overwrite":true}`)
+	if tv := resolved("tv"); tv["posterSize"] != "large" || tailored() != nil {
+		t.Errorf("a full reset must drop tailored settings: %v %v", tv["posterSize"], tailored())
 	}
 }
 
@@ -1354,34 +1344,6 @@ func TestTailoredReviewCases(t *testing.T) {
 	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","unset":["PosterSize"]}`)
 	if got := resolved("tv")["posterSize"]; got != "large" {
 		t.Errorf("unset PosterSize must clear posterSize: %v", got)
-	}
-}
-
-func TestResetKeepsTailoredByTheMergeRules(t *testing.T) {
-	s := newTestServer()
-	saveConfig(t, s, map[string]any{
-		"DefaultUserSettings":   map[string]any{"posterSize": "large"},
-		"DefaultDeviceSettings": map[string]any{"desktop": map[string]any{"posterSize": "medium", "homeSections": []any{"resume"}, "homeRowOrder": []any{"resume"}}},
-	})
-	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/desktop", `{"profile":{"posterSize":"small"}}`, nil)
-	admin := func(path, body string) {
-		if code, got := call(t, s, adminMain, "POST", path, body, nil); code != 200 {
-			t.Fatalf("%s %s = %d %v", path, body, code, got)
-		}
-	}
-	resolved := func(profile string) map[string]any {
-		_, got := call(t, s, userKids, "GET", "/Moonfin/Settings/Resolved/"+profile, "", nil)
-		return got
-	}
-	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"global","set":{"posterSize":"extraLarge"}}`)
-	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"desktop","set":{"homeSections":["nextup"]}}`)
-	admin("/Moonfin/Admin/ApplyDefaults", `{"overwrite":true}`)
-	got := resolved("desktop")
-	if got["posterSize"] != "extraLarge" {
-		t.Errorf("a reset must keep what's tailored for all devices over a device default: %v", got["posterSize"])
-	}
-	if !reflect.DeepEqual(got["homeSections"], []any{"nextup"}) || got["homeRowOrder"] != nil && !reflect.DeepEqual(got["homeRowOrder"], []any{"nextup"}) {
-		t.Errorf("a reset must keep a tailored home layout whole: %v %v", got["homeSections"], got["homeRowOrder"])
 	}
 }
 
@@ -1551,6 +1513,7 @@ func TestPingCarriesADevicesDefaults(t *testing.T) {
 // and a change synced to Global reaches every device.
 func TestAppChangeEndsTheTailoring(t *testing.T) {
 	s := newTestServer()
+	saveConfig(t, s, map[string]any{"DefaultUserSettings": map[string]any{"focusColor": "blue"}})
 	for _, p := range []string{"tv", "mobile"} {
 		call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/"+p, `{"profile":{"focusColor":"eightBitGold"}}`, nil)
 	}
@@ -1597,12 +1560,21 @@ func TestAppChangeEndsTheTailoring(t *testing.T) {
 		got, _ := tailored().(map[string]any)
 		return got
 	}
-	// Tailored for all devices, changed on TV: TV and the all-devices mark are the user's again,
-	// mobile keeps its own mark.
+	// Tailored for all devices, changed on TV: only TV is the user's again. Apply Defaults then
+	// reaches TV, while Global, mobile and a device that appears later keep the admin's value.
 	admin(`{"userId":"3~31","profile":"global","set":{"focusColor":"charcoal"}}`)
 	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"focusColor":"indigo"}}`, nil)
-	if got := marks(); !reflect.DeepEqual(got, map[string]any{"mobile": []any{"focusColor"}}) {
+	if got := marks(); !reflect.DeepEqual(got, map[string]any{"global": []any{"focusColor"}, "mobile": []any{"focusColor"}}) {
 		t.Errorf("marks after a TV change of an all-devices setting = %v", got)
+	}
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/desktop", `{"profile":{"clockBehavior":"always"}}`, nil)
+	if code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/ApplyDefaults", `{}`, nil); code != 200 {
+		t.Fatalf("apply = %d %v", code, got)
+	}
+	for p, want := range map[string]string{"tv": "blue", "global": "charcoal", "mobile": "charcoal", "desktop": "charcoal"} {
+		if got := focus(p); got != want {
+			t.Errorf("%s focus after Apply Defaults = %v, want %s", p, got, want)
+		}
 	}
 
 	// A value tailored for TV alone survives the user's Global change.

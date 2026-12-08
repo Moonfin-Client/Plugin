@@ -58,6 +58,17 @@ namespace Emby.Plugins.Moonfin.Services
             nameof(MoonfinSettingsProfile.HiddenNextUpSeries),
         };
 
+        private static readonly Dictionary<string, System.Reflection.PropertyInfo> PropsByJsonName =
+            ProfileProps.ToDictionary(prop => ProfileJsonNames[prop.Name], StringComparer.OrdinalIgnoreCase);
+
+        private static readonly string[] LayoutKeys = { "homeSections", "homeRowOrder" };
+
+        /// <summary>Why the admin can't change this setting for one user, or null when they can.</summary>
+        public static string? UserSettingKeyError(string key) =>
+            !PropsByJsonName.TryGetValue(key, out var prop) ? "Unknown setting: " + key
+            : (PersonalProps.Contains(prop.Name) || prop.Name == nameof(MoonfinSettingsProfile.LiveTvSavedFilters)) ? key + " belongs to the user and can't be changed here"
+            : null;
+
         // XmlSerializer loads an unset list default as an empty list, and the admin page never saves
         // an empty sources list, so an empty one in the admin defaults means the admin left it unset.
         private static readonly HashSet<string> RatingSourceLists = new HashSet<string>
@@ -722,8 +733,7 @@ namespace Emby.Plugins.Moonfin.Services
             PluginConfiguration config,
             IReadOnlyCollection<string> profiles,
             IReadOnlyCollection<string>? keys,
-            IReadOnlyCollection<Guid>? userIds,
-            TailoredKeptCounter? tailoredKept = null)
+            IReadOnlyCollection<Guid>? userIds)
         {
             if (config == null) throw new ArgumentNullException(nameof(config));
 
@@ -744,7 +754,7 @@ namespace Emby.Plugins.Moonfin.Services
             {
                 try
                 {
-                    await MergeDefaultsIntoProfilesAsync(userId, push, deviceDefaults, tailoredKept).ConfigureAwait(false);
+                    await MergeDefaultsIntoProfilesAsync(userId, push, deviceDefaults).ConfigureAwait(false);
                     usersUpdated++;
                 }
                 catch (Exception ex)
@@ -761,8 +771,7 @@ namespace Emby.Plugins.Moonfin.Services
         private async Task MergeDefaultsIntoProfilesAsync(
             Guid userId,
             IReadOnlyDictionary<string, MoonfinSettingsProfile> push,
-            IReadOnlyDictionary<string, MoonfinSettingsProfile?> deviceDefaults,
-            TailoredKeptCounter? tailoredKept)
+            IReadOnlyDictionary<string, MoonfinSettingsProfile?> deviceDefaults)
         {
             var existing = await GetUserSettingsAsync(userId).ConfigureAwait(false);
             push.TryGetValue("global", out var global);
@@ -783,27 +792,20 @@ namespace Emby.Plugins.Moonfin.Services
                 }
 
                 var tailored = TailoredFor(existing, profileName);
-                var kept = 0;
                 if (layer != null && tailored.Count > 0)
                 {
                     layer = CloneProfile(layer);
-                    foreach (var prop in ProfileProps)
+                    foreach (var key in tailored)
                     {
-                        if (!tailored.Contains(ProfileJsonNames[prop.Name]) || prop.GetValue(layer) == null) continue;
-                        prop.SetValue(layer, null);
-                        kept++;
+                        if (PropsByJsonName.TryGetValue(key, out var prop)) prop.SetValue(layer, null);
                     }
                 }
 
-                // Counted once nothing is left to write or the write landed.
-                if (layer != null && HasAnyProfileValues(layer))
-                {
-                    // SaveProfileAsync changes what it's handed, so each profile gets its own copy.
-                    await SaveProfileAsync(userId, profileName, CloneProfile(layer), "admin-default-push",
-                        notifySettingsChanged: false, fromAdmin: true, mergeAdminGuidePins: !IsDeviceProfile(profileName)).ConfigureAwait(false);
-                }
+                if (layer == null || !HasAnyProfileValues(layer)) continue;
 
-                if (tailoredKept != null) tailoredKept.Count += kept;
+                // SaveProfileAsync changes what it's handed, so each profile gets its own copy.
+                await SaveProfileAsync(userId, profileName, CloneProfile(layer), "admin-default-push",
+                    notifySettingsChanged: false, fromAdmin: true, mergeAdminGuidePins: !IsDeviceProfile(profileName)).ConfigureAwait(false);
             }
         }
 
@@ -818,7 +820,7 @@ namespace Emby.Plugins.Moonfin.Services
             Guid userId, string profileName, MoonfinSettingsProfile set, IReadOnlyCollection<string> unset, PluginConfiguration? config)
         {
             var name = profileName.ToLowerInvariant();
-            unset = unset.Select(k => ProfileJsonNames.Values.FirstOrDefault(n => string.Equals(n, k, StringComparison.OrdinalIgnoreCase)) ?? k).ToList();
+            unset = unset.Select(k => PropsByJsonName.TryGetValue(k, out var prop) ? ProfileJsonNames[prop.Name] : k).ToList();
             var filePath = GetUserSettingsPath(userId);
             var written = new List<string>();
             MoonfinUserSettings settings;
@@ -906,25 +908,20 @@ namespace Emby.Plugins.Moonfin.Services
         }
 
         /// <summary>
-        /// Ends the tailoring of settings the user changed in an app: their newer choice wins. On a
-        /// device that includes a setting tailored for all devices; the other devices keep their own
-        /// marks. A change to Global also drops the copies an All devices edit left in the device
-        /// profiles (those still equal Global's old value), which would otherwise keep beating it there.
-        /// A value tailored for one device alone stays.
+        /// Ends the tailoring of settings the user changed in an app: their newer choice wins. A
+        /// device's new value differs from Global's, so a setting tailored for all devices stops
+        /// covering it there and stays on the rest. A change to Global also drops the copies an All
+        /// devices edit left in the device profiles (those still equal Global's old value), which would
+        /// otherwise keep beating it there. A value tailored for one device alone stays.
         /// </summary>
         private void TakeOver(MoonfinUserSettings settings, string profileName, List<string> keys, MoonfinSettingsProfile? globalBefore)
         {
-            if (keys.Contains("homeSections") || keys.Contains("homeRowOrder"))
-                keys = keys.Union(new[] { "homeSections", "homeRowOrder" }).ToList();
+            if (keys.Intersect(LayoutKeys).Any()) keys = keys.Union(LayoutKeys).ToList();
             foreach (var key in keys)
             {
                 MarkTailored(settings, profileName, key, false);
-                if (profileName != "global")
-                {
-                    MarkTailored(settings, "global", key, false);
-                    continue;
-                }
-                var prop = ProfileProps.FirstOrDefault(p => ProfileJsonNames[p.Name] == key);
+                if (profileName != "global") continue;
+                PropsByJsonName.TryGetValue(key, out var prop);
                 foreach (var device in MoonfinUserSettings.ValidProfiles.Where(IsDeviceProfile))
                 {
                     if (settings.TailoredSettings == null || !settings.TailoredSettings.TryGetValue(device, out var marks) || !marks.Contains(key)) continue;
@@ -948,22 +945,24 @@ namespace Emby.Plugins.Moonfin.Services
         }
 
         /// <summary>
-        /// The settings Apply Defaults leaves alone in one profile: its own tailored ones and those
-        /// tailored for all devices. The home layout only moves as a whole.
+        /// The settings Apply Defaults leaves alone in one profile: its own tailored ones, and those
+        /// tailored for all devices where the device has no value of its own that differs. The home
+        /// layout only moves as a whole.
         /// </summary>
-        private static HashSet<string> TailoredFor(MoonfinUserSettings? settings, string profileName)
+        private HashSet<string> TailoredFor(MoonfinUserSettings? settings, string profileName)
         {
             var keys = new HashSet<string>();
-            if (settings?.TailoredSettings != null)
+            if (settings?.TailoredSettings == null) return keys;
+            if (settings.TailoredSettings.TryGetValue(profileName, out var marks)) keys.UnionWith(marks);
+            if (profileName != "global" && settings.TailoredSettings.TryGetValue("global", out var all))
             {
-                if (settings.TailoredSettings.TryGetValue(profileName, out var own)) keys.UnionWith(own);
-                if (profileName != "global" && settings.TailoredSettings.TryGetValue("global", out var all)) keys.UnionWith(all);
+                var layer = settings.GetProfile(profileName);
+                bool Own(string key) => layer != null && PropsByJsonName.TryGetValue(key, out var prop) && prop.GetValue(layer) is { } value
+                    && !SameValue(value, settings.Global == null ? null : prop.GetValue(settings.Global));
+                var ownLayout = LayoutKeys.Any(Own);
+                keys.UnionWith(all.Where(key => !Own(key) && !(ownLayout && LayoutKeys.Contains(key))));
             }
-            if (keys.Contains("homeSections") || keys.Contains("homeRowOrder"))
-            {
-                keys.Add("homeSections");
-                keys.Add("homeRowOrder");
-            }
+            if (keys.Overlaps(LayoutKeys)) keys.UnionWith(LayoutKeys);
             return keys;
         }
 
@@ -976,8 +975,7 @@ namespace Emby.Plugins.Moonfin.Services
                 var profile = entry.Key == "global" ? settings.Global : settings.GetProfile(entry.Key);
                 foreach (var key in entry.Value.ToList())
                 {
-                    var prop = ProfileProps.FirstOrDefault(p => ProfileJsonNames[p.Name] == key);
-                    if (profile == null || prop == null || prop.GetValue(profile) == null)
+                    if (profile == null || !PropsByJsonName.TryGetValue(key, out var prop) || prop.GetValue(profile) == null)
                         MarkTailored(settings, entry.Key, key, false);
                 }
             }
@@ -985,7 +983,6 @@ namespace Emby.Plugins.Moonfin.Services
 
         private bool SameValue(object? a, object? b) =>
             JsonSerializer.Serialize(a, _jsonOptions) == JsonSerializer.Serialize(b, _jsonOptions);
-
 
         /// <summary>
         /// Copies one user's saved profiles onto other users. Merge keeps each target's values for the
@@ -1132,8 +1129,7 @@ namespace Emby.Plugins.Moonfin.Services
         /// and when deleteOrphans is set also deletes the files of users that no longer exist.
         /// </summary>
         public async Task<(int UsersAffected, int OrphansDeleted)> ResetUsersToDefaultsAsync(
-            PluginConfiguration config, IReadOnlyCollection<string> profiles, IReadOnlyCollection<Guid> userIds, bool deleteOrphans,
-            bool resetTailored = false, TailoredKeptCounter? tailoredKept = null)
+            PluginConfiguration config, IReadOnlyCollection<string> profiles, IReadOnlyCollection<Guid> userIds, bool deleteOrphans)
         {
             if (config == null) throw new ArgumentNullException(nameof(config));
             EnsureDataDirectory();
@@ -1146,7 +1142,7 @@ namespace Emby.Plugins.Moonfin.Services
             {
                 try
                 {
-                    var (written, saveGeneration) = await WriteDefaultsOnlyAsync(userId, push, !resetTailored, tailoredKept).ConfigureAwait(false);
+                    var (written, saveGeneration) = await WriteDefaultsOnlyAsync(userId, push).ConfigureAwait(false);
                     usersAffected++;
                     await SyncHideWatchedAsync(userId, written, null, saveGeneration).ConfigureAwait(false);
                 }
@@ -1168,8 +1164,7 @@ namespace Emby.Plugins.Moonfin.Services
             return (usersAffected, orphansDeleted);
         }
 
-        private async Task<(MoonfinUserSettings Settings, long SaveGeneration)> WriteDefaultsOnlyAsync(
-            Guid userId, IReadOnlyDictionary<string, MoonfinSettingsProfile> push, bool keepTailored = false, TailoredKeptCounter? tailoredKept = null)
+        private async Task<(MoonfinUserSettings Settings, long SaveGeneration)> WriteDefaultsOnlyAsync(Guid userId, IReadOnlyDictionary<string, MoonfinSettingsProfile> push)
         {
             var clean = new MoonfinUserSettings
             {
@@ -1193,38 +1188,9 @@ namespace Emby.Plugins.Moonfin.Services
             try
             {
                 var filePath = GetUserSettingsPath(userId);
-                // A reset starts over from the defaults but keeps what the admin tailored for this user.
-                var old = keepTailored ? ReadSettingsWithRecovery(filePath, throwIfUnreadable: false) : null;
-                var kept = 0;
-                if (old?.TailoredSettings != null && old.TailoredSettings.Count > 0)
-                {
-                    clean.TailoredSettings = old.TailoredSettings;
-                    // The same rule as a merge: TailoredFor.
-                    foreach (var profileName in MoonfinUserSettings.ValidProfiles)
-                    {
-                        var keys = TailoredFor(old, profileName);
-                        var from = profileName == "global" ? old.Global : old.GetProfile(profileName);
-                        var to = profileName == "global" ? clean.Global : clean.GetProfile(profileName);
-                        if (keys.Count == 0 || (from == null && to == null)) continue;
-                        to ??= new MoonfinSettingsProfile();
-                        foreach (var prop in ProfileProps)
-                        {
-                            if (!keys.Contains(ProfileJsonNames[prop.Name])) continue;
-                            // A device default mustn't cover what's tailored for all devices.
-                            var value = from == null ? null : prop.GetValue(from);
-                            prop.SetValue(to, value);
-                            if (value != null) kept++;
-                        }
-                        clean.SetProfile(profileName, to);
-                    }
-                    PruneTailored(clean);
-                }
-
                 var json = JsonSerializer.Serialize(clean, _jsonOptions);
                 await Task.Run(() => AtomicFile.WriteAllText(filePath, json)).ConfigureAwait(false);
                 saveGeneration = NextSaveGeneration(userId);
-                // Counted only once the reset is written.
-                if (tailoredKept != null) tailoredKept.Count += kept;
             }
             finally
             {
@@ -1727,11 +1693,5 @@ namespace Emby.Plugins.Moonfin.Services
                 syncGate.Release();
             }
         }
-    }
-
-    /// <summary>Counts the tailored settings an apply left alone, for the admin page's result.</summary>
-    public sealed class TailoredKeptCounter
-    {
-        public int Count { get; set; }
     }
 }
