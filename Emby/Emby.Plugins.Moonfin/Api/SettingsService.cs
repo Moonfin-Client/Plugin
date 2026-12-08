@@ -830,11 +830,12 @@ namespace Emby.Plugins.Moonfin.Api
             return names.Count > 0 ? names : null;
         }
 
-        private static int ResolveBackdropBlur(MoonfinSettingsProfile profile)
+        // detailsScreenBlur is the field every current app syncs. detailsBackdropBlur only comes
+        // from older clients, and Smart-TV still pushes a stale one.
+        internal static int ResolveBackdropBlur(MoonfinSettingsProfile profile)
         {
-            if (profile.DetailsBackdropBlur.HasValue) return profile.DetailsBackdropBlur.Value;
             if (!string.IsNullOrWhiteSpace(profile.DetailsScreenBlur) && int.TryParse(profile.DetailsScreenBlur, out var v)) return v;
-            return 0;
+            return profile.DetailsBackdropBlur ?? 0;
         }
 
         private static bool HasBackdropImage(BaseItem item) => item.GetImageInfo(ImageType.Backdrop, 0) != null;
@@ -866,6 +867,8 @@ namespace Emby.Plugins.Moonfin.Api
                 catch { /* a card without played state beats no card */ }
             }
 
+            var episode = item as Episode;
+
             // PascalCase because clients read these as a BaseItemDto, the
             // shape the core item APIs return.
             return new
@@ -882,6 +885,10 @@ namespace Emby.Plugins.Moonfin.Api
                 CriticRating = item.CriticRating,
                 ImageTags = imageTags,
                 BackdropImageTags = backdropTags,
+                // Episode cards are labelled with their show, season and number.
+                SeriesName = episode?.SeriesName,
+                ParentIndexNumber = episode?.ParentIndexNumber,
+                IndexNumber = episode?.IndexNumber,
                 UserData = userData
             };
         }

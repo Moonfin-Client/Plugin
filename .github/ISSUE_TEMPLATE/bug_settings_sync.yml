@@ -11,9 +11,9 @@ body:
   - type: input
     id: plugin_version
     attributes:
-      label: Plugin version
-      description: The Moonbase plugin version, listed as Moonfin on your server's plugins page
-      placeholder: 1.0.0
+      label: Moonbase version
+      description: Shown as Moonbase on your server's plugins page. On Plex it's the Moonbase for Plex companion's version.
+      placeholder: e.g. 3.1.1.0
     validations:
       required: true
 
@@ -21,10 +21,12 @@ body:
     id: server_type
     attributes:
       label: Server
-      description: The server the plugin is installed on
+      description: The server Moonbase runs on
       options:
         - Jellyfin
         - Emby
+        - Plex (Moonbase for Plex)
+        - Silo
     validations:
       required: true
 
@@ -32,8 +34,8 @@ body:
     id: server_version
     attributes:
       label: Server version
-      description: "e.g. 10.10.0 for Jellyfin or 4.9.1.90 for Emby"
-      placeholder: 10.x.x / 4.x.x
+      description: "e.g. 10.10.0 for Jellyfin, 4.9.1.90 for Emby or 1.43.0 for Plex"
+      placeholder: e.g. 10.10.0
     validations:
       required: true
 
@@ -45,6 +47,8 @@ body:
       options:
         - Android
         - Android TV
+        - Fire TV (Fire OS)
+        - Fire TV (Vega OS)
         - iOS
         - Linux
         - macOS
@@ -54,6 +58,7 @@ body:
         - Web
         - webOS (LG)
         - Windows
+        - Xbox
     validations:
       required: true
 
@@ -106,7 +111,7 @@ body:
     attributes:
       label: Server logs / errors (optional)
       description: |
-        Paste any relevant log lines from your server's Logs page, especially around the settings profile save or resolve. The plugin logs under the Moonfin name, so search for that. The wiki has the steps for Jellyfin and Emby under [Where the logs are](https://github.com/Moonfin-Client/Plugin/wiki/Common-Problems#where-the-logs-are).
+        Paste any relevant log lines from your server's Logs page, especially around the settings profile save or resolve. On Jellyfin and Emby, search the server's log for Moonfin or Moonbase. On Plex it's the Moonbase for Plex container's log, and on Silo it's in Silo's log. The wiki has the Jellyfin and Emby steps under [Where the logs are](https://github.com/Moonfin-Client/Plugin/wiki/Common-Problems#where-the-logs-are).
       render: shell
     validations:
       required: false

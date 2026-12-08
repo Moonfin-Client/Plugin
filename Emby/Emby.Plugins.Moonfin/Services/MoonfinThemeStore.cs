@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Emby.Plugins.Moonfin.Models;
@@ -15,12 +16,7 @@ namespace Emby.Plugins.Moonfin.Services
 {
     public sealed class MoonfinThemeStore
     {
-        private const int MaxThemeBytes = 256 * 1024;
-
-        private static readonly HashSet<string> ReservedThemeIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "moonfin", "neon_pulse"
-        };
+        internal const int MaxThemeBytes = 256 * 1024;
 
         private static readonly SemaphoreSlim ThemeWriteLock = new SemaphoreSlim(1, 1);
 
@@ -28,18 +24,19 @@ namespace Emby.Plugins.Moonfin.Services
         private readonly MoonfinThemeValidator _validator;
         private readonly ILogger _logger;
 
-        public MoonfinThemeStore(MoonfinThemeValidator validator, ILogger logger)
+        public MoonfinThemeStore(MoonfinThemeValidator validator, ILogger logger, string? themesPath = null)
         {
             _validator = validator;
             _logger = logger;
 
             var root = Plugin.Instance?.DataFolderPath
                 ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Emby-Server", "programdata", "plugins", "Moonfin");
-            _themesPath = Path.Combine(root, "themes");
+            _themesPath = Path.GetFullPath(themesPath ?? Path.Combine(root, "themes"));
             EnsureDirectory();
         }
 
-        public async Task<IReadOnlyList<JsonElement>> ListThemesAsync()
+        /// <summary>Every uploaded theme, as the version 1 copies 3.1 apps read when asVersion1 is set.</summary>
+        public async Task<IReadOnlyList<JsonElement>> ListThemesAsync(bool asVersion1 = false)
         {
             EnsureDirectory();
             var result = new List<JsonElement>();
@@ -48,9 +45,10 @@ namespace Emby.Plugins.Moonfin.Services
             if (index.Count == 0)
             {
                 foreach (var path in Directory.EnumerateFiles(_themesPath, "*.json", SearchOption.TopDirectoryOnly)
+                    .Where(p => !MoonfinThemeValidator.IsReservedThemeId(Path.GetFileNameWithoutExtension(p)))
                     .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
                 {
-                    var theme = await ReadThemeFileAsync(path).ConfigureAwait(false);
+                    var theme = await ReadThemeFileAsync(path, asVersion1).ConfigureAwait(false);
                     if (theme.HasValue) result.Add(theme.Value);
                 }
                 return result;
@@ -58,23 +56,26 @@ namespace Emby.Plugins.Moonfin.Services
 
             foreach (var item in index.OrderBy(e => e.DisplayName, StringComparer.OrdinalIgnoreCase))
             {
+                // An upload from before an id was reserved stays listed for admins to delete, but apps never get it.
+                if (MoonfinThemeValidator.IsReservedThemeId(item.Id)) continue;
+
                 var path = ResolveThemePath(item);
-                var theme = await ReadThemeFileAsync(path).ConfigureAwait(false);
+                var theme = await ReadThemeFileAsync(path, asVersion1).ConfigureAwait(false);
                 if (theme.HasValue) result.Add(theme.Value);
                 else _logger.Warn("Theme file missing for indexed theme " + item.Id + ": " + path);
             }
             return result;
         }
 
-        public async Task<JsonElement?> GetThemeAsync(string themeId)
+        public async Task<JsonElement?> GetThemeAsync(string themeId, bool asVersion1 = false)
         {
             EnsureDirectory();
             var normalizedId = NormalizeThemeId(themeId);
-            if (string.IsNullOrEmpty(normalizedId)) return null;
+            if (!MoonfinThemeValidator.IsValidThemeId(normalizedId) || MoonfinThemeValidator.IsReservedThemeId(normalizedId)) return null;
 
             var indexEntry = GetIndexEntries().FirstOrDefault(e => string.Equals(e.Id, normalizedId, StringComparison.OrdinalIgnoreCase));
-            var path = indexEntry != null ? ResolveThemePath(indexEntry) : Path.Combine(_themesPath, normalizedId + ".json");
-            return await ReadThemeFileAsync(path).ConfigureAwait(false);
+            var path = indexEntry != null ? ResolveThemePath(indexEntry) : ThemeFilePath(normalizedId + ".json");
+            return await ReadThemeFileAsync(path, asVersion1).ConfigureAwait(false);
         }
 
         public IReadOnlyList<UploadedThemeEntry> GetThemeIndex()
@@ -86,16 +87,15 @@ namespace Emby.Plugins.Moonfin.Services
                 .ToList();
         }
 
-        public async Task<(UploadedThemeEntry? Entry, IReadOnlyList<string> Errors)> SaveThemeAsync(JsonElement themePayload, Guid? uploadedByUserId)
+        public async Task<(UploadedThemeEntry? Entry, IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings)> SaveThemeAsync(JsonElement themePayload, Guid? uploadedByUserId)
         {
-            var validation = _validator.Validate(themePayload);
-            if (!validation.IsValid) return (null, validation.Errors);
-            if (ReservedThemeIds.Contains(validation.ThemeId)) return (null, new[] { "id conflicts with a protected built-in theme." });
-
             var rawJson = themePayload.GetRawText();
             var utf8Bytes = Encoding.UTF8.GetBytes(rawJson);
             if (utf8Bytes.Length > MaxThemeBytes)
-                return (null, new[] { $"Theme JSON exceeds max size ({MaxThemeBytes} bytes)." });
+                return (null, new[] { $"Theme JSON exceeds max size ({MaxThemeBytes} bytes)." }, Array.Empty<string>());
+
+            var validation = _validator.Validate(themePayload);
+            if (!validation.IsValid) return (null, validation.Errors, Array.Empty<string>());
 
             var checksum = BitConverter.ToString(SHA256.Create().ComputeHash(utf8Bytes)).Replace("-", "").ToLowerInvariant();
             var fileName = validation.ThemeId + ".json";
@@ -106,7 +106,7 @@ namespace Emby.Plugins.Moonfin.Services
             await ThemeWriteLock.WaitAsync().ConfigureAwait(false);
             try
             {
-                await Task.Run(() => File.WriteAllText(targetPath, rawJson)).ConfigureAwait(false);
+                await Task.Run(() => AtomicFile.WriteAllText(targetPath, rawJson)).ConfigureAwait(false);
 
                 var config = Plugin.Instance?.Configuration;
                 if (config == null)
@@ -117,7 +117,7 @@ namespace Emby.Plugins.Moonfin.Services
                         FileName = fileName, SizeBytes = utf8Bytes.Length,
                         UploadedAtUtc = uploadTime, UploadedByUserId = uploadedByUserId?.ToString(),
                         ChecksumSha256 = checksum
-                    }, Array.Empty<string>());
+                    }, Array.Empty<string>(), validation.Warnings);
                 }
 
                 if (config.UploadedThemes == null) config.UploadedThemes = new List<UploadedThemeEntry>();
@@ -135,12 +135,12 @@ namespace Emby.Plugins.Moonfin.Services
                 existing.ChecksumSha256 = checksum;
 
                 PersistPluginConfiguration(config);
-                return (CloneEntry(existing), Array.Empty<string>());
+                return (CloneEntry(existing), Array.Empty<string>(), validation.Warnings);
             }
             catch (Exception ex)
             {
                 _logger.ErrorException("Failed to save theme " + validation.ThemeId, ex);
-                return (null, new[] { "Failed to save theme file." });
+                return (null, new[] { "Failed to save theme file." }, Array.Empty<string>());
             }
             finally
             {
@@ -150,8 +150,9 @@ namespace Emby.Plugins.Moonfin.Services
 
         public async Task<bool> DeleteThemeAsync(string themeId)
         {
+            // Reserved ids stay deletable, so an admin can remove an upload from before they were reserved.
             var normalizedId = NormalizeThemeId(themeId);
-            if (string.IsNullOrEmpty(normalizedId)) return false;
+            if (!MoonfinThemeValidator.IsValidThemeId(normalizedId)) return false;
 
             EnsureDirectory();
             await ThemeWriteLock.WaitAsync().ConfigureAwait(false);
@@ -162,10 +163,15 @@ namespace Emby.Plugins.Moonfin.Services
                 if (config?.UploadedThemes != null)
                     match = config.UploadedThemes.FirstOrDefault(e => string.Equals(e.Id, normalizedId, StringComparison.OrdinalIgnoreCase));
 
-                var path = match != null ? ResolveThemePath(match) : Path.Combine(_themesPath, normalizedId + ".json");
+                var path = match != null ? ResolveThemePath(match) : ThemeFilePath(normalizedId + ".json");
                 var removedAny = false;
 
-                if (File.Exists(path)) { File.Delete(path); removedAny = true; }
+                if (path != null && File.Exists(path))
+                {
+                    File.Delete(path);
+                    AtomicFile.DeleteWithSidecars(path);
+                    removedAny = true;
+                }
 
                 if (match != null && config?.UploadedThemes != null)
                 {
@@ -186,13 +192,13 @@ namespace Emby.Plugins.Moonfin.Services
             }
         }
 
-        private async Task<JsonElement?> ReadThemeFileAsync(string path)
+        private async Task<JsonElement?> ReadThemeFileAsync(string? path, bool asVersion1)
         {
-            if (!File.Exists(path)) return null;
+            if (path == null || !File.Exists(path)) return null;
             try
             {
                 var json = await Task.Run(() => File.ReadAllText(path)).ConfigureAwait(false);
-                using var doc = JsonDocument.Parse(json);
+                using var doc = JsonDocument.Parse(asVersion1 ? ToVersion1(json) : json);
                 return doc.RootElement.Clone();
             }
             catch (Exception ex)
@@ -200,6 +206,22 @@ namespace Emby.Plugins.Moonfin.Services
                 _logger.Warn("Failed to parse theme JSON at " + path + ": " + ex.Message);
                 return null;
             }
+        }
+
+        /// <summary>
+        /// The version 1 copy SCHEMA.md describes. Every key stays, so 3.1 apps keep the colors and
+        /// skip what they don't know.
+        /// </summary>
+        internal static string ToVersion1(string json)
+        {
+            if (!(JsonNode.Parse(json) is JsonObject theme)) return json;
+
+            theme["schemaVersion"] = 1;
+            var navSurface = theme["navSurface"] is JsonValue value && value.TryGetValue<string>(out var surface) ? surface : null;
+            if ((navSurface == "transparent" || navSurface == "glass") && !theme.ContainsKey("transparentNavbarSurface"))
+                theme["transparentNavbarSurface"] = true;
+
+            return theme.ToJsonString();
         }
 
         private static UploadedThemeEntry CloneEntry(UploadedThemeEntry source) =>
@@ -225,10 +247,22 @@ namespace Emby.Plugins.Moonfin.Services
             saveConfig?.Invoke(plugin, null);
         }
 
-        private string ResolveThemePath(UploadedThemeEntry entry)
+        private string? ResolveThemePath(UploadedThemeEntry entry)
         {
             var fileName = string.IsNullOrWhiteSpace(entry.FileName) ? entry.Id + ".json" : entry.FileName;
-            return Path.Combine(_themesPath, fileName);
+            return ThemeFilePath(fileName);
+        }
+
+        /// <summary>
+        /// The full path of a file directly inside the themes folder, or null when the name would
+        /// resolve anywhere else.
+        /// </summary>
+        private string? ThemeFilePath(string fileName)
+        {
+            var path = Path.GetFullPath(Path.Combine(_themesPath, fileName));
+            var folder = Path.GetDirectoryName(path);
+            var root = _themesPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return string.Equals(folder, root, StringComparison.Ordinal) ? path : null;
         }
 
         private List<UploadedThemeEntry> GetIndexEntries() =>

@@ -99,6 +99,9 @@ public sealed class SmartLibrary
     public void AddBook(string id, string name, int year, IEnumerable<string> authors, IEnumerable<string>? genres, string? overview) =>
         AddWork(id, SmartQuery.Book, "Book", name, year, authors.Take(3).ToList(), genres, overview);
 
+    public void AddEpisode(string id, string name, int year, string? series, string? overview) =>
+        AddWork(id, SmartQuery.Episode, string.IsNullOrEmpty(series) ? "Episode" : "Episode of " + series, name, year, Array.Empty<string>(), null, overview);
+
     /// <summary>
     /// Fresh entries for everything added, plus one per credited person. A person's text names
     /// what the catalog says they're known for, which is why this can run again once it changes.

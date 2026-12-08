@@ -11,7 +11,8 @@ namespace Moonfin.Server.Tests;
 /// Every other member of the (large, mostly server-internal) interface is stubbed to throw, since
 /// GamesService never reaches them from this path; a test that somehow does exercise one will fail
 /// loudly rather than silently returning bogus data. The similar items tests opt two of those
-/// members back in by setting <see cref="ItemsResultHandler"/> and <see cref="PeopleHandler"/>.
+/// members back in by setting <see cref="ItemsResultHandler"/> and <see cref="PeopleHandler"/>, and the game library
+/// access tests opt in <see cref="ItemByIdHandler"/>.
 /// </summary>
 internal sealed class FakeLibraryManager : ILibraryManager
 {
@@ -32,6 +33,8 @@ internal sealed class FakeLibraryManager : ILibraryManager
     internal Func<MediaBrowser.Controller.Entities.InternalItemsQuery, List<MediaBrowser.Controller.Entities.BaseItem>>? ItemsResultHandler { get; set; }
 
     internal Func<MediaBrowser.Controller.Entities.BaseItem, List<MediaBrowser.Controller.Entities.PersonInfo>>? PeopleHandler { get; set; }
+
+    internal Func<System.Guid, MediaBrowser.Controller.Entities.BaseItem?>? ItemByIdHandler { get; set; }
 
     List<VirtualFolderInfo> ILibraryManager.GetVirtualFolders()
     {
@@ -145,7 +148,7 @@ internal sealed class FakeLibraryManager : ILibraryManager
 
     MediaBrowser.Controller.Entities.BaseItem ILibraryManager.GetItemById(System.Guid id)
     {
-        throw new NotImplementedException();
+        return ItemByIdHandler != null ? ItemByIdHandler(id)! : throw new NotImplementedException();
     }
 
     T ILibraryManager.GetItemById<T>(System.Guid id)

@@ -40,6 +40,9 @@ namespace Emby.Plugins.Moonfin
         /// <summary>How long an arr calendar answer is reused before the arr is asked again. 0 asks every time.</summary>
         public int CalendarCacheMinutes { get; set; } = 5;
 
+        /// <summary>Also reads the 4K Sonarr and Radarr servers set up in Seerr for the calendar. When Seerr has only 4K servers for Sonarr or for Radarr, those are read either way.</summary>
+        public bool ArrInclude4kServers { get; set; } = true;
+
         /// <summary>Tells the requester and every admin when a Radarr or Sonarr download for a request gets stuck.</summary>
         public bool StuckDownloadNotify { get; set; }
 
@@ -152,6 +155,12 @@ namespace Emby.Plugins.Moonfin
         /// 100 languages at the cost of a bigger download and a slower first build.
         /// </summary>
         public string SmartSearchModel { get; set; } = "english";
+
+        /// <summary>
+        /// Adds TV episodes to the smart search index, so a plot like "the episode where Homer becomes a
+        /// bodyguard" finds the episode. Off by default, since big TV libraries make the build much longer.
+        /// </summary>
+        public bool SmartSearchEpisodes { get; set; }
 
         /// <summary>Classifies anime episodes as canon, mixed or filler from animefillerlist.com, which needs no account or key.</summary>
         public bool AnimeMarkersEnabled { get; set; }

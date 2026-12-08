@@ -69,6 +69,43 @@ public sealed class GameArtworkCatalogTests : IDisposable
     }
 
     [Fact]
+    public void KeyCreation_AcceptsColonInsideAFolderName()
+    {
+        var key = ArtworkCatalogKey.Create(
+            "library-a",
+            "SNES/Fire Emblem: Genealogy of the Holy War/Fire Emblem - Seisen no Keifu (Japan).sfc",
+            "fingerprint",
+            "boxart");
+
+        Assert.Equal(
+            "snes/fire emblem: genealogy of the holy war/fire emblem - seisen no keifu (japan).sfc",
+            key.NormalizedRomPath);
+    }
+
+    [Fact]
+    public void KeyCreation_AcceptsLetterColonNameThatIsNotADrivePath()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            // "I:" is a drive-relative path on Windows, and Windows file names cannot
+            // contain a colon anyway, so this name can only occur on Unix hosts.
+            Assert.Throws<ArgumentException>(() =>
+                ArtworkCatalogKey.Create("library-a", "I: Robot/game.rom", "fingerprint", "boxart"));
+            return;
+        }
+
+        var key = ArtworkCatalogKey.Create(
+            "library-a",
+            "I: Robot/game.rom",
+            "fingerprint",
+            "boxart");
+
+        Assert.Equal(
+            "i: robot/game.rom",
+            key.NormalizedRomPath);
+    }
+
+    [Fact]
     public async Task ReadyTransitions_PersistLocalPathsRevisionsAndSystemGeneration()
     {
         var catalog = new GameArtworkCatalog(_root);

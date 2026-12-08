@@ -69,25 +69,12 @@ public class StudioLogoSyncTask : IScheduledTask
         var cacheMaxAge = TimeSpan.FromDays(MoonfinPlugin.Instance?.Configuration?.StudioLogosMaxAgeDays ?? 30);
         var freshKeys = _cacheService.GetFreshItemKeys(cacheMaxAge);
         var uncached = new List<LibraryItemInfo>();
-        var startIndex = 0;
-
-        while (true)
+        foreach (var item in GetLibraryItems(_libraryManager, cancellationToken))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var page = GetLibraryItemsPage(startIndex, LibraryPageSize);
-            if (page.Count == 0) break;
-
-            foreach (var item in page)
+            if (!freshKeys.Contains($"{item.Type}:{item.TmdbId}"))
             {
-                if (!freshKeys.Contains($"{item.Type}:{item.TmdbId}"))
-                {
-                    uncached.Add(item);
-                }
+                uncached.Add(item);
             }
-
-            startIndex += page.Count;
-            if (page.Count < LibraryPageSize) break;
         }
 
         if (uncached.Count == 0)
@@ -139,34 +126,37 @@ public class StudioLogoSyncTask : IScheduledTask
         progress.Report(100);
     }
 
-    private List<LibraryItemInfo> GetLibraryItemsPage(int startIndex, int limit)
+    internal static IEnumerable<LibraryItemInfo> GetLibraryItems(ILibraryManager libraryManager, CancellationToken cancellationToken)
     {
-        var items = new List<LibraryItemInfo>();
-
-        var query = new InternalItemsQuery
+        for (var start = 0; ; start += LibraryPageSize)
         {
-            IncludeItemTypes = [BaseItemKind.Movie, BaseItemKind.Series],
-            IsVirtualItem = false,
-            Recursive = true,
-            StartIndex = startIndex,
-            Limit = limit
-        };
-
-        var results = _libraryManager.GetItemsResult(query);
-
-        foreach (var item in results.Items)
-        {
-            if (!item.TryGetProviderId(MetadataProvider.Tmdb, out var tmdbId) || string.IsNullOrEmpty(tmdbId))
-                continue;
-
-            items.Add(new LibraryItemInfo
+            cancellationToken.ThrowIfCancellationRequested();
+            var query = new InternalItemsQuery
             {
-                TmdbId = tmdbId,
-                Type = item is Movie ? "movie" : "tv"
-            });
-        }
+                IncludeItemTypes = [BaseItemKind.Movie, BaseItemKind.Series],
+                IsVirtualItem = false,
+                Recursive = true,
+                StartIndex = start,
+                Limit = LibraryPageSize
+            };
+            var page = libraryManager.GetItemsResult(query).Items;
+            foreach (var item in page)
+            {
+                if (!item.TryGetProviderId(MetadataProvider.Tmdb, out var tmdbId) || string.IsNullOrEmpty(tmdbId))
+                    continue;
 
-        return items;
+                yield return new LibraryItemInfo
+                {
+                    TmdbId = tmdbId,
+                    Type = item is Movie ? "movie" : "tv"
+                };
+            }
+
+            if (page.Count < LibraryPageSize)
+            {
+                yield break;
+            }
+        }
     }
 
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()
@@ -176,7 +166,7 @@ public class StudioLogoSyncTask : IScheduledTask
         yield return TaskTriggers.Daily(TimeSpan.FromHours(5));
     }
 
-    private class LibraryItemInfo
+    internal class LibraryItemInfo
     {
         public string TmdbId { get; set; } = string.Empty;
         public string Type { get; set; } = string.Empty;

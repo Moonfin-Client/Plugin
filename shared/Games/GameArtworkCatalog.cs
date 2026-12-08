@@ -54,7 +54,7 @@ public sealed record ArtworkCatalogKey(
     private static string NormalizeRelativePath(string value)
     {
         var supplied = NormalizeRequired(value, nameof(value), lowerCase: false);
-        if (Path.IsPathRooted(supplied) || supplied.StartsWith("\\\\", StringComparison.Ordinal) || supplied.Contains(':'))
+        if (Path.IsPathRooted(supplied) || supplied.StartsWith("\\\\", StringComparison.Ordinal) || HasWindowsDrivePrefix(supplied))
         {
             throw new ArgumentException("The ROM path must be relative to its library root.", nameof(value));
         }
@@ -91,6 +91,15 @@ public sealed record ArtworkCatalogKey(
         // catalog is one logical identity across host migrations. Keep the persisted key stable.
         return string.Join('/', parts).Normalize(NormalizationForm.FormKC).ToLowerInvariant();
     }
+
+    /// <summary>
+    /// A colon only marks a Windows drive path at the very start, followed by a separator or the
+    /// end of the string ("C:", "C/", "C:\"); a colon inside a folder or file name is legal on
+    /// Linux and macOS and common in game titles.
+    /// </summary>
+    private static bool HasWindowsDrivePrefix(string value) =>
+        value.Length >= 2 && value[1] == ':' && char.IsLetter(value[0]) &&
+        (value.Length == 2 || value[2] == '/' || value[2] == '\\');
 
     private static string NormalizeRequired(string value, string parameterName, bool lowerCase)
     {

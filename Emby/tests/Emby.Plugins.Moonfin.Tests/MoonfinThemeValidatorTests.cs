@@ -37,6 +37,7 @@ public class MoonfinThemeValidatorTests
     [InlineData("a")]
     [InlineData("has spaces")]
     [InlineData("Punctuation!")]
+    [InlineData(" padded_id ")]
     public void Validate_RejectsAnIdThatBreaksThePattern(string id)
     {
         var result = ThemeFixture.ValidateWith(t => t["id"] = id);
@@ -85,13 +86,18 @@ public class MoonfinThemeValidatorTests
     }
 
     [Fact]
-    public void Validate_AcceptsSchemaVersionUpToOneAndRejectsHigher()
+    public void Validate_AcceptsSchemaVersionsOneAndTwoOnly()
     {
         Assert.True(ThemeFixture.ValidateWith(t => t["schemaVersion"] = 1).IsValid);
+        Assert.True(ThemeFixture.ValidateWith(t => t["schemaVersion"] = 2).IsValid);
+        Assert.True(ThemeFixture.ValidateWith(t => t["schemaVersion"] = JsonNode.Parse("2.0")).IsValid);
         Assert.True(ThemeFixture.ValidateWith(t => t.Remove("schemaVersion")).IsValid);
         Assert.Contains(
-            ThemeFixture.ValidateWith(t => t["schemaVersion"] = 2).Errors,
-            e => e == "schemaVersion must be 1 or lower.");
+            ThemeFixture.ValidateWith(t => t["schemaVersion"] = 3).Errors,
+            e => e == "schemaVersion must be 1 or 2.");
+        Assert.Contains(
+            ThemeFixture.ValidateWith(t => t["schemaVersion"] = 0).Errors,
+            e => e == "schemaVersion must be 1 or 2.");
         Assert.Contains(
             ThemeFixture.ValidateWith(t => t["schemaVersion"] = "one").Errors,
             e => e == "schemaVersion must be an integer.");
@@ -114,6 +120,7 @@ public class MoonfinThemeValidatorTests
     [InlineData("#112")]
     [InlineData("#GGHHII")]
     [InlineData("rgb(1,2,3)")]
+    [InlineData("#112233\n")]
     public void Validate_RejectsAColourThatIsNotHex(string colour)
     {
         var result = ThemeFixture.ValidateWith(t => t["colors"]!["background"] = colour);

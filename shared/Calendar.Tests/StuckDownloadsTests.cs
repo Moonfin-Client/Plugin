@@ -54,9 +54,11 @@ public class StuckDownloadsTests
 
     private static JsonArray Queue(params JsonObject[] records) => new JsonArray(records.Select(r => (JsonNode)r.DeepClone()).ToArray());
 
+    private static StuckQueue? Whole(JsonArray? records) => records == null ? null : new StuckQueue(records, Array.Empty<string?>());
+
     private static (Dictionary<string, StuckDownloadRecord> Next, List<StuckDownload> Due) Scan(
         Dictionary<string, StuckDownloadRecord> previous, JsonArray? radarr, JsonArray? sonarr, DateTime now) =>
-        StuckDownloads.Scan(previous, radarr, sonarr, now, Threshold);
+        StuckDownloads.Scan(previous, Whole(radarr), Whole(sonarr), now, Threshold);
 
     [Fact]
     public void AnImportBlockedDownloadIsOnlyToldAboutWhenTheNextCheckStillFindsItBlocked()
@@ -425,7 +427,7 @@ public class StuckDownloadsTests
 
         StuckDownloadRun Run(DateTime now) => new StuckDownloadRun
         {
-            ReadQueue = isSonarr => Task.FromResult<JsonArray?>(isSonarr ? Queue() : Queue(blocked)),
+            ReadQueue = isSonarr => Task.FromResult(Whole(isSonarr ? Queue() : Queue(blocked))),
             SeerrGet = path =>
             {
                 seerrCalls++;
@@ -461,7 +463,7 @@ public class StuckDownloadsTests
 
         StuckDownloadRun Run(DateTime now) => new StuckDownloadRun
         {
-            ReadQueue = isSonarr => Task.FromResult<JsonArray?>(isSonarr ? null : Queue(Movie())),
+            ReadQueue = isSonarr => Task.FromResult(Whole(isSonarr ? null : Queue(Movie()))),
             SeerrGet = _ => Task.FromResult(new ArrAnswer(200, Encoding.UTF8.GetBytes(requests))),
             Admins = () => new[] { Admin },
             RequesterWantsIt = _ => false,
@@ -485,7 +487,7 @@ public class StuckDownloadsTests
 
         StuckDownloadRun Run(DateTime now) => new StuckDownloadRun
         {
-            ReadQueue = isSonarr => Task.FromResult<JsonArray?>(isSonarr ? Queue() : Queue(Movie())),
+            ReadQueue = isSonarr => Task.FromResult(Whole(isSonarr ? Queue() : Queue(Movie()))),
             SeerrGet = _ => Task.FromResult(seerrUp ? new ArrAnswer(200, Encoding.UTF8.GetBytes(requests)) : ArrAnswer.Unreachable),
             Admins = () => new[] { Admin },
             Deliver = (user, _, _, _, _) => sent.Add(user),
@@ -510,7 +512,7 @@ public class StuckDownloadsTests
 
         StuckDownloadRun Run(DateTime now) => new StuckDownloadRun
         {
-            ReadQueue = isSonarr => Task.FromResult<JsonArray?>(isSonarr ? Queue() : Queue(Movie())),
+            ReadQueue = isSonarr => Task.FromResult(Whole(isSonarr ? Queue() : Queue(Movie()))),
             SeerrGet = _ => Task.FromResult(new ArrAnswer(200, Encoding.UTF8.GetBytes("""{"results":[]}"""))),
             Admins = () => admins,
             Deliver = (user, _, _, _, _) => sent.Add(user),
@@ -535,7 +537,7 @@ public class StuckDownloadsTests
 
         StuckDownloadRun Run(DateTime now) => new StuckDownloadRun
         {
-            ReadQueue = isSonarr => Task.FromResult<JsonArray?>(isSonarr ? Queue() : Queue(Movie())),
+            ReadQueue = isSonarr => Task.FromResult(Whole(isSonarr ? Queue() : Queue(Movie()))),
             SeerrGet = _ => Task.FromResult(new ArrAnswer(200, Encoding.UTF8.GetBytes("""{"results":[]}"""))),
             Admins = () => new[] { Admin, other },
             Deliver = (user, _, _, _, _) =>
@@ -572,7 +574,7 @@ public class StuckDownloadsTests
 
         StuckDownloadRun Run(DateTime now) => new StuckDownloadRun
         {
-            ReadQueue = isSonarr => Task.FromResult<JsonArray?>(isSonarr ? Queue() : Queue(Movie())),
+            ReadQueue = isSonarr => Task.FromResult(Whole(isSonarr ? Queue() : Queue(Movie()))),
             SeerrGet = _ => Task.FromResult(new ArrAnswer(200, Encoding.UTF8.GetBytes("""{"results":[]}"""))),
             Admins = () => new[] { Admin, other },
             Deliver = (user, _, _, _, _) =>
@@ -600,7 +602,7 @@ public class StuckDownloadsTests
 
         await StuckDownloads.RunAsync(new StuckDownloadRun
         {
-            ReadQueue = isSonarr => Task.FromResult<JsonArray?>(Queue(Movie())),
+            ReadQueue = isSonarr => Task.FromResult(Whole(Queue(Movie()))),
             NowUtc = Start,
             Cancellation = cancel.Token,
         }, store);

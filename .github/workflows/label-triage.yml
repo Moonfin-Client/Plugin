@@ -88,13 +88,20 @@ jobs:
               ['Seerr', /\bSeerr\b/i],
               ['Games', /\bGames\b/i],
               ['Home Rows', /\bhome\s*rows\b/i],
+              ['Watch Parties', /\bWatch\s*Part(y|ies)\b/i],
+              ['Calendar', /\bCalendar\b/i],
+              ['Smart Search', /\bSmart\s*Search\b/i],
+              ['Anime Markers', /\bAnime\b/i],
+              ['Themes', /\bThemes?\b/i],
               ['Web Client', /\bWeb\s*Client\b/i],
               ['API', API_ENDPOINT]
             ];
 
             const SERVERS = [
               ['Jellyfin', /\bJellyfin\b/i],
-              ['Emby', /\bEmby\b/i]
+              ['Emby', /\bEmby\b/i],
+              ['Plex', /\bPlex\b/i],
+              ['Silo', /\bSilo\b/i]
             ];
 
             const wanted = new Set();
@@ -119,13 +126,13 @@ jobs:
             const areaLines = section(body, /^area\b/i);
             if (areaLines) apply(AREAS, selected(areaLines));
 
-            // "Both" on the feature request form gets both labels, so filtering by
-            // either server still finds it.
+            // "All" on the feature request form gets every server label, so filtering
+            // by any server still finds it. "Both" is what older issues say.
             const serverLines = section(body, /^server$/i);
             if (serverLines) {
               const items = selected(serverLines);
-              const both = items.some(i => /^both\b/i.test(i));
-              apply(SERVERS, both ? ['Jellyfin', 'Emby'] : items);
+              const all = items.some(i => /^(all|both)\b/i.test(i));
+              apply(SERVERS, all ? SERVERS.map(([label]) => label) : items);
             }
 
             if (!managed.size) {
@@ -165,3 +172,45 @@ jobs:
                 if (e.status !== 404) throw e;
               }
             }
+
+      # Issues filed through gh or the API skip the forms and the labels they
+      # apply, but usually keep the form's title tag, so the type comes from that.
+      - name: Apply the type label from the title tag
+        if: >-
+          github.event_name == 'issues' &&
+          (github.event.action == 'opened' || github.event.changes.title)
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const TAGS = {
+              bug: ['Bug'],
+              plugin: ['Bug'],
+              settings: ['Bug', 'Settings Sync'],
+              feature: ['Feature Request'],
+            };
+
+            const issue = context.payload.issue;
+            const have = issue.labels.map(l => l.name.toLowerCase());
+            if (have.includes('bug') || have.includes('feature request')) return;
+
+            const title = issue.title || '';
+            const prefix = (title.match(/^\s*(?:\[[^\]]*\]\s*)+/) || [''])[0];
+            const tags = [...prefix.matchAll(/\[\s*([^\]]*?)\s*\]/g)].map(m => m[1].toLowerCase());
+            // Some tools write "Feature request: ..." or "Bug: ..." instead of a tag.
+            const word = title.slice(prefix.length).match(/^(feature(?: request)?|bug)\s*:/i);
+            if (word) tags.push(word[1].toLowerCase().startsWith('feature') ? 'feature' : 'bug');
+
+            const labels = tags.some(t => t.startsWith('feature'))
+              ? TAGS.feature
+              : [...new Set(tags.flatMap(t => TAGS[t] || []))];
+            if (!labels.length) {
+              core.info(`No type tag in "${title}", leaving labels alone.`);
+              return;
+            }
+
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number,
+              labels,
+            });

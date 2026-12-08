@@ -48,9 +48,11 @@ func (s *Server) handleGetBlur(w http.ResponseWriter, r *http.Request) {
 		storageFailed(w, r, err)
 		return
 	}
-	blur, ok := intValue(resolved["detailsBackdropBlur"])
+	// detailsScreenBlur is the field every current app syncs. detailsBackdropBlur
+	// only comes from older clients, and Smart-TV still pushes a stale one.
+	blur, ok := intValue(resolved["detailsScreenBlur"])
 	if !ok {
-		blur, _ = intValue(resolved["detailsScreenBlur"])
+		blur, _ = intValue(resolved["detailsBackdropBlur"])
 	}
 	writeJSON(w, http.StatusOK, M{"Profile": name, "DetailsScreenBlur": strconv.Itoa(min(max(blur, 0), 40))})
 }

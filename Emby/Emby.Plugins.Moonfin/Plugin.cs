@@ -50,6 +50,8 @@ namespace Emby.Plugins.Moonfin
         public GameThumbService? GameThumbs { get; private set; }
 
         public GamesService? Games { get; private set; }
+
+        public GameLibraryAccess? GameLibraryAccess { get; private set; }
         public GameArtworkReconciliationService? GameArtwork { get; private set; }
         public GameArtworkDeliveryLimiter? GameArtworkDelivery { get; private set; }
         public ArcadeCompatibilityService? ArcadeCompatibility { get; private set; }
@@ -201,6 +203,7 @@ namespace Emby.Plugins.Moonfin
             var http = EmbyHttpClientFactory.Instance;
             var rdb = new RdbService(http, new EmbyLogger<RdbService>(gamesLogger));
             ArcadeCompatibility = new ArcadeCompatibilityService(DataFolderPath);
+            GameLibraryAccess = EmbyGameLibraryAccess.Create(appHost.Resolve<ILibraryManager>(), appHost.Resolve<IUserManager>());
             Games = new GamesService(
                 new EmbyGameLibraryHost(appHost.Resolve<ILibraryManager>()),
                 rdb,
