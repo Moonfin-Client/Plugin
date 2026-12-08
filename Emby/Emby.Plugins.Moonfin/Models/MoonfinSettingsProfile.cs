@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+using System.Xml.Serialization;
 
 namespace Emby.Plugins.Moonfin.Models
 {
@@ -382,6 +383,17 @@ namespace Emby.Plugins.Moonfin.Models
         [JsonPropertyName("personPageGroupItems")] public bool? PersonPageGroupItems { get; set; }
         [JsonPropertyName("personPageSortOption")] public string? PersonPageSortOption { get; set; }
         [JsonPropertyName("liveTvChannelSortBy")] public string? LiveTvChannelSortBy { get; set; }
+        [JsonPropertyName("liveTvCategoryDisplay")] public string? LiveTvCategoryDisplay { get; set; }
+        [JsonPropertyName("liveTvSavedFilters"), XmlIgnore] public List<string>? LiveTvSavedFilters { get; set; }
+
+        // XmlSerializer initializes missing lists, but preserves an absent array as null.
+        [JsonIgnore]
+        [XmlArray("LiveTvSavedFilters")]
+        public string[]? LiveTvSavedFiltersXml
+        {
+            get => LiveTvSavedFilters?.ToArray();
+            set => LiveTvSavedFilters = value == null ? null : new List<string>(value);
+        }
         [JsonPropertyName("allGenresImageType")] public string? AllGenresImageType { get; set; }
         [JsonPropertyName("groupItemsIntoCollections")] public bool? GroupItemsIntoCollections { get; set; }
         [JsonPropertyName("showMediaDetailsOnLibraryPage")] public bool? ShowMediaDetailsOnLibraryPage { get; set; }

@@ -41,6 +41,10 @@ public class MoonfinUserSettings
     [JsonPropertyName("hiddenContentBaselines")]
     public Dictionary<string, HiddenContentBaseline>? HiddenContentBaselines { get; set; }
 
+    // Admin groups the user explicitly unpinned. Global.LiveTvSavedFilters stores personal additions.
+    [JsonPropertyName("liveTvSavedFilterExclusions")]
+    public List<string>? LiveTvSavedFilterExclusions { get; set; }
+
     /// <summary>
     /// Per profile, the settings an admin tailored for this user: values that differ from
     /// everyone's default. Applying the defaults leaves them alone, and the user can still change

@@ -12,6 +12,95 @@ import (
 	"testing"
 )
 
+type guideRoundTripper struct {
+	trailingJSON string
+	providerSize int
+}
+
+func (rt guideRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Header.Get("X-Plex-Token") != "owner" || req.Header.Get("X-Plex-Provider-Version") != "7.2" {
+		return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader(""))}, nil
+	}
+	body := `{"MediaProvider":{"Feature":[{"type":"grid","GridChannelFilter":[
+		{"genreRatingKey":1000000,"title":"News"},{"genreRatingKey":7.0,"title":"Comedy"},{"genreRatingKey":"8","title":"Sports"},
+		{"genreRatingKey":"9007199254740993","title":"Movies"},{"genreRatingKey":"9007199254740995","title":"Local"},
+		{"genreRatingKey":"9007199254740997","title":"Music"},{"genreRatingKey":"9007199254740992","title":"Unavailable"},
+		{"genreRatingKey":"007","title":"Archive"},{"genreRatingKey":"7.0","title":"Replay"},
+		{"genreRatingKey":-0,"title":"Zero"},{"genreRatingKey":"-0","title":"Signed string ID"}]}]}}`
+	if req.URL.Path == "/lineups/plex/channels" {
+		body = `{"MediaContainer":{"Channel":[{"genreRatingKeys":[1e6,9007199254740993.0,9007199254740995,90071992547409970e-1,"7",0]},{"genreRatingKeys":["8"],"drm":true}]}}`
+	}
+	if req.URL.Path == rt.trailingJSON {
+		body += " {}"
+	}
+	if req.URL.Path == "/" && rt.providerSize > len(body) {
+		body += strings.Repeat(" ", rt.providerSize-len(body))
+	}
+	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func TestAdminGroupsMatchPlayablePlexFreeTvGenres(t *testing.T) {
+	c := &Companion{http: &http.Client{Transport: guideRoundTripper{}}}
+	groups, err := c.LiveTvFreeGroups(t.Context(), "owner")
+	if err != nil || strings.Join(groups, ",") != "Comedy,Local,Movies,Music,News,Zero" {
+		t.Fatalf("playable Plex groups: %v, %v", groups, err)
+	}
+}
+
+func TestPlexGuideGroupsRejectTrailingJSON(t *testing.T) {
+	for _, path := range []string{"/", "/lineups/plex/channels"} {
+		c := &Companion{http: &http.Client{Transport: guideRoundTripper{trailingJSON: path}}}
+		if _, err := c.LiveTvFreeGroups(t.Context(), "owner"); err == nil {
+			t.Errorf("accepted trailing JSON in %s", path)
+		}
+	}
+}
+
+func TestPlexGuideGroupsEnforceResponseSize(t *testing.T) {
+	t.Run("at limit", func(t *testing.T) {
+		c := &Companion{http: &http.Client{Transport: guideRoundTripper{providerSize: plexResponseLimit}}}
+		if _, err := c.LiveTvFreeGroups(t.Context(), "owner"); err != nil {
+			t.Fatalf("complete guide body at the limit: %v", err)
+		}
+	})
+	t.Run("over limit", func(t *testing.T) {
+		c := &Companion{http: &http.Client{Transport: guideRoundTripper{providerSize: plexResponseLimit + 1}}}
+		if _, err := c.LiveTvFreeGroups(t.Context(), "owner"); err == nil || !strings.Contains(err.Error(), "exceeds 8 MiB") {
+			t.Fatalf("oversized guide body should fail size validation, got %v", err)
+		}
+	})
+}
+
+type guideRedirectTransport struct {
+	location string
+	calls    []string
+}
+
+func (rt *guideRedirectTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	rt.calls = append(rt.calls, req.URL.Host)
+	if len(rt.calls) == 1 {
+		return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": {rt.location}}, Body: http.NoBody}, nil
+	}
+	return guideRoundTripper{}.RoundTrip(req)
+}
+
+func TestGuideGroupsOnlyFollowRedirectsWithinThePlexHttpsOrigin(t *testing.T) {
+	for _, location := range []string{"https://example.test/guide", "http://epg.provider.plex.tv/guide", "https://epg.provider.plex.tv:444/guide"} {
+		t.Run(location, func(t *testing.T) {
+			rt := &guideRedirectTransport{location: location}
+			c := &Companion{http: &http.Client{Transport: rt}}
+			if _, err := c.LiveTvFreeGroups(t.Context(), "owner"); err == nil || len(rt.calls) != 1 {
+				t.Fatalf("expected the redirect to stop at the Plex origin, got calls %v and error %v", rt.calls, err)
+			}
+		})
+	}
+	rt := &guideRedirectTransport{location: "/guide"}
+	c := &Companion{http: &http.Client{Transport: rt}}
+	if groups, err := c.LiveTvFreeGroups(t.Context(), "owner"); err != nil || len(groups) == 0 || len(rt.calls) != 3 {
+		t.Fatalf("same-origin guide redirect must work, got groups %v, calls %v and error %v", groups, rt.calls, err)
+	}
+}
+
 // fakePlex stands in for a Plex server and plex.tv. "owner" owns the server,
 // "member" and "managed" are Home members whose server tokens plex.tv doesn't
 // know, and anything else is refused.

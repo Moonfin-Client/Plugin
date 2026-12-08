@@ -8,9 +8,11 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Moonfin.LiveTv;
 using System.Threading;
 using System.Threading.Tasks;
 using Emby.Plugins.Moonfin.Models;
+using MediaBrowser.Common.Extensions;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Querying;
 using MediaBrowser.Model.Logging;
@@ -37,7 +39,8 @@ namespace Emby.Plugins.Moonfin.Services
         internal Action<Guid>? BeforeNativeSyncWaitForTesting { get; set; }
 
         // Cached once. GetProperties() is called on the warm settings-resolve path.
-        private static readonly System.Reflection.PropertyInfo[] ProfileProps = typeof(MoonfinSettingsProfile).GetProperties();
+        private static readonly System.Reflection.PropertyInfo[] ProfileProps = typeof(MoonfinSettingsProfile).GetProperties()
+            .Where(prop => prop.Name != nameof(MoonfinSettingsProfile.LiveTvSavedFiltersXml)).ToArray();
         private static readonly System.Reflection.PropertyInfo[] UserSettingsProps = typeof(MoonfinUserSettings).GetProperties();
 
         // The admin page names settings by their JSON keys, which every profile property pins.
@@ -63,7 +66,7 @@ namespace Emby.Plugins.Moonfin.Services
         /// <summary>Why the admin can't change this setting for one user, or null when they can.</summary>
         public static string? UserSettingKeyError(string key) =>
             !PropsByJsonName.TryGetValue(key, out var prop) ? "Unknown setting: " + key
-            : PersonalProps.Contains(prop.Name) ? key + " belongs to the user and can't be changed here"
+            : (PersonalProps.Contains(prop.Name) || prop.Name == nameof(MoonfinSettingsProfile.LiveTvSavedFilters)) ? key + " belongs to the user and can't be changed here"
             : null;
 
         // XmlSerializer loads an unset list default as an empty list, and the admin page never saves
@@ -102,23 +105,32 @@ namespace Emby.Plugins.Moonfin.Services
             Path.Combine(_dataPath, $"{userId}.json");
 
         /// <summary>
-        /// Loads settings, falling back to the backup copy when the file is missing or unreadable.
+        /// Returns null for missing settings. Guide-pin sync and settings writes also need to
+        /// distinguish an unreadable file from a missing one so they can preserve saved data.
         /// </summary>
-        private MoonfinUserSettings? ReadSettingsWithRecovery(string filePath)
+        private MoonfinUserSettings? ReadSettingsWithRecovery(string filePath, bool throwIfUnreadable)
         {
-            return AtomicFile.ReadWithRecovery(
-                filePath,
-                json => JsonSerializer.Deserialize<MoonfinUserSettings>(json, _jsonOptions));
+            try
+            {
+                return AtomicFile.ReadWithRecovery(
+                    filePath,
+                    json => JsonSerializer.Deserialize<MoonfinUserSettings>(json, _jsonOptions), throwIfUnreadable);
+            }
+            catch (IOException ex)
+            {
+                _logger.ErrorException("Could not read Moonfin settings at " + filePath, ex);
+                throw new ServiceUnavailableException("Moonfin could not read the saved settings or their backup. Restore a readable copy or retry when the files are accessible.");
+            }
         }
 
-        public async Task<MoonfinUserSettings?> GetUserSettingsAsync(Guid userId)
+        public async Task<MoonfinUserSettings?> GetUserSettingsAsync(Guid userId, bool throwIfUnreadable = false)
         {
             var filePath = GetUserSettingsPath(userId);
 
             await _lock.WaitAsync().ConfigureAwait(false);
             try
             {
-                var settings = await Task.Run(() => ReadSettingsWithRecovery(filePath)).ConfigureAwait(false);
+                var settings = await Task.Run(() => ReadSettingsWithRecovery(filePath, throwIfUnreadable)).ConfigureAwait(false);
                 if (settings == null) return null;
 
                 if (settings.NeedsMigration)
@@ -130,7 +142,7 @@ namespace Emby.Plugins.Moonfin.Services
                 }
                 return settings;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!throwIfUnreadable)
             {
                 _logger.ErrorException("Error reading settings for user " + userId, ex);
                 return null;
@@ -155,7 +167,7 @@ namespace Emby.Plugins.Moonfin.Services
             await _lock.WaitAsync().ConfigureAwait(false);
             try
             {
-                var settings = await Task.Run(() => ReadSettingsWithRecovery(filePath)).ConfigureAwait(false);
+                var settings = await Task.Run(() => ReadSettingsWithRecovery(filePath, throwIfUnreadable: true)).ConfigureAwait(false);
                 if (settings == null) return;
 
                 if (settings.HiddenContentBaselines != null &&
@@ -183,9 +195,26 @@ namespace Emby.Plugins.Moonfin.Services
             }
         }
 
-        public async Task<MoonfinSettingsProfile?> GetResolvedProfileAsync(Guid userId, string profileName)
+        /// <summary>A client pull acknowledges hidden items only for an existing user profile.</summary>
+        public async Task<MoonfinSettingsProfile?> GetProfileForPullAsync(Guid userId, string profileName, bool includeLiveTvSavedFilters)
         {
-            var settings = await GetUserSettingsAsync(userId).ConfigureAwait(false);
+            var resolved = await GetResolvedProfileAsync(userId, profileName, throwIfUnreadable: includeLiveTvSavedFilters).ConfigureAwait(false);
+            if (resolved == null)
+                resolved = AdminDefaultsFor(profileName);
+            else
+                await RecordHiddenContentBaselineAsync(userId, profileName, resolved).ConfigureAwait(false);
+
+            if (includeLiveTvSavedFilters && resolved != null)
+                resolved.LiveTvSavedFilters ??= new List<string>();
+            return resolved;
+        }
+
+        public Task<MoonfinSettingsProfile?> GetResolvedProfileAsync(Guid userId, string profileName)
+            => GetResolvedProfileAsync(userId, profileName, throwIfUnreadable: false);
+
+        internal async Task<MoonfinSettingsProfile?> GetResolvedProfileAsync(Guid userId, string profileName, bool throwIfUnreadable)
+        {
+            var settings = await GetUserSettingsAsync(userId, throwIfUnreadable).ConfigureAwait(false);
             if (settings == null) return null;
             return ResolveProfile(settings, profileName);
         }
@@ -233,6 +262,8 @@ namespace Emby.Plugins.Moonfin.Services
             // Home layout (sections + row order) resolves as a unit from a single profile layer
             // rather than field-by-field, so a client's sections and order never come from
             // different profiles.
+            resolved.LiveTvSavedFilters = GuidePinSettings.Resolve(settings, config);
+
             var homeLayout = ResolveHomeLayout(deviceProfile, global, HasHomeLayout(adminDevice) ? adminDevice : null, adminDefaults);
             resolved.HomeSections = homeLayout.HomeSections;
             resolved.HomeRowOrder = homeLayout.HomeRowOrder;
@@ -261,7 +292,7 @@ namespace Emby.Plugins.Moonfin.Services
         {
             var global = config?.DefaultUserSettings;
             var device = IsDeviceProfile(profileName) ? config?.GetDefaultsFor(profileName) : null;
-            if (device == null) return global;
+            if (device == null && global == null) return null;
 
             var merged = new MoonfinSettingsProfile();
             foreach (var prop in ProfileProps)
@@ -274,6 +305,7 @@ namespace Emby.Plugins.Moonfin.Services
             var layout = HasHomeLayout(device) ? device : global;
             merged.HomeSections = layout?.HomeSections;
             merged.HomeRowOrder = layout?.HomeRowOrder;
+            merged.LiveTvSavedFilters = global?.LiveTvSavedFilters == null ? null : GuidePinSettings.AdminPins(config);
             return merged;
         }
 
@@ -374,13 +406,14 @@ namespace Emby.Plugins.Moonfin.Services
                 string? beforeComparisonJson = null;
                 string? storedHiddenContinueWatching = null;
                 string? storedHiddenNextUp = null;
+                var existingSettings = await Task.Run(() => ReadSettingsWithRecovery(filePath, throwIfUnreadable: true)).ConfigureAwait(false);
+                var storedSavedFilters = existingSettings?.Global?.LiveTvSavedFilters?.ToList();
+                var storedSavedFilterExclusions = existingSettings?.LiveTvSavedFilterExclusions?.ToList();
                 // Only the admin tailors settings, and an app saving its whole file mustn't drop them.
                 settings.TailoredSettings = null;
-                Dictionary<string, List<string>>? tailored;
+                var tailored = existingSettings?.TailoredSettings;
                 if (mergeMode == "merge")
                 {
-                    var existingSettings = await Task.Run(() => ReadSettingsWithRecovery(filePath)).ConfigureAwait(false);
-                    tailored = existingSettings?.TailoredSettings;
                     if (existingSettings != null && existingSettings.NeedsMigration)
                         existingSettings = MigrateV1ToV2(existingSettings);
                     beforeComparisonJson = SerializeForComparison(existingSettings ?? new MoonfinUserSettings());
@@ -390,7 +423,6 @@ namespace Emby.Plugins.Moonfin.Services
                 }
                 else
                 {
-                    tailored = ReadSettingsWithRecovery(filePath)?.TailoredSettings;
                     finalSettings = settings;
                 }
 
@@ -401,6 +433,8 @@ namespace Emby.Plugins.Moonfin.Services
                 finalSettings.LastUpdatedBy = clientId ?? "unknown";
                 finalSettings.SchemaVersion = 2;
 
+                GuidePinSettings.Restore(finalSettings, storedSavedFilters);
+                finalSettings.LiveTvSavedFilterExclusions = storedSavedFilterExclusions;
                 MoveContentHidingToGlobal(finalSettings, storedHiddenContinueWatching, storedHiddenNextUp);
 
                 settingsChanged = SettingsDiffer(beforeComparisonJson, finalSettings);
@@ -423,17 +457,25 @@ namespace Emby.Plugins.Moonfin.Services
             if (settingsChanged) NotifySettingsChanged(userId);
         }
 
-        public async Task SaveProfileAsync(Guid userId, string profileName, MoonfinSettingsProfile profile, string? clientId = null, bool notifySettingsChanged = true, bool replace = false, bool fromAdmin = false, bool untailor = false)
+        public async Task<List<string>?> SaveProfileAsync(
+            Guid userId, string profileName, MoonfinSettingsProfile profile, string? clientId = null,
+            bool notifySettingsChanged = true, bool replace = false, bool fromAdmin = false, bool untailor = false,
+            LiveTvSavedFilterChange? savedFilterChange = null, bool mergeAdminGuidePins = false, MoonfinUserSettings? guidePinSource = null)
         {
             var filePath = GetUserSettingsPath(userId);
             bool settingsChanged;
             MoonfinUserSettings saved;
-            long saveGeneration;
+            long? saveGeneration;
+            List<string>? savedPins;
             await _lock.WaitAsync().ConfigureAwait(false);
             try
             {
-                var settings = await Task.Run(() => ReadSettingsWithRecovery(filePath)).ConfigureAwait(false)
+                var settings = await Task.Run(() => ReadSettingsWithRecovery(filePath, throwIfUnreadable: true)).ConfigureAwait(false)
                     ?? new MoonfinUserSettings();
+                var storedSavedFilters = settings.Global?.LiveTvSavedFilters?.ToList();
+                var restoringManagedPins = GuidePinSettings.PrepareProfileSave(settings, profile, mergeAdminGuidePins);
+                var pinsOnly = !replace && (restoringManagedPins || savedFilterChange != null || guidePinSource != null)
+                    && !HasAnyProfileValues(profile);
                 if (settings.NeedsMigration) settings = MigrateV1ToV2(settings);
 
                 var beforeComparisonJson = SerializeForComparison(settings);
@@ -459,9 +501,9 @@ namespace Emby.Plugins.Moonfin.Services
                     }
                     settings.SetProfile(profileName, profile);
                 }
-                else if (existingProfile != null)
+                else if (!pinsOnly && existingProfile != null)
                     MergeProfile(existingProfile, profile);
-                else
+                else if (!pinsOnly)
                     settings.SetProfile(profileName, profile);
                 TakeOver(settings, name, changed, globalBefore);
                 // A copied value is the other user's, so it isn't tailored for this one on that profile.
@@ -473,30 +515,37 @@ namespace Emby.Plugins.Moonfin.Services
                     }
                 }
 
-                StripServerWideKeys(settings);
+                GuidePinSettings.Restore(settings, storedSavedFilters, guidePinSource);
+                savedPins = GuidePinSettings.ApplyChange(settings, savedFilterChange, GuidePinSettings.AdminPins(Plugin.Instance?.Configuration));
+                if (!pinsOnly) StripServerWideKeys(settings);
                 settings.LastUpdated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 settings.LastUpdatedBy = clientId ?? "unknown";
                 settings.SchemaVersion = 2;
 
-                MoveContentHidingToGlobal(settings, storedHiddenContinueWatching, storedHiddenNextUp);
-                PruneTailored(settings);
+                if (!pinsOnly)
+                {
+                    MoveContentHidingToGlobal(settings, storedHiddenContinueWatching, storedHiddenNextUp);
+                    PruneTailored(settings);
+                }
 
                 settingsChanged = SettingsDiffer(beforeComparisonJson, settings);
 
                 var serialized = JsonSerializer.Serialize(settings, _jsonOptions);
                 await Task.Run(() => AtomicFile.WriteAllText(filePath, serialized)).ConfigureAwait(false);
                 saved = settings;
-                saveGeneration = NextSaveGeneration(userId);
+                saveGeneration = pinsOnly ? null : NextSaveGeneration(userId);
             }
             finally
             {
                 _lock.Release();
             }
 
-            await SyncHideWatchedAsync(userId, saved, profileName, saveGeneration).ConfigureAwait(false);
+            if (saveGeneration.HasValue)
+                await SyncHideWatchedAsync(userId, saved, profileName, saveGeneration.Value).ConfigureAwait(false);
 
             // Same echo guard as SaveUserSettingsAsync.
             if (notifySettingsChanged && settingsChanged) NotifySettingsChanged(userId);
+            return savedPins;
         }
 
         /// <summary>
@@ -739,6 +788,7 @@ namespace Emby.Plugins.Moonfin.Services
                         ? Without(global, deviceDefaults[profileName])
                         : null;
                     if (push.TryGetValue(profileName, out var own)) layer = Overlay(layer, own);
+                    if (layer != null) layer.LiveTvSavedFilters = null;
                 }
 
                 var tailored = TailoredFor(existing, profileName);
@@ -754,7 +804,8 @@ namespace Emby.Plugins.Moonfin.Services
                 if (layer == null || !HasAnyProfileValues(layer)) continue;
 
                 // SaveProfileAsync changes what it's handed, so each profile gets its own copy.
-                await SaveProfileAsync(userId, profileName, CloneProfile(layer), "admin-default-push", notifySettingsChanged: false, fromAdmin: true).ConfigureAwait(false);
+                await SaveProfileAsync(userId, profileName, CloneProfile(layer), "admin-default-push",
+                    notifySettingsChanged: false, fromAdmin: true, mergeAdminGuidePins: !IsDeviceProfile(profileName)).ConfigureAwait(false);
             }
         }
 
@@ -778,7 +829,7 @@ namespace Emby.Plugins.Moonfin.Services
             await _lock.WaitAsync().ConfigureAwait(false);
             try
             {
-                var stored = ReadSettingsWithRecovery(filePath);
+                var stored = ReadSettingsWithRecovery(filePath, throwIfUnreadable: true);
                 if (stored == null) return (null, written);
                 settings = stored.NeedsMigration ? MigrateV1ToV2(stored) : stored;
 
@@ -972,7 +1023,9 @@ namespace Emby.Plugins.Moonfin.Services
                 {
                     foreach (var entry in copies)
                     {
-                        await SaveProfileAsync(userId, entry.Key, CloneProfile(entry.Value), "admin-copy", notifySettingsChanged: false, replace: replace, fromAdmin: true, untailor: true).ConfigureAwait(false);
+                        await SaveProfileAsync(userId, entry.Key, CloneProfile(entry.Value), "admin-copy",
+                            notifySettingsChanged: false, replace: replace, fromAdmin: true, untailor: true,
+                            guidePinSource: entry.Key == "global" && (entry.Value.LiveTvSavedFilters != null || replace) ? source : null).ConfigureAwait(false);
                     }
 
                     NotifySettingsChanged(userId);
@@ -997,6 +1050,7 @@ namespace Emby.Plugins.Moonfin.Services
                 var defaults = config.GetDefaultsFor(profileName);
                 if (defaults == null) continue;
                 var copy = KeepOnly(SetDefaultsOnly(defaults), keys);
+                if (IsDeviceProfile(profileName)) copy.LiveTvSavedFilters = null;
                 if (HasAnyProfileValues(copy)) push[profileName.ToLowerInvariant()] = copy;
             }
             return push;
@@ -1125,6 +1179,10 @@ namespace Emby.Plugins.Moonfin.Services
                 if (IsDeviceProfile(entry.Key)) clean.SetProfile(entry.Key, CloneProfile(entry.Value));
             }
 
+            // Reset personal pin choices; subsequent administrator edits remain inherited.
+            clean.Global!.LiveTvSavedFilters = new List<string>();
+            clean.LiveTvSavedFilterExclusions = new List<string>();
+
             long saveGeneration;
             await _lock.WaitAsync().ConfigureAwait(false);
             try
@@ -1172,15 +1230,15 @@ namespace Emby.Plugins.Moonfin.Services
         public async Task DeleteProfileAsync(Guid userId, string profileName)
         {
             if (string.Equals(profileName, "global", StringComparison.OrdinalIgnoreCase)) return;
-            var settings = await GetUserSettingsAsync(userId).ConfigureAwait(false);
-            if (settings == null) return;
-
-            settings.SetProfile(profileName, null);
-            PruneTailored(settings);
             await _lock.WaitAsync().ConfigureAwait(false);
             try
             {
                 var filePath = GetUserSettingsPath(userId);
+                var settings = await Task.Run(() => ReadSettingsWithRecovery(filePath, throwIfUnreadable: true)).ConfigureAwait(false);
+                if (settings == null) return;
+                if (settings.NeedsMigration) settings = MigrateV1ToV2(settings);
+                settings.SetProfile(profileName, null);
+                PruneTailored(settings);
                 settings.LastUpdated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 var json = JsonSerializer.Serialize(settings, _jsonOptions);
                 await Task.Run(() => AtomicFile.WriteAllText(filePath, json)).ConfigureAwait(false);
@@ -1543,7 +1601,7 @@ namespace Emby.Plugins.Moonfin.Services
                 try
                 {
                     var expectedGeneration = _userSaveGenerations.GetOrAdd(user.Id, 0L);
-                    var settings = ReadSettingsWithRecovery(GetUserSettingsPath(user.Id)) ?? new MoonfinUserSettings();
+                    var settings = ReadSettingsWithRecovery(GetUserSettingsPath(user.Id), throwIfUnreadable: false) ?? new MoonfinUserSettings();
                     var hideWatched = ResolveHideWatchedWithDefaults(settings, "global");
                     if (hideWatched.HasValue)
                     {

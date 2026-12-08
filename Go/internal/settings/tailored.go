@@ -2,13 +2,29 @@ package settings
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
+	"time"
 )
 
 // TailoredKey holds, per profile, the settings an admin gave this user that
 // differ from everyone's default. Applying the defaults leaves them alone,
 // and the user can still change them.
 const TailoredKey = "tailoredSettings"
+
+// SaveUserProfile merges an app's save and ends tailoring for the settings
+// the user changed.
+func SaveUserProfile(env M, name string, incoming M, clientID string, keys ServerKeys, now time.Time) M {
+	changed := UserChanged(env, name, incoming)
+	var globalBefore M
+	if name == "global" && len(changed) > 0 {
+		global, _ := env["global"].(M)
+		globalBefore = maps.Clone(global)
+	}
+	env = SaveProfile(env, name, incoming, clientID, keys, now)
+	TakeOver(env, name, changed, globalBefore)
+	return env
+}
 
 // Tailored lists one profile's tailored settings.
 func Tailored(env M, profile string) []string {

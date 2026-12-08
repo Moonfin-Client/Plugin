@@ -2898,6 +2898,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     }
 
     function loadConfig(view) {
+        var visit = ++guideGroupsVisit;
+        availableDefaultGuideGroups = [];
+        defaultGuideGroupsMessage = 'Loading available groups…';
         loading.show();
         ApiClient.getPluginConfiguration(PluginUniqueId).then(function (config) {
             view.querySelector('#EnableSettingsSync').checked = config.EnableSettingsSync;
@@ -2978,6 +2981,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             DEFAULTS_PROFILE_NAMES.forEach(function (name) {
                 defaultsState.profiles[name] = (name === 'global' ? camelKeysDeep(config.DefaultUserSettings) : deviceDefaults[name]) || {};
             });
+            defaultsState.guidePinBase = defaultsState.profiles.global.liveTvSavedFilters;
             defaultsState.active = 'global';
             defaultsState.user = null;
             defaultsState.userRequest++;
@@ -2986,9 +2990,123 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             fillUploadedThemes(view, config.UploadedThemes);
             populateDefaults(view, defaultsState.profiles.global);
             refreshDefaultsActions(view);
+            if (visit === guideGroupsVisit) discoverDefaultGuideGroups(view, visit);
 
             loading.hide();
         }).catch(reportConfigError);
+    }
+
+    // The admin selects the same native channel tags used by the guide.
+    var guideGroupsVisit = 0;
+    var availableDefaultGuideGroups = [];
+    var defaultGuideGroupsMessage = 'Loading available groups…';
+    var defaultGuideCategories = [['movies', 'Movies'], ['series', 'Series'], ['sports', 'Sports'],
+        ['news', 'News'], ['kids', 'Kids'], ['premiere', 'Premieres']];
+
+    function withGuidePinEdits(profile, originalPins, latestDefaults, changedPins) {
+        var before = new Set(originalPins || []);
+        var selected = new Set(profile.liveTvSavedFilters || []);
+        var latest = (latestDefaults || {}).liveTvSavedFilters;
+        changedPins = changedPins || new Set();
+        before.forEach(function(key) { if (!selected.has(key)) changedPins.add(key); });
+        selected.forEach(function(key) { if (!before.has(key)) changedPins.add(key); });
+        var pins = (latest || []).filter(function(key) { return !changedPins.has(key) || selected.has(key); });
+        selected.forEach(function(key) {
+            if (changedPins.has(key) && !pins.includes(key)) pins.push(key);
+        });
+        return Object.assign({}, profile, { liveTvSavedFilters: pins.length || Array.isArray(latest) ? pins : latest });
+    }
+
+    function updateGuidePinLimit(host) {
+        var inputs = Array.from(host.querySelectorAll('input[data-guide-filter]'));
+        var atLimit = inputs.filter(function(input) { return input.checked; }).length >= 1000;
+        inputs.forEach(function(input) {
+            input.disabled = input.hasAttribute('data-guide-too-long') || (atLimit && !input.checked);
+        });
+    }
+
+    function renderDefaultGuideGroups(view, defaults, preserveSelection) {
+        var host = view.querySelector('#DefaultPinnedGuideGroups');
+        if (!host) return;
+        if (defaultsState.user || defaultsState.active !== 'global') {
+            host.textContent = 'Shared pins are configured for Everyone on the Global tab.';
+            return;
+        }
+        var inputs = Array.from(host.querySelectorAll('input[data-guide-filter]'));
+        var focusedInput = inputs.find(function(input) {
+            return input.ownerDocument && input.ownerDocument.activeElement === input;
+        });
+        var focusedKey = focusedInput && focusedInput.getAttribute('data-guide-filter');
+        var current = preserveSelection
+            ? new Map(inputs.map(function(input) { return [input.getAttribute('data-guide-filter'), input.checked]; }))
+            : null;
+        var draftPins = new Set(Array.isArray(defaults.liveTvSavedFilters)
+            ? defaults.liveTvSavedFilters.filter(function(key) { return typeof key === 'string'; }) : []);
+        var knownPins = new Set(draftPins);
+        if (Array.isArray(defaultsState.guidePinBase)) {
+            defaultsState.guidePinBase.forEach(function(key) { if (typeof key === 'string') knownPins.add(key); });
+        }
+        var categories = new Map(defaultGuideCategories.map(function(category) {
+            return ['category:' + category[0], category[1]];
+        }));
+        knownPins.forEach(function(key) {
+            if (key.startsWith('category:') && !categories.has(key)) categories.set(key, key.slice(9) || key);
+        });
+        var names = Array.from(new Set(Array.from(knownPins).filter(function(key) { return key.startsWith('group:'); })
+            .map(function(key) { return key.slice(6); }).concat(availableDefaultGuideGroups)));
+        function checkbox(key, label) {
+            var tooLong = key.length > 1024;
+            var selected = current && current.has(key) ? current.get(key) : draftPins.has(key);
+            var state = (tooLong ? ' data-guide-too-long disabled' : '') + (selected ? ' checked' : '');
+            return '<label style="display:flex;align-items:center;gap:8px;padding:5px 3px;">' +
+                '<input type="checkbox" data-guide-filter="' + esc(key) + '"' + state + '><span>' +
+                esc(label) + (tooLong ? ' (too long to pin)' : '') + '</span></label>';
+        }
+        host.innerHTML = '<div style="padding:5px 3px;">Up to 1,000 shared pins.</div>' +
+            '<div style="font-weight:600;padding:5px 3px;">Program Categories</div>' +
+            Array.from(categories, function(category) { return checkbox(category[0], category[1]); }).join('') +
+            '<div style="font-weight:600;padding:8px 3px 5px;">Channel Groups</div>' +
+            names.map(function(name) { return checkbox('group:' + name, name); }).join('') +
+            (defaultGuideGroupsMessage || (names.length ? '' : 'No channel tags available.'));
+        host.onchange = function() { updateGuidePinLimit(host); };
+        updateGuidePinLimit(host);
+        if (focusedKey) {
+            var focused = Array.from(host.querySelectorAll('input[data-guide-filter]')).find(function(input) {
+                return !input.disabled && input.getAttribute('data-guide-filter') === focusedKey;
+            });
+            if (focused) focused.focus({preventScroll: true});
+        }
+    }
+
+    function discoverDefaultGuideGroups(view, visit) {
+        ApiClient.ajax({
+            type: 'GET',
+            url: ApiClient.getUrl('LiveTv/Channels', {
+                Fields: 'Tags', EnableImages: false, EnableUserData: false, EnableTotalRecordCount: false
+            }),
+            dataType: 'json'
+        }).then(function(result) {
+            if (visit !== guideGroupsVisit) return;
+            var names = [];
+            (result.Items || result.items || []).forEach(function(channel) {
+                if (!channel) return;
+                var items = channel.TagItems || channel.tagItems;
+                var tags = Array.isArray(items) ? items.map(function(tag) { return tag && (tag.Name || tag.name); })
+                    .filter(function(name) { return typeof name === 'string' && name.trim(); }) : [];
+                var raw = tags.length ? tags : channel.Tags || channel.tags;
+                if (Array.isArray(raw)) names.push.apply(names, raw);
+            });
+            availableDefaultGuideGroups = Array.from(new Set(names.filter(function(name) {
+                return typeof name === 'string' && name.trim();
+            }).map(function(name) { return name.trim(); }))).sort();
+            defaultGuideGroupsMessage = '';
+        }).catch(function() {
+            if (visit !== guideGroupsVisit) return;
+            defaultGuideGroupsMessage = 'Could not load channel tags. Reload to retry.';
+        }).finally(function() {
+            if (visit !== guideGroupsVisit) return;
+            renderDefaultGuideGroups(view, defaultsState.profiles[defaultsState.active] || {}, true);
+        });
     }
 
     // Fills the User defaults form from one profile's defaults. The same form edits every
@@ -3314,6 +3432,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         setSelectValue(view, '#DefaultAllGenresImageType', defaults.allGenresImageType, 'Configured image type');
         setSelectValue(view, '#DefaultAudioSortOption', defaults.audioSortOption, 'Configured sort');
         setSelectValue(view, '#DefaultLiveTvChannelSortBy', defaults.liveTvChannelSortBy, 'Configured sort');
+        setSelectValue(view, '#DefaultLiveTvCategoryDisplay', defaults.liveTvCategoryDisplay, 'Configured guide layout');
+        renderDefaultGuideGroups(view, defaults);
         setSelectValue(view, '#DefaultEpgMobileView', defaults.epgMobileView, 'Configured view');
         setSelectValue(view, '#DefaultMediaBarOverlayColor', defaults.mediaBarOverlayColor, 'Configured color');
         bindNullableRangeInput(view, '#DefaultMediaBarOpacity', '%');
@@ -3335,8 +3455,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     }
 
     function saveConfig(view) {
+        var visit = guideGroupsVisit;
         loading.show();
-        return ApiClient.getPluginConfiguration(PluginUniqueId).then(function (config) {
+        function collectForm(config) {
             config.EnableSettingsSync = view.querySelector('#EnableSettingsSync').checked;
             config.SeerrEnabled = view.querySelector('#SeerrEnabled').checked;
             config.SeerrUrl = view.querySelector('#SeerrUrl').value || null;
@@ -3415,15 +3536,15 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
             config.GamesEnabled = view.querySelector('#GamesEnabled').checked;
             config.GamesIsolateWebApp = view.querySelector('#GamesIsolateWebApp').checked;
-            config.GameLibraryIds = Array.prototype.slice.call(view.querySelectorAll('.gameLibraryCb:checked'))
-                .map(function (cb) { return cb.getAttribute('data-id'); });
+            if (view.querySelector('.gameLibraryCb')) {
+                config.GameLibraryIds = Array.prototype.slice.call(view.querySelectorAll('.gameLibraryCb:checked'))
+                    .map(function (cb) { return cb.getAttribute('data-id'); });
+            }
             config.GamesRommUrl = view.querySelector('#GamesRommUrl').value.trim() || null;
             config.GamesRommToken = view.querySelector('#GamesRommToken').value.trim() || null;
             config.GamesRommLibraryId = view.querySelector('#GamesRommLibraryId').value || null;
 
-            collectActiveDefaults(view);
             var defaults = adminDefaults();
-            config.DefaultUserSettings = defaults.global;
             config.DefaultDeviceSettings = {};
             DEFAULTS_PROFILE_NAMES.slice(1).forEach(function (name) {
                 var profile = defaults[name];
@@ -3437,15 +3558,82 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 config.DefaultDeviceSettings[name] = countSetDefaults(profile) > 0 ? profile : null;
             });
 
-            return ApiClient.updatePluginConfiguration(PluginUniqueId, config).then(function (result) {
-                Dashboard.processPluginConfigurationUpdateResult(result);
+        }
+        var edit = {
+            visit: visit, profile: { liveTvSavedFilters: (adminDefaults().global || {}).liveTvSavedFilters },
+            base: defaultsState.guidePinBase, changedPins: new Set()
+        };
+        var queue = defaultsState.pendingSaves || (defaultsState.pendingSaves = []);
+        var previous = queue[queue.length - 1];
+        if (previous && previous.visit === visit) edit.base = previous.profile.liveTvSavedFilters;
+        // Record the submitted differences even if reading the configuration fails.
+        withGuidePinEdits(edit.profile, edit.base, null, edit.changedPins);
+        var fields = {};
+        function checkVisit() {
+            if (visit !== guideGroupsVisit) throw new Error('Settings page changed before the save finished. Please save again.');
+        }
+        // Pin changes are already in the draft. Read the other controls after the configuration arrives.
+        var formRead = ApiClient.getPluginConfiguration(PluginUniqueId).then(function(config) {
+            checkVisit();
+            collectActiveDefaults(view);
+            collectForm(fields);
+            edit.profile = Object.assign({}, adminDefaults().global, {
+                liveTvSavedFilters: edit.profile.liveTvSavedFilters
             });
-        }).catch(function (error) {
-            // Rethrown so runApplyDefaults, which chains on this, stops rather than
-            // pushing defaults the save never persisted.
-            reportConfigError(error);
-            return Promise.reject(error);
+            return config;
         });
+        queue.push(edit);
+        function save(results) {
+            checkVisit();
+            // Keep submitted pin edits retryable even if the configuration read fails.
+            var pending = defaultsState.unconfirmedGuidePins;
+            if (pending && pending.visit === visit) {
+                pending.keys.forEach(function(key) { edit.changedPins.add(key); });
+            }
+            defaultsState.unconfirmedGuidePins = { visit: visit, keys: edit.changedPins };
+            var read = results[0];
+            if (read.status === 'rejected') throw read.reason;
+            // A preceding write can change the configuration after this form read.
+            var latest = previous ? ApiClient.getPluginConfiguration(PluginUniqueId) : Promise.resolve(read.value);
+            return latest.then(function (config) {
+                checkVisit();
+                Object.assign(config, fields);
+                var saved = withGuidePinEdits(edit.profile, edit.base, camelKeysDeep(config.DefaultUserSettings), edit.changedPins);
+                config.DefaultUserSettings = saved;
+                return ApiClient.updatePluginConfiguration(PluginUniqueId, config).then(function (result) {
+                    if (visit === guideGroupsVisit) defaultsState.unconfirmedGuidePins = null;
+                    // Apply each queued edit relative to the form submitted just before it.
+                    var previousPins = edit.profile.liveTvSavedFilters;
+                    var rebased = saved;
+                    queue.slice(1).forEach(function (next) {
+                        if (next.visit !== visit) return;
+                        var submittedPins = next.profile.liveTvSavedFilters;
+                        rebased = withGuidePinEdits(next.profile, previousPins, rebased, next.changedPins);
+                        next.profile = rebased;
+                        next.base = saved.liveTvSavedFilters;
+                        previousPins = submittedPins;
+                    });
+                    if (visit === guideGroupsVisit) {
+                        var defaults = adminDefaults();
+                        var previousDraft = defaults.global.liveTvSavedFilters;
+                        defaults.global = withGuidePinEdits(defaults.global, previousPins, rebased);
+                        defaultsState.guidePinBase = saved.liveTvSavedFilters;
+                        if (!defaultsState.user && defaultsState.active === 'global') renderDefaultGuideGroups(view, defaults.global);
+                        if (view.querySelector('#DefaultsProfileHint') &&
+                            JSON.stringify(previousDraft) !== JSON.stringify(defaults.global.liveTvSavedFilters)) {
+                            refreshProfileSwitcher(view);
+                            renderActionsCard(view, 'apply');
+                        }
+                    }
+                    Dashboard.processPluginConfigurationUpdateResult(result);
+                });
+            });
+        }
+        edit.done = Promise.allSettled([formRead, previous && previous.done]).then(save).catch(function (error) {
+            reportConfigError(error);
+            throw error;
+        }).finally(function () { queue.shift(); });
+        return edit.done;
     }
 
     // Reads the User defaults form into d, the profile being edited.
@@ -3779,6 +3967,20 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.allGenresImageType = view.querySelector('#DefaultAllGenresImageType').value || null;
         d.audioSortOption = view.querySelector('#DefaultAudioSortOption').value || null;
         d.liveTvChannelSortBy = view.querySelector('#DefaultLiveTvChannelSortBy').value || null;
+        d.liveTvCategoryDisplay = view.querySelector('#DefaultLiveTvCategoryDisplay').value || null;
+        if (!defaultsState.user && defaultsState.active === 'global') {
+            var inputs = Array.from(view.querySelectorAll('#DefaultPinnedGuideGroups input[data-guide-filter]:not([data-guide-too-long])'));
+            var visiblePins = inputs.map(function(input) { return input.getAttribute('data-guide-filter'); });
+            var selectedPins = inputs.filter(function(input) { return input.checked; })
+                .map(function(input) { return input.getAttribute('data-guide-filter'); });
+            // Keep shortcuts that this server's picker does not display.
+            var existingPins = Array.isArray(d.liveTvSavedFilters) ? d.liveTvSavedFilters : [];
+            var keptPins = existingPins.filter(function(key) {
+                return typeof key === 'string' && (!visiblePins.includes(key) || selectedPins.includes(key));
+            });
+            selectedPins.forEach(function(key) { if (!keptPins.includes(key)) keptPins.push(key); });
+            d.liveTvSavedFilters = keptPins.length || Array.isArray(d.liveTvSavedFilters) ? keptPins : null;
+        }
         d.epgMobileView = view.querySelector('#DefaultEpgMobileView').value || null;
         d.mediaBarOverlayColor = view.querySelector('#DefaultMediaBarOverlayColor').value || null;
         d.mediaBarOpacity = getNullableRangeInput(view, '#DefaultMediaBarOpacity');
@@ -6170,7 +6372,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     var actionsState = {
         users: [],
         targets: [],
-        apply: { users: 'all', pickedUsers: [], off: {}, settings: 'all', pickedRows: null, mode: 'merge' },
+        apply: { users: 'all', pickedUsers: [], off: {}, settings: 'all', pickedRows: null, mode: 'merge', pending: false },
         copy: { from: '', source: null, loading: false, to: [], off: {}, settings: 'all', pickedRows: null, mode: 'merge' }
     };
 
@@ -6301,6 +6503,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
     // Settings that share a form field, or whose field isn't named Default plus the key.
     var SETTING_FIELD_IDS = {
+        liveTvSavedFilters: 'DefaultPinnedGuideGroups',
         homeBackdropEnabled: 'DefaultHomeBackdropStyle',
         episodePreviewEnabled: 'DefaultMediaPreviewMode',
         homeSections: 'DefaultHomeRowOrder',
@@ -6658,6 +6861,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             var now = defaultsState.profiles[name], was = user.original[name];
             var edit = { profile: name, set: {}, unset: [] };
             function changed(key) {
+                if (key === 'liveTvSavedFilters') return false;
                 var before = isSetDefault(was[key]) ? canonicalJson(was[key]) : '';
                 return before !== (isSetDefault(now[key]) ? canonicalJson(now[key]) : '');
             }
@@ -6817,14 +7021,23 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         var profiles = kind === 'apply' ? adminDefaults() : state.source || {};
         var fromName = state.from ? userName(state.from) : '';
         return DEFAULTS_PROFILE_NAMES.map(function(name) {
-            var count = countSetDefaults(profiles[name]);
+            var profile = profiles[name];
+            if (kind === 'copy' && name === 'global' && profile && Array.isArray(profile.liveTvSavedFilters)) {
+                // The copy API uses one key for personal pins and hidden defaults.
+                var hiddenPins = profiles.liveTvSavedFilterExclusions;
+                var hiddenCount = Array.isArray(hiddenPins) ? hiddenPins.length : 0;
+                profile = Object.assign({}, profile, {
+                    liveTvSavedFilters: profile.liveTvSavedFilters.length + ' pinned, ' + hiddenCount + ' hidden'
+                });
+            }
+            var count = countSetDefaults(profile);
             return {
                 name: name,
                 label: DEFAULTS_PROFILE_LABELS[name],
                 count: count,
                 on: count > 0 && !state.off[name],
                 sub: count ? count + ' set' : kind === 'apply' ? 'No defaults set' : fromName ? fromName + ' has none' : 'Pick a user',
-                profile: profiles[name]
+                profile: profile
             };
         });
     }
@@ -6909,7 +7122,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         summaryEl.classList.toggle('is-danger', ok && destructive);
         summaryEl.classList.toggle('is-muted', !ok);
         var button = root.querySelector('.moonfinActionGo');
-        button.disabled = !ok;
+        button.disabled = !ok || (isApply && state.pending === true);
         button.classList.toggle('is-danger', destructive);
         button.textContent = isApply
             ? (destructive ? 'Reset Users To Defaults' : 'Apply Defaults')
@@ -6938,7 +7151,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 : 'From ' + userName(state.from) + '\'s ' + names + (entries.length > 1 ? ' profiles' : ' profile'),
             note: kind === 'apply'
                 ? 'Only settings that have a default are listed. A setting left on Not set has nothing to push.'
-                : 'Only settings ' + userName(state.from) + ' has saved are listed. API keys and hidden items are never copied.',
+                : 'Only settings ' + userName(state.from) + ' has saved are listed. API keys and items hidden from Continue Watching or Next Up are never copied.',
             rows: rows,
             picked: picked && picked.length ? picked : null
         }).then(function(result) {
@@ -6971,6 +7184,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
     function runApplyDefaults(view) {
         var state = actionsState.apply;
+        if (state.pending) return;
         var on = tickedEntries('apply');
         var reset = state.mode === 'reset' && state.settings === 'all';
         var keys = pickedKeys(view, 'apply');
@@ -6982,6 +7196,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         var userIds = state.users === 'all' ? null : state.pickedUsers.slice();
         var reload = false;
 
+        state.pending = true;
         var button = view.querySelector('#ApplyDefaultsBtn');
         button.disabled = true;
         view.querySelector('#ApplyDefaultsResult').style.display = 'none';
@@ -7011,6 +7226,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 showActionResult(view, 'apply', false, error && error.message ? error.message : 'Request failed. Check the server log.');
             })
             .finally(function() {
+                state.pending = false;
                 loading.hide();
                 renderActionsCard(view, 'apply');
                 // After the action's own spinner, so the reload shows its own.

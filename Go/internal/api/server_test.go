@@ -307,6 +307,125 @@ func TestDeviceDefaults(t *testing.T) {
 	}
 }
 
+func wantValue(t *testing.T, got, want any) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %#v, want %#v", got, want)
+	}
+}
+
+func assertResolvedGuidePins(t *testing.T, s *Server, viewer caller, query M, want ...any) M {
+	t.Helper()
+	code, got := call(t, s, viewer, "GET", "/Moonfin/Settings/Resolved/tv", "", query)
+	wantValue(t, code, 200)
+	wantValue(t, got["liveTvSavedFilters"], append([]any{}, want...))
+	return got
+}
+
+func postGuideSettings(t *testing.T, s *Server, viewer caller, path string, payload M, want int) M {
+	t.Helper()
+	body, err := json.Marshal(payload)
+	wantValue(t, err, nil)
+	code, got := call(t, s, viewer, "POST", path, string(body), nil)
+	if code != want {
+		t.Fatalf("%s returned %d, want %d: %v", path, code, want, got)
+	}
+	return got
+}
+
+func guideEdit(action string, value any) M {
+	key := "filter"
+	if action == "initializeIfAbsent" {
+		key = "filters"
+	}
+	return M{"profile": M{}, "liveTvSavedFilterChange": M{"action": action, key: value}}
+}
+
+func TestGuidePinsUseGlobalDefaultsAndAtomicProfileEdits(t *testing.T) {
+	s := newTestServer()
+	const path = "/Moonfin/Settings/Profile/tv"
+	const sports, news, movies = "group:Sports", "group:News", "group:Movies"
+	saveConfig(t, s, M{
+		"DefaultUserSettings":   M{"liveTvSavedFilters": []string{sports, news}},
+		"DefaultDeviceSettings": M{"tv": M{"liveTvSavedFilters": []string{"group:TV"}}},
+	})
+	assertResolvedGuidePins(t, s, userMain, nil, sports, news)
+	postGuideSettings(t, s, userMain, path, guideEdit("initializeIfAbsent", []string{movies}), 200)
+	postGuideSettings(t, s, userMain, path, guideEdit("add", news), 200)
+	postGuideSettings(t, s, userMain, "/Moonfin/Settings/Profile/mobile", M{"profile": M{"liveTvSavedFilters": []any{}}}, 200)
+	assertResolvedGuidePins(t, s, userMain, nil, news, movies)
+	postGuideSettings(t, s, adminMain, "/Moonfin/Admin/ApplyDefaults", M{
+		"profiles": []string{"global"}, "keys": []string{"liveTvSavedFilters"}, "userIds": []string{"3~30"},
+	}, 200)
+	assertResolvedGuidePins(t, s, userMain, nil, sports, news, movies)
+}
+
+func TestGuidePinLimitCountsPersonalPinsAndExclusions(t *testing.T) {
+	s := newTestServer()
+	saveConfig(t, s, M{"DefaultUserSettings": M{"liveTvSavedFilters": []string{"group:Managed"}}})
+	post := func(edit M, code int) {
+		t.Helper()
+		postGuideSettings(t, s, userMain, "/Moonfin/Settings/Profile/tv", edit, code)
+	}
+	pins := make([]string, 999)
+	for i := range pins {
+		pins[i] = fmt.Sprintf("group:%d", i)
+	}
+	post(guideEdit("initializeIfAbsent", pins), 200)
+	post(guideEdit("add", pins[0]), 200)
+	excess := guideEdit("add", "group:extra")
+	excess["profile"] = M{"theme": "over-limit"}
+	post(excess, 400)
+	_, got := call(t, s, userMain, "GET", "/Moonfin/Settings/Resolved/tv", "", nil)
+	wantValue(t, len(got["liveTvSavedFilters"].([]any)), len(pins))
+	wantValue(t, got["theme"], nil)
+	post(guideEdit("add", "group:Managed"), 200)
+	post(guideEdit("remove", pins[0]), 200)
+	post(guideEdit("add", "group:extra"), 200)
+}
+
+type failingIndexStore struct {
+	store.KV
+	fail bool
+}
+
+func (kv *failingIndexStore) Put(ctx context.Context, key string, value []byte) error {
+	if key == keyIndex && kv.fail {
+		return fmt.Errorf("index unavailable")
+	}
+	return kv.KV.Put(ctx, key, value)
+}
+
+func TestGuidePinRetryNotifiesAfterIndexWriteFailure(t *testing.T) {
+	kv := &failingIndexStore{KV: store.NewMemKV(), fail: true}
+	s := NewServer("1", testHost(kv))
+	events := make(chan []byte, 2)
+	s.notify.on = true
+	s.notify.streams = map[int]map[chan []byte]struct{}{userMain.user: {events: {}}}
+	const path = "/Moonfin/Settings/Profile/tv"
+	edit := guideEdit("add", "group:News")
+	postGuideSettings(t, s, userMain, path, edit, 500)
+	wantValue(t, len(events), 0)
+	kv.fail = false
+	postGuideSettings(t, s, userMain, path, edit, 200)
+	wantValue(t, len(events), 1)
+	wantValue(t, string(<-events), `{"type":"settingsUpdated"}`)
+}
+
+func TestAdminGuidePinsEnforceLengthAndCapacityWithoutChangingDefaults(t *testing.T) {
+	s := newTestServer()
+	atLimit := "group:" + strings.Repeat("é", 509)
+	config := func(pin string) M { return M{"DefaultUserSettings": M{"liveTvSavedFilters": []string{pin}}} }
+	saveConfig(t, s, config(atLimit))
+	postGuideSettings(t, s, adminMain, "/Moonfin/Admin/Configuration", config(atLimit+"é"), 400)
+	tooMany := make([]string, 1001)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("group:%d", i)
+	}
+	postGuideSettings(t, s, adminMain, "/Moonfin/Admin/Configuration", M{"DefaultUserSettings": M{"liveTvSavedFilters": tooMany}}, 400)
+	assertResolvedGuidePins(t, s, other, nil, atLimit)
+}
+
 func TestWatchPartySubtitlesBelongToTheirHost(t *testing.T) {
 	s := newTestServer()
 	const path = "/Moonfin/WatchParty/31366623-4606-488f-b5c0-c837c80d0227"
@@ -618,6 +737,7 @@ func TestAdminPageServesTheJellyfinPage(t *testing.T) {
 	s := newTestServer()
 	page := string(readAll(t, serve(context.Background(), s, adminMain, "GET", "/admin", "", nil)))
 	for _, want := range []string{`<script src="admin-assets/host.js?v=1.2.3">`, `id="MoonfinConfigPage"`, "MoonfinConfig.pluginUniqueId",
+		`id="DefaultLiveTvCategoryDisplay"`,
 		`window.moonbaseHost = {"name":"Silo"};`, `href="/admin/plugins" title="Back to Silo"`, "Moonbase 1.2.3 for Silo"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page is missing %q", want)
@@ -1122,6 +1242,32 @@ func TestTailoredMarksFollowTheValues(t *testing.T) {
 	}
 }
 
+func TestGuidePinSavesRespectTailoredSettings(t *testing.T) {
+	s := newTestServer()
+	if code, got := call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/global", `{"profile":{"clockBehavior":"never"}}`, nil); code != 200 {
+		t.Fatalf("initialize = %d %v", code, got)
+	}
+	if code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"global","set":{"clockBehavior":"inMenus"}}`, nil); code != 200 {
+		t.Fatalf("tailor = %d %v", code, got)
+	}
+	path := "/Moonfin/Settings/Profile/global"
+	if code, got := call(t, s, userKids, "POST", path, `{"profile":{},"liveTvSavedFilterChange":{"action":"add","filter":"group:News"}}`, nil); code != 200 {
+		t.Fatalf("pin-only save = %d %v", code, got)
+	}
+	_, env := call(t, s, userKids, "GET", "/Moonfin/Settings", "", nil)
+	if want := map[string]any{"global": []any{"clockBehavior"}}; !reflect.DeepEqual(env["tailoredSettings"], want) {
+		t.Fatalf("marks after pin-only save = %v", env["tailoredSettings"])
+	}
+	if code, got := call(t, s, userKids, "POST", path, `{"profile":{"clockBehavior":"always"},"liveTvSavedFilterChange":{"action":"remove","filter":"group:News"}}`, nil); code != 200 {
+		t.Fatalf("mixed save = %d %v", code, got)
+	}
+	_, env = call(t, s, userKids, "GET", "/Moonfin/Settings", "", nil)
+	global := env["global"].(map[string]any)
+	if env["tailoredSettings"] != nil || global["clockBehavior"] != "always" || !reflect.DeepEqual(global["liveTvSavedFilters"], []any{}) {
+		t.Fatalf("mixed save = %v", env)
+	}
+}
+
 // A copied value is the other user's, so Apply Defaults no longer leaves it alone.
 func TestCopySettingsEndsTailoring(t *testing.T) {
 	s := newTestServer()
@@ -1202,7 +1348,7 @@ func TestTailoredReviewCases(t *testing.T) {
 }
 
 func TestApplyDefaultsPicksProfilesTargetsAndKeys(t *testing.T) {
-	s := newTestServer()
+	s := reminderServer(store.NewMemKV(), &reminderCatalog{})
 	call(t, s, userMain, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"clockBehavior":"inMenus"}}`, nil)
 	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/global", `{"profile":{"theme":"dark"}}`, nil)
 	call(t, s, other, "POST", "/Moonfin/Settings/Profile/global", `{"profile":{"theme":"dark"}}`, nil)
@@ -1230,8 +1376,21 @@ func TestApplyDefaultsPicksProfilesTargetsAndKeys(t *testing.T) {
 		t.Fatalf("a profile that wasn't picked must stay as it was: %v", tv)
 	}
 
-	if code, _ := call(t, s, adminMain, "POST", "/Moonfin/Admin/ApplyDefaults", `{"profiles":["global"],"userIds":["3"]}`, nil); code != 200 {
-		t.Fatalf("apply to an account = %d", code)
+	tv, phone, unrelated := make(chan []byte, 2), make(chan []byte, 2), make(chan []byte, 2)
+	s.notify.streams = map[int]map[chan []byte]struct{}{
+		userMain.user: {tv: {}, phone: {}}, other.user: {unrelated: {}},
+	}
+	code, got = call(t, s, adminMain, "POST", "/Moonfin/Admin/ApplyDefaults", `{"profiles":["global"],"userIds":["3"]}`, nil)
+	if code != 200 || got["usersAffected"] != 2.0 || got["liveRefreshDeliveries"] != 2.0 {
+		t.Fatalf("apply to an account = %d %v", code, got)
+	}
+	if len(tv) != 1 || len(phone) != 1 || len(unrelated) != 0 ||
+		string(<-tv) != `{"type":"settingsUpdated"}` || string(<-phone) != `{"type":"settingsUpdated"}` {
+		t.Fatal("each connected device of the affected account should receive one settings update")
+	}
+	code, got = call(t, s, adminMain, "POST", "/Moonfin/Admin/ApplyDefaults", `{"profiles":["global"],"userIds":["3~32"]}`, nil)
+	if code != 200 || got["usersAffected"] != 0.0 || got["liveRefreshDeliveries"] != 0.0 || len(tv) != 0 || len(phone) != 0 {
+		t.Fatalf("applying defaults to a missing named profile refreshed another profile: %d %v", code, got)
 	}
 	main := env(userMain)
 	if profile(main, "global")["clockBehavior"] != "always" || profile(env(userKids), "global")["clockBehavior"] != "always" {
@@ -1251,6 +1410,25 @@ func TestApplyDefaultsPicksProfilesTargetsAndKeys(t *testing.T) {
 	}
 	if code, _ := call(t, s, userMain, "POST", "/Moonfin/Admin/ApplyDefaults", `{}`, nil); code != 403 {
 		t.Errorf("a user must not apply defaults, got %d", code)
+	}
+}
+
+func TestApplyDefaultsRefreshesViewersWithoutStoredSettings(t *testing.T) {
+	s := reminderServer(store.NewMemKV(), &reminderCatalog{})
+	saveConfig(t, s, M{"DefaultUserSettings": M{"liveTvSavedFilters": []any{"group:Sports"}}})
+	for _, overwrite := range []bool{false, true} {
+		for _, targeted := range []bool{false, true} {
+			tv, phone := make(chan []byte, 2), make(chan []byte, 2)
+			s.notify.streams = map[int]map[chan []byte]struct{}{userMain.user: {tv: {}}, other.user: {phone: {}}}
+			params, deliveries := M{"overwrite": overwrite}, 2
+			if targeted {
+				params["userIds"], deliveries = []string{"3"}, 1
+			}
+			got := postGuideSettings(t, s, adminMain, "/Moonfin/Admin/ApplyDefaults", params, 200)
+			if got["usersAffected"] != 0.0 || got["liveRefreshDeliveries"] != float64(deliveries) || len(tv) != 1 || len(phone) != deliveries-1 {
+				t.Fatalf("apply %v: response %v, TV %d, phone %d", params, got, len(tv), len(phone))
+			}
+		}
 	}
 }
 
@@ -1302,6 +1480,20 @@ func TestCopySettingsBetweenProfiles(t *testing.T) {
 			t.Errorf("%s = %d, want %d", body, code, want)
 		}
 	}
+}
+
+func TestPinAwareDevicesSeeAdminCopiesAndResets(t *testing.T) {
+	s := newTestServer()
+	const path = "/Moonfin/Settings/Profile/global"
+	query := M{"includeLiveTvSavedFilters": true}
+	postGuideSettings(t, s, other, path, guideEdit("add", "group:Old"), 200)
+	postGuideSettings(t, s, adminMain, path, guideEdit("add", "group:News"), 200)
+	postGuideSettings(t, s, adminMain, "/Moonfin/Admin/CopySettings", M{
+		"fromUserId": "2~20", "toUserIds": []string{"4"}, "profiles": []string{"global"}, "keys": []string{"liveTvSavedFilters"},
+	}, 200)
+	assertResolvedGuidePins(t, s, other, query, "group:News")
+	call(t, s, other, "DELETE", "/Moonfin/Settings", "", nil)
+	assertResolvedGuidePins(t, s, other, query)
 }
 
 func TestPingCarriesADevicesDefaults(t *testing.T) {

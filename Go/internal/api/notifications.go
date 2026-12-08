@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -110,35 +111,47 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// notifyUser sends an event to the account's open settings streams. A stream
-// that has fallen too far behind misses it.
-func (s *Server) notifyUser(userID int, event any) {
-	s.notifyWhere(event, func(id int) bool { return id == userID })
+func (s *Server) connectedUsers() []int {
+	s.notify.mu.Lock()
+	defer s.notify.mu.Unlock()
+	return slices.Collect(maps.Keys(s.notify.streams))
+}
+
+// notifyUser returns the number of open streams that accepted the event.
+func (s *Server) notifyUser(userID int, event any) int {
+	return s.notifyStreams(event, &userID)
 }
 
 // notifyAll sends an event to every open settings stream.
 func (s *Server) notifyAll(event any) {
-	s.notifyWhere(event, func(int) bool { return true })
+	s.notifyStreams(event, nil)
 }
 
-func (s *Server) notifyWhere(event any, wanted func(userID int) bool) {
+func (s *Server) notifyStreams(event any, userID *int) int {
 	payload, err := json.Marshal(event)
 	if err != nil {
-		return
+		return 0
 	}
 	s.notify.mu.Lock()
 	defer s.notify.mu.Unlock()
-	for userID, streams := range s.notify.streams {
-		if !wanted(userID) {
-			continue
-		}
+	deliveries := 0
+	send := func(streams map[chan []byte]struct{}) {
 		for events := range streams {
 			select {
 			case events <- payload:
+				deliveries++
 			default:
 			}
 		}
 	}
+	if userID != nil {
+		send(s.notify.streams[*userID])
+	} else {
+		for _, streams := range s.notify.streams {
+			send(streams)
+		}
+	}
+	return deliveries
 }
 
 func (s *Server) handleRegisterDevice(w http.ResponseWriter, r *http.Request) {

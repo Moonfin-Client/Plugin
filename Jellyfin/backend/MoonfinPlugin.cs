@@ -4,6 +4,7 @@ using MediaBrowser.Model.Plugins;
 using MediaBrowser.Model.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 using Moonfin.Games;
+using Moonfin.LiveTv;
 using Moonfin.Server.Services;
 
 namespace Moonfin.Server;
@@ -107,6 +108,10 @@ public class MoonfinPlugin : BasePlugin<PluginConfiguration>, IHasWebPages
         var previousGameLibraryIds = Configuration.GameLibraryIds?.ToList() ?? new List<string>();
         var previousRomm = RommSignature(Configuration);
         var previousHideWatched = HideWatchedDefaults(Configuration);
+        if (configuration is PluginConfiguration proposed)
+            GuidePinRules.ValidateAdminPins(proposed.DefaultUserSettings?.LiveTvSavedFilters,
+                proposed.DefaultDeviceSettings?.Desktop?.LiveTvSavedFilters, proposed.DefaultDeviceSettings?.Mobile?.LiveTvSavedFilters,
+                proposed.DefaultDeviceSettings?.Tv?.LiveTvSavedFilters);
         base.UpdateConfiguration(configuration);
 
         // Users who inherit a changed Hide Watched default get their HidePlayedInLatest moved to match.
