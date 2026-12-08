@@ -14,6 +14,7 @@ import (
 
 type guideRoundTripper struct {
 	trailingJSON string
+	providerSize int
 }
 
 func (rt guideRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -31,6 +32,9 @@ func (rt guideRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 	}
 	if req.URL.Path == rt.trailingJSON {
 		body += " {}"
+	}
+	if req.URL.Path == "/" && rt.providerSize > len(body) {
+		body += strings.Repeat(" ", rt.providerSize-len(body))
 	}
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 }
@@ -50,6 +54,21 @@ func TestPlexGuideGroupsRejectTrailingJSON(t *testing.T) {
 			t.Errorf("accepted trailing JSON in %s", path)
 		}
 	}
+}
+
+func TestPlexGuideGroupsEnforceResponseSize(t *testing.T) {
+	t.Run("at limit", func(t *testing.T) {
+		c := &Companion{http: &http.Client{Transport: guideRoundTripper{providerSize: plexResponseLimit}}}
+		if _, err := c.LiveTvFreeGroups(t.Context(), "owner"); err != nil {
+			t.Fatalf("complete guide body at the limit: %v", err)
+		}
+	})
+	t.Run("over limit", func(t *testing.T) {
+		c := &Companion{http: &http.Client{Transport: guideRoundTripper{providerSize: plexResponseLimit + 1}}}
+		if _, err := c.LiveTvFreeGroups(t.Context(), "owner"); err == nil || !strings.Contains(err.Error(), "exceeds 8 MiB") {
+			t.Fatalf("oversized guide body should fail size validation, got %v", err)
+		}
+	})
 }
 
 type guideRedirectTransport struct {

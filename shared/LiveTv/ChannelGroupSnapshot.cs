@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
@@ -74,9 +75,10 @@ namespace Moonfin.LiveTv
         public bool MissingTuner { get; set; }
 
         // A conflict confined to one M3U playlist can recover when that playlist has a complete read.
-        public bool UpdateConflicts(Dictionary<string, Guid?> known, bool overflow = false, int limit = MaxSharedChannels)
+        public bool UpdateConflicts(IDictionary<string, Guid?> known, bool overflow = false, int limit = MaxSharedChannels)
         {
-            if (known.Count != 0)
+            var knownCount = known.Count;
+            if (knownCount != 0)
             {
                 foreach (var id in _visibleIds)
                 {
@@ -85,6 +87,7 @@ namespace Moonfin.LiveTv
                         (!MissingTuner || (playlist != null && playlist == _channels[id].Playlist)))
                     {
                         known.Remove(id);
+                        knownCount--;
                         if (MissingTuner)
                             (_recoveredPlaylistConflicts ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(id);
                     }
@@ -102,7 +105,11 @@ namespace Moonfin.LiveTv
                 {
                     if (playlist != previousPlaylist) known[id] = null;
                 }
-                else if (known.Count < limit) known.Add(id, playlist);
+                else if (knownCount < limit)
+                {
+                    known.Add(id, playlist);
+                    knownCount++;
+                }
                 else overflow = true;
             }
             _conflictHistoryOverflow = overflow;
@@ -145,7 +152,7 @@ namespace Moonfin.LiveTv
             }
         }
 
-        public void ReuseVerifiedGroups(Dictionary<string, Source> verified, Dictionary<string, Guid?> conflicts)
+        public void ReuseVerifiedGroups(Dictionary<string, Source> verified, IReadOnlyDictionary<string, Guid?> conflicts)
         {
             foreach (var id in _visibleIds)
             {
@@ -226,7 +233,7 @@ namespace Moonfin.LiveTv
         }
 
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(1);
-        private readonly Dictionary<string, Guid?> _conflicts = new Dictionary<string, Guid?>(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, Guid?> _conflicts = new(StringComparer.OrdinalIgnoreCase);
         private bool _conflictHistoryOverflow;
         private readonly Dictionary<string, ChannelGroupSnapshot.Source> _verified = new(StringComparer.Ordinal);
         private readonly Queue<string> _retainedOrder = new();
@@ -236,6 +243,10 @@ namespace Moonfin.LiveTv
         private (long Generation, long CompletedAt)? _verifiedImport;
         private bool _lastReadVerified;
         private long _sourceReadRevision;
+
+        // Partial responses must check conflict history without waiting for the reader gate.
+        public bool CanReusePreviousGroups(string externalId) =>
+            !Volatile.Read(ref _conflictHistoryOverflow) && !_conflicts.ContainsKey(externalId);
 
         public async Task<ChannelGroupSnapshot> GetAsync(
             IEnumerable<string> visibleIds, (long Generation, long CompletedAt)? import, Func<bool> importCurrent,
@@ -271,7 +282,7 @@ namespace Moonfin.LiveTv
                     await read(current, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
                     if (!importCurrent()) return new ChannelGroupSnapshot(visibleIds);
-                    _conflictHistoryOverflow = current.UpdateConflicts(_conflicts, _conflictHistoryOverflow);
+                    Volatile.Write(ref _conflictHistoryOverflow, current.UpdateConflicts(_conflicts, _conflictHistoryOverflow));
                     _sourceReadRevision++;
                     if (cacheImport && current.CanShare)
                     {

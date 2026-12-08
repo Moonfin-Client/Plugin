@@ -79,7 +79,7 @@ test('Emby keeps saved pins and ignores results from an earlier visit', async ()
         defaultsState: { active: 'global', profiles: { global: { liveTvSavedFilters: ['group:Saved'] } } },
         ApiClient: { getUrl: path => path, ajax: () => responses.shift() }, esc: String,
     });
-    vm.runInContext(['renderDefaultGuideGroups', 'discoverDefaultGuideGroups']
+    vm.runInContext(['updateGuidePinLimit', 'renderDefaultGuideGroups', 'discoverDefaultGuideGroups']
         .map(name => pageFunction(embyPage, name)).join('\n'), context);
     function visit() {
         const root = { innerHTML: '', querySelectorAll: () => [] };
@@ -107,6 +107,53 @@ test('Plex discovers provider groups and Silo keeps saved pins without discovery
     const silo = guidePicker('Silo', ['category:movies'], []);
     assert.equal(checked(await silo.reload(), 'category:movies'), true);
     assert.deepEqual(silo.urls, []);
+});
+
+test('the shared pin limit allows replacing a selection at capacity', () => {
+    for (const source of [page, embyPage]) {
+        const updateGuidePinLimit = vm.runInNewContext(pageFunction(source, 'updateGuidePinLimit') + '\nupdateGuidePinLimit');
+        const input = (checked, tooLong = false) => ({ checked, hasAttribute: name => name === 'data-guide-too-long' && tooLong });
+        const pinned = Array.from({ length: 1000 }, () => input(true));
+        const extra = input(false);
+        const tooLong = input(false, true);
+        const host = { querySelectorAll: () => [...pinned, extra, tooLong] };
+
+        updateGuidePinLimit(host);
+        assert.equal(extra.disabled, true);
+        assert.equal(pinned[0].disabled, false);
+
+        pinned[0].checked = false;
+        updateGuidePinLimit(host);
+        assert.equal(extra.disabled, false);
+        assert.equal(tooLong.disabled, true);
+
+        extra.checked = true;
+        updateGuidePinLimit(host);
+        assert.equal(pinned[0].disabled, true);
+        assert.equal(extra.disabled, false);
+    }
+});
+
+test('Copy Settings offers empty pins only when the source explicitly saved them', () => {
+    for (const source of [page, embyPage]) {
+        const profiles = { global: { liveTvSavedFilters: [] } };
+        const context = vm.createContext({
+            actionsState: { copy: { source: profiles, off: {} }, apply: { off: {} } },
+            defaultsState: { profiles },
+            DEFAULTS_PROFILE_NAMES: ['global'], DEFAULTS_PROFILE_LABELS: { global: 'Global' },
+        });
+        vm.runInContext(['isSetDefault', 'countSetDefaults', 'profileEntries']
+            .map(name => pageFunction(source, name)).join('\n'), context);
+
+        const [copy] = context.profileEntries('copy');
+        assert.equal(copy.on, true);
+        assert.equal(copy.profile.liveTvSavedFilters, '0 pinned, 0 hidden');
+        assert.equal(context.profileEntries('apply')[0].on, false);
+        assert.deepEqual(profiles.global.liveTvSavedFilters, []);
+
+        delete profiles.global.liveTvSavedFilters;
+        assert.equal(context.profileEntries('copy')[0].on, false);
+    }
 });
 
 test('the shared pin picker stays out of individual user settings', () => {

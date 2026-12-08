@@ -26,7 +26,7 @@ public sealed class LiveTvChannelGroupsService(
     private readonly ChannelGroupReader _xtreamReader = new();
     private readonly GuideImportTracker _guideImport = new(tasks);
     private bool _refreshXtreamCache;
-    private static readonly TimeSpan XtreamGuideWait = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan GuideSourceWait = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan XtreamProviderWait = TimeSpan.FromSeconds(30);
 
     internal async Task<ChannelGroupResult> GetAsync(Guid userId, CancellationToken token)
@@ -42,30 +42,41 @@ public sealed class LiveTvChannelGroupsService(
             .Invoke(users, [userId]) ?? throw new InvalidOperationException("Guide user is unavailable"));
         var channelsByXtream = ChannelsWithGroupSupport(visible).ToLookup(c => IsNativeXtreamChannel(c.ExternalId));
         var result = new ChannelGroupResult();
-        var m3u = channelsByXtream[false];
-        if (m3u.Any())
+
+        void MarkUnavailable(ChannelGroupResult target, IEnumerable<(string ClientId, string ExternalId)> channels)
         {
-            var snapshot = await _m3uReader.GetAsync(m3u.Select(c => c.ExternalId), import, ImportCurrent, ReadM3uAsync, token,
-                reuseVerifiedImport: true);
-            snapshot.AddVisibleChannelsTo(result, m3u);
+            foreach (var channel in channels)
+            {
+                var reader = IsNativeXtreamChannel(channel.ExternalId) ? _xtreamReader : _m3uReader;
+                target.MarkChannelPartial(channel.ClientId, reader.CanReusePreviousGroups(channel.ExternalId));
+            }
         }
-        var xtream = channelsByXtream[true];
-        if (xtream.Any())
+
+        async Task AddGroupsAsync(ChannelGroupReader reader, IEnumerable<(string ClientId, string ExternalId)> channels,
+            Func<ChannelGroupSnapshot, CancellationToken, Task> read, bool reuseVerifiedImport = false)
         {
+            if (!channels.Any()) return;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-            deadline.CancelAfter(XtreamGuideWait);
+            deadline.CancelAfter(GuideSourceWait);
             try
             {
-                var snapshot = await _xtreamReader.GetAsync(xtream.Select(c => c.ExternalId), import, ImportCurrent,
-                        (result, providerToken) => ReadXtreamAsync(result, ImportCurrent, providerToken), deadline.Token)
+                var snapshot = await reader.GetAsync(channels.Select(c => c.ExternalId), import, ImportCurrent, read,
+                        deadline.Token, reuseVerifiedImport)
                     .WaitAsync(deadline.Token);
-                snapshot.AddVisibleChannelsTo(result, xtream);
+                snapshot.AddVisibleChannelsTo(result, channels);
             }
             catch (OperationCanceledException) when (deadline.IsCancellationRequested && !token.IsCancellationRequested)
             {
-                (result.UnresolvedChannelIds ??= []).AddRange(xtream.Select(c => c.ClientId));
+                MarkUnavailable(result, channels);
             }
         }
+
+        // Cache opens and JSON deserialization can block synchronously. Run them
+        // inside the reader gate while letting the viewer's deadline end the wait.
+        await AddGroupsAsync(_m3uReader, channelsByXtream[false],
+            (snapshot, sourceToken) => Task.Run(() => ReadM3uAsync(snapshot, sourceToken), sourceToken), reuseVerifiedImport: true);
+        await AddGroupsAsync(_xtreamReader, channelsByXtream[true],
+            (snapshot, sourceToken) => ReadXtreamAsync(snapshot, ImportCurrent, sourceToken));
         if (ImportCurrent())
         {
             result.SetChannels(GetVisibleChannelDtos(visible, options, viewer));
@@ -77,11 +88,8 @@ public sealed class LiveTvChannelGroupsService(
         {
             var before = _guideImport.State();
             visible = liveTv.GetInternalChannels(query, options, token).Items;
-            var refreshed = new ChannelGroupResult
-            {
-                PartialRequest = true,
-                UnresolvedChannelIds = ChannelsWithGroupSupport(visible).Select(c => c.ClientId).ToList(),
-            };
+            var refreshed = new ChannelGroupResult { PartialRequest = true, UnresolvedChannelIds = [] };
+            MarkUnavailable(refreshed, ChannelsWithGroupSupport(visible));
             refreshed.SetChannels(GetVisibleChannelDtos(visible, options, viewer));
             if (before.Active && !visible.Select(channel => channel.Id).SequenceEqual(
                 liveTv.GetInternalChannels(query, options, token).Items.Select(channel => channel.Id)))

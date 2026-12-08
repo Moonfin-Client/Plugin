@@ -116,6 +116,7 @@ func New(cfg Config) (*Companion, error) {
 }
 
 const plexGuideHost = "epg.provider.plex.tv"
+const plexResponseLimit = 8 << 20
 
 // LiveTvFreeGroups supplies the admin picker with the same Plex Cloud genre
 // labels Moonfin uses, without making its browser call Plex across origins.
@@ -584,7 +585,10 @@ func (c *Companion) do(ctx context.Context, method, rawURL, token string, header
 		req.Header.Set("X-Plex-Token", token)
 	}
 	client := c.http
+	readLimit := int64(plexResponseLimit)
 	if req.URL.Scheme == "https" && req.URL.Host == plexGuideHost {
+		// The guide decoder must distinguish the end of the body from truncation.
+		readLimit++
 		guideClient := *client
 		guideClient.CheckRedirect = func(next *http.Request, via []*http.Request) error {
 			if len(via) >= 10 || next.URL.Scheme != "https" || next.URL.User != nil ||
@@ -601,7 +605,10 @@ func (c *Companion) do(ctx context.Context, method, rawURL, token string, header
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, readLimit))
+	if len(body) > plexResponseLimit {
+		return resp.StatusCode, nil, errors.New("Plex guide response exceeds 8 MiB")
+	}
 	return resp.StatusCode, body, err
 }
 

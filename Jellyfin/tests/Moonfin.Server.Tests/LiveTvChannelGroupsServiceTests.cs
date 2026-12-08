@@ -76,11 +76,16 @@ public class LiveTvChannelGroupsServiceTests : IDisposable
     }
 
     private LiveTvChannelGroupsService Service(Func<Guid, BaseItem[]> channels, bool hasImport = true, Action? onBuildDtos = null,
-        Func<BaseItem, bool>? includeInDtos = null, TunerHostInfo[]? configuredTuners = null)
+        Func<BaseItem, bool>? includeInDtos = null, TunerHostInfo[]? configuredTuners = null, Action? onReadM3u = null)
     {
         _import.StartTimeUtc = _start;
         _import.EndTimeUtc = _start.AddMinutes(5);
         WriteCache("News", 1);
+        LiveTvOptions ReadConfiguration()
+        {
+            onReadM3u?.Invoke();
+            return new() { TunerHosts = configuredTuners ?? [new() { Id = "first", Type = "m3u" }, new() { Id = "native", Type = "xtream-library" }] };
+        }
         var task = RecordingHostProxy.Create<IScheduledTask>((_, _) => "RefreshGuide");
         var worker = RecordingHostProxy.Create<IScheduledTaskWorker>((m, _) => m.Name switch {
             "get_ScheduledTask" => task, "get_State" => TaskState.Idle,
@@ -100,7 +105,7 @@ public class LiveTvChannelGroupsServiceTests : IDisposable
             RecordingHostProxy.Create<ITunerHostManager>((_, _) => new[] { tuner }),
             RecordingHostProxy.Create<IServerConfigurationManager>((m, _) => m.Name switch {
                 "get_ApplicationPaths" => RecordingHostProxy.Create<IServerApplicationPaths>((_, _) => _cache.FullName),
-                "GetConfiguration" => new LiveTvOptions { TunerHosts = configuredTuners ?? [new() { Id = "first", Type = "m3u" }, new() { Id = "native", Type = "xtream-library" }] },
+                "GetConfiguration" => ReadConfiguration(),
                 _ => throw new NotSupportedException(m.Name)
             }),
             RecordingHostProxy.Create<IUserManager>((_, _) => new User("viewer", "auth", "reset")),
@@ -191,6 +196,27 @@ public class LiveTvChannelGroupsServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RefreshDoesNotOfferPreviousGroupsForAKnownConflict()
+    {
+        var missing = Channel("m3u_missing");
+        var refresh = false;
+        using var service = Service(_ => [_m3u, missing], configuredTuners: SeparatePlaylists(), onBuildDtos: () =>
+        {
+            if (!refresh) return;
+            refresh = false;
+            _import.EndTimeUtc = _start.AddMinutes(6);
+        });
+        WriteHostCache("second", _m3u, "Sports", _start.AddMinutes(1));
+        AssertPartial(await service.GetAsync(_viewer, default), missing);
+
+        refresh = true;
+        var result = await service.GetAsync(_viewer, default);
+
+        AssertPartial(result, missing);
+        Assert.Equal(2, result.Channels.Length);
+    }
+
+    [Fact]
     public async Task APartialLineupRetainsVerifiedGroupsAndRetriesUnresolvedStations()
     {
         var other = Channel("m3u_other");
@@ -206,6 +232,39 @@ public class LiveTvChannelGroupsServiceTests : IDisposable
         _import.StartTimeUtc = _import.EndTimeUtc;
         _import.EndTimeUtc = _start.AddMinutes(10);
         AssertPartial(await service.GetAsync(_viewer, default), other, (_m3u, "Sports"));
+    }
+
+    [Fact]
+    public async Task StalledM3uReadTimesOutForViewersWithoutStartingASecondRead()
+    {
+        var limit = TimeSpan.FromSeconds(10);
+        var m3uStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseM3u = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = 0;
+        _tunerReady = true;
+        using var service = Service(_ => [_m3u, _native], onReadM3u: () =>
+        {
+            Interlocked.Increment(ref reads);
+            m3uStarted.TrySetResult();
+            releaseM3u.Task.WaitAsync(limit).GetAwaiter().GetResult();
+        });
+        try
+        {
+            var first = service.GetAsync(_viewer, default);
+            await m3uStarted.Task.WaitAsync(limit);
+            var second = service.GetAsync(_viewer, default);
+
+            foreach (var result in await Task.WhenAll(first, second).WaitAsync(limit))
+                AssertPartial(result, _m3u, (_native, "New"));
+            Assert.Equal(1, reads);
+        }
+        finally
+        {
+            releaseM3u.TrySetResult();
+        }
+
+        AssertComplete(await service.GetAsync(_viewer, default).WaitAsync(limit), (_m3u, "News"), (_native, "New"));
+        Assert.Equal(2, reads);
     }
 
     [Fact]

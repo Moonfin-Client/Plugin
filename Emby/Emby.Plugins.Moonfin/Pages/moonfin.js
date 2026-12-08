@@ -3017,6 +3017,14 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         return Object.assign({}, profile, { liveTvSavedFilters: pins.length || Array.isArray(latest) ? pins : latest });
     }
 
+    function updateGuidePinLimit(host) {
+        var inputs = Array.from(host.querySelectorAll('input[data-guide-filter]'));
+        var atLimit = inputs.filter(function(input) { return input.checked; }).length >= 1000;
+        inputs.forEach(function(input) {
+            input.disabled = input.hasAttribute('data-guide-too-long') || (atLimit && !input.checked);
+        });
+    }
+
     function renderDefaultGuideGroups(view, defaults, preserveSelection) {
         var host = view.querySelector('#DefaultPinnedGuideGroups');
         if (!host) return;
@@ -3049,16 +3057,19 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         function checkbox(key, label) {
             var tooLong = key.length > 1024;
             var selected = current && current.has(key) ? current.get(key) : draftPins.has(key);
-            var state = (tooLong ? ' disabled' : '') + (selected ? ' checked' : '');
+            var state = (tooLong ? ' data-guide-too-long disabled' : '') + (selected ? ' checked' : '');
             return '<label style="display:flex;align-items:center;gap:8px;padding:5px 3px;">' +
                 '<input type="checkbox" data-guide-filter="' + esc(key) + '"' + state + '><span>' +
                 esc(label) + (tooLong ? ' (too long to pin)' : '') + '</span></label>';
         }
-        host.innerHTML = '<div style="font-weight:600;padding:5px 3px;">Program Categories</div>' +
+        host.innerHTML = '<div style="padding:5px 3px;">Up to 1,000 shared pins.</div>' +
+            '<div style="font-weight:600;padding:5px 3px;">Program Categories</div>' +
             Array.from(categories, function(category) { return checkbox(category[0], category[1]); }).join('') +
             '<div style="font-weight:600;padding:8px 3px 5px;">Channel Groups</div>' +
             names.map(function(name) { return checkbox('group:' + name, name); }).join('') +
             (defaultGuideGroupsMessage || (names.length ? '' : 'No channel tags available.'));
+        host.onchange = function() { updateGuidePinLimit(host); };
+        updateGuidePinLimit(host);
         if (focusedKey) {
             var focused = Array.from(host.querySelectorAll('input[data-guide-filter]')).find(function(input) {
                 return !input.disabled && input.getAttribute('data-guide-filter') === focusedKey;
@@ -3958,7 +3969,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.liveTvChannelSortBy = view.querySelector('#DefaultLiveTvChannelSortBy').value || null;
         d.liveTvCategoryDisplay = view.querySelector('#DefaultLiveTvCategoryDisplay').value || null;
         if (!defaultsState.user && defaultsState.active === 'global') {
-            var inputs = Array.from(view.querySelectorAll('#DefaultPinnedGuideGroups input[data-guide-filter]:not(:disabled)'));
+            var inputs = Array.from(view.querySelectorAll('#DefaultPinnedGuideGroups input[data-guide-filter]:not([data-guide-too-long])'));
             var visiblePins = inputs.map(function(input) { return input.getAttribute('data-guide-filter'); });
             var selectedPins = inputs.filter(function(input) { return input.checked; })
                 .map(function(input) { return input.getAttribute('data-guide-filter'); });
@@ -7090,11 +7101,12 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         var fromName = state.from ? userName(state.from) : '';
         return DEFAULTS_PROFILE_NAMES.map(function(name) {
             var profile = profiles[name];
-            var hiddenPins = kind === 'copy' && name === 'global' ? profiles.liveTvSavedFilterExclusions : null;
-            if (Array.isArray(hiddenPins) && hiddenPins.length && profile && Array.isArray(profile.liveTvSavedFilters)) {
+            if (kind === 'copy' && name === 'global' && profile && Array.isArray(profile.liveTvSavedFilters)) {
                 // The copy API uses one key for personal pins and hidden defaults.
+                var hiddenPins = profiles.liveTvSavedFilterExclusions;
+                var hiddenCount = Array.isArray(hiddenPins) ? hiddenPins.length : 0;
                 profile = Object.assign({}, profile, {
-                    liveTvSavedFilters: profile.liveTvSavedFilters.length + ' pinned, ' + hiddenPins.length + ' hidden'
+                    liveTvSavedFilters: profile.liveTvSavedFilters.length + ' pinned, ' + hiddenCount + ' hidden'
                 });
             }
             var count = countSetDefaults(profile);
