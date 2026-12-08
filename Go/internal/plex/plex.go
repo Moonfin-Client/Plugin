@@ -105,6 +105,7 @@ func New(cfg Config) (*Companion, error) {
 		Pins:           true,
 		WebServer:      cfg.PMS,
 		SeerrPlexLogin: true,
+		PlexTokenOwner: c.plexTokenOwner,
 		Notify:         true,
 		AnimeDir:       filepath.Join(cfg.DataDir, "anime"),
 		SeasonalDir:    filepath.Join(cfg.DataDir, "seasonal"),
@@ -411,6 +412,15 @@ func (c *Companion) plexTVUser(ctx context.Context, token string) (int, string, 
 		return 0, "", fmt.Errorf("plex.tv sent an unreadable user: %v", err)
 	}
 	return u.ID, cmp.Or(u.Username, u.Title), nil
+}
+
+// plexTokenOwner is the plex.tv account id a token belongs to.
+func (c *Companion) plexTokenOwner(ctx context.Context, token string) (int, error) {
+	id, _, err := c.plexTVUser(ctx, token)
+	if errors.Is(err, errUnknownToken) {
+		return 0, fmt.Errorf("%w: %w", api.ErrSignedOut, err)
+	}
+	return id, err
 }
 
 func (c *Companion) sharedUser(ctx context.Context, token string) (int, string, error) {

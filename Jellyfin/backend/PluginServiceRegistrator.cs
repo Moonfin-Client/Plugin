@@ -1,6 +1,7 @@
 using Jellyfin.Data.Events.Users;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Events;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Plugins;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -48,7 +49,6 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<SeerrProvisioningService>();
         serviceCollection.AddSingleton<MdbListCacheService>();
         serviceCollection.AddSingleton<MdbListListsCacheService>();
-        serviceCollection.AddSingleton<ImdbListsCacheService>();
         serviceCollection.AddSingleton<StudioLogoCacheService>();
         serviceCollection.AddSingleton<StudioLogoFetchService>();
         serviceCollection.AddSingleton<AnimeMarkerDiagnosticLog>();
@@ -83,6 +83,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             accountsFolder: Path.Combine(MoonfinPlugin.ResolveDataFolderPath(), "romm-accounts")));
         serviceCollection.AddSingleton(provider => new RommSaveSync(provider.GetRequiredService<RommSource>()));
         serviceCollection.AddSingleton<GamesService>();
+        serviceCollection.AddSingleton(provider => JellyfinGameLibraryAccess.Create(provider.GetRequiredService<ILibraryManager>(), provider));
         serviceCollection.AddSingleton<GameSavesService>();
         // MoonfinPlugin.ResolveDataFolderPath() must be called INSIDE each factory lambda, not
         // hoisted to a shared local: RegisterServices runs while the IServiceCollection is still
@@ -145,19 +146,36 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddHostedService(provider => provider.GetRequiredService<GameArtworkReconciliationService>());
 
         // Incomplete Live TV recordings
-        serviceCollection.AddSingleton<ILiveTvRecordingHost, JellyfinLiveTvRecordingHost>();
+        serviceCollection.AddSingleton<JellyfinLiveTvRecordingHost>();
+        serviceCollection.AddSingleton<ILiveTvRecordingHost>(provider => provider.GetRequiredService<JellyfinLiveTvRecordingHost>());
+        serviceCollection.AddScoped<IEventConsumer<UserDeletedEventArgs>, RecordingHostUserDeletedConsumer>();
         serviceCollection.AddSingleton(provider => new IncompleteRecordingService(
             provider.GetRequiredService<ILiveTvRecordingHost>(),
             new JellyfinRecordingLog(provider.GetRequiredService<ILogger<IncompleteRecordingService>>()),
             new JellyfinStateFile(),
             () => DateTime.UtcNow,
             Path.Combine(MoonfinPlugin.ResolveDataFolderPath(), IncompleteRecordingService.StoreFileName),
-            IncompleteRecordingConfig.Read));
+            IncompleteRecordingConfig.Read,
+            provider.GetRequiredService<RecordingOwnershipService>()));
         serviceCollection.AddSingleton(provider => new IncompleteRecordingWatcher(
             provider.GetRequiredService<IncompleteRecordingService>(),
             provider.GetRequiredService<ILiveTvRecordingHost>(),
             new JellyfinRecordingLog(provider.GetRequiredService<ILogger<IncompleteRecordingWatcher>>())));
         serviceCollection.AddHostedService<IncompleteRecordingHostedService>();
+
+        // Who owns each Live TV timer, series rule and recording (My Recordings)
+        serviceCollection.AddSingleton(provider => new RecordingOwnershipService(
+            provider.GetRequiredService<ILiveTvRecordingHost>(),
+            new JellyfinRecordingLog(provider.GetRequiredService<ILogger<RecordingOwnershipService>>()),
+            new JellyfinStateFile(),
+            () => DateTime.UtcNow,
+            RecordingOwnershipConfig.StorePath,
+            RecordingOwnershipConfig.Enabled));
+        serviceCollection.AddSingleton(provider => new RecordingOwnershipWatcher(
+            provider.GetRequiredService<ILiveTvRecordingHost>(),
+            provider.GetRequiredService<RecordingOwnershipService>(),
+            new JellyfinRecordingLog(provider.GetRequiredService<ILogger<RecordingOwnershipWatcher>>())));
+        serviceCollection.AddHostedService<RecordingOwnershipHostedService>();
 
         // Recommendations / Similar Items
         serviceCollection.AddSingleton<MoonfinSimilarItemsService>();

@@ -41,6 +41,7 @@
     <Compile Include="../../../shared/MiniGames.Tests/*.cs" Link="MiniGames/%(Filename)%(Extension)" />
     <Compile Include="../../../shared/Pin.Tests/*.cs" Link="Pin/%(Filename)%(Extension)" />
     <Compile Include="../../../shared/Seasonal.Tests/*.cs" Link="Seasonal/%(Filename)%(Extension)" />
+    <Compile Include="../../../shared/SmartSearch.Tests/*.cs" Link="SmartSearch/%(Filename)%(Extension)" />
     <Compile Include="../../../shared/Seerr.Tests/*.cs" Link="Seerr/%(Filename)%(Extension)" />
     <Compile Include="../../../shared/Tmdb.Tests/*.cs" Link="Tmdb/%(Filename)%(Extension)" />
     <Compile Include="../../../shared/Anime.Tests/*.cs" Link="Anime/%(Filename)%(Extension)" />

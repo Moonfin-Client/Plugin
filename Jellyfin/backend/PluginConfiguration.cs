@@ -74,6 +74,12 @@ public class PluginConfiguration : BasePluginConfiguration, IGamesConfig
     public int CalendarCacheMinutes { get; set; } = 5;
 
     /// <summary>
+    /// Also reads the 4K Sonarr and Radarr servers set up in Seerr for the calendar. When Seerr has
+    /// only 4K servers for Sonarr or for Radarr, those are read either way.
+    /// </summary>
+    public bool ArrInclude4kServers { get; set; } = true;
+
+    /// <summary>
     /// Tells the requester and every admin when a Radarr or Sonarr download for a request gets stuck.
     /// </summary>
     public bool StuckDownloadNotify { get; set; }
@@ -100,11 +106,6 @@ public class PluginConfiguration : BasePluginConfiguration, IGamesConfig
     /// can show them as home rows. Uses the server-wide MDBList key above.
     /// </summary>
     public bool MdblistOfficialListsEnabled { get; set; } = true;
-
-    /// <summary>
-    /// Fetch and cache IMDb lists (curated charts) on a schedule so clients can show them as home rows.
-    /// </summary>
-    public bool ImdbListsEnabled { get; set; } = true;
 
     /// <summary>
     /// Maximum number of items cached per official list. Caps cache size and API calls
@@ -150,6 +151,9 @@ public class PluginConfiguration : BasePluginConfiguration, IGamesConfig
     /// recording settings only act while this is on.
     /// </summary>
     public bool LiveTvDetectIncompleteRecordings { get; set; } = true;
+
+    /// <summary>Tracks which users own each Live TV timer, series rule and recording, for My Recordings.</summary>
+    public bool LiveTvRecordingOwners { get; set; } = true;
 
     /// <summary>
     /// When a Live TV recording comes out incomplete, schedule the earliest later showing of the

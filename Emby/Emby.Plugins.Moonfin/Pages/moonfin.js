@@ -558,7 +558,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     var FIELD_DEPENDENCIES = [
         { parent: 'SeerrEnabled', fields: ['SeerrUrl', 'SeerrDisplayName', 'SeerrWebhookBlock', 'DefaultShowSeerrButton', 'DefaultSeerrHeading', 'DefaultSeerrBlockNsfw', 'DefaultSeerrShowMissingCollectionItems', 'DefaultShowSeerrAvailabilityBadges', 'DefaultSeerrBadgeStyle', 'DefaultSeerrDiscoveryList', 'DefaultRadarrCalendarShowCinema', 'DefaultRadarrCalendarShowDigital', 'DefaultRadarrCalendarShowPhysical', 'DefaultRadarrCalendarShowDate', 'DefaultRadarrCalendarHideDownloaded', 'DefaultSonarrCalendarShowDate', 'DefaultSonarrCalendarShowEpisodeInfo', 'DefaultSonarrCalendarHideDownloaded', 'DefaultMergeRadarrSonarrCalendars', 'DefaultSeerrRowsSortBy', 'DefaultSeerrRowsSortOrder'] },
         { parent: 'SeerrEnabled', off: ['true'], fields: ['DefaultSeerrOffNote'] },
-        { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
+        { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'ArrInclude4kServers', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
         { parent: 'StuckDownloadNotify', fields: ['StuckDownloadStalledHours'] },
         { parent: 'LiveTvDetectIncompleteRecordings', fields: ['LiveTvAutoRecordCompleteShowing', 'LiveTvDeleteIncompleteCopies', 'LiveTvIncompleteThresholdPercent'] },
         { parent: 'MdblistOfficialListsEnabled', fields: ['MdblistOfficialListsMaxItems'] },
@@ -569,6 +569,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         { parent: ['AnimeMarkersEnabled', 'AnimeAudioMarkersEnabled'], fields: ['AnimeMarkerLibraryPicker', 'AnimeAudioTrustSelectedLibraries', 'AnimeMarkerPlacement', 'AnimeMarkerDiagBtn', 'AnimeMarkerPreviewName', 'AnimeMarkerVerboseLogging', 'AnimeMarkerLogBtn'] },
         { parent: 'GamesEnabled', fields: ['GameCoresStatus', 'GameCoresFile', 'GameLibraryPicker', 'GamesRommUrl', 'GamesRommToken', 'GamesRommLibraryId', 'GamesRommTestBtn'] },
         { parent: 'DefaultNavbarPosition', off: ['top', 'left'], fields: ['DefaultBottomNavbarStyle', 'DefaultBottomNavbarTab1'] },
+        { parent: 'DefaultNavbarPosition', off: ['left', 'bottom'], fields: ['DefaultTopNavbarStyle'] },
+        { parent: 'DefaultNavbarPosition', off: ['top', 'bottom'], fields: ['DefaultSidebarStyle'] },
         { parent: 'DefaultNavbarPosition', off: ['bottom'], fields: ['DefaultNavbarAlwaysExpanded'] },
         { parent: 'DefaultShowShuffleButton', fields: ['DefaultShuffleContentType'] },
         { parent: 'DefaultShowSeerrAvailabilityBadges', fields: ['DefaultSeerrBadgeStyle'] },
@@ -586,9 +588,11 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         { parent: 'DefaultDisplaySinceYouWatchedRows', fields: ['DefaultSinceYouWatchedSource', 'DefaultSinceYouWatchedSourceType', 'DefaultSinceYouWatchedSourceItem', 'DefaultSinceYouWatched1Enabled', 'DefaultSinceYouWatched2Enabled', 'DefaultSinceYouWatched3Enabled', 'DefaultSinceYouWatched4Enabled', 'DefaultSinceYouWatched5Enabled'] },
         { parent: 'DefaultSinceYouWatchedSource', off: ['online'], fields: ['DefaultSinceYouWatchedIncludeWatched'] },
         { parent: 'DefaultDisplayStudiosRows', fields: ['DefaultStudiosRowSortBy', 'DefaultStudiosRowSortOrder'] },
-        { parent: 'DefaultMediaBarMode', off: ['off'], fields: ['DefaultMediaBarContentType', 'DefaultMediaBarItemCount', 'DefaultMediaBarSourceType', 'DefaultMediaBarNewReleaseBanner', 'DefaultMediaBarNewReleaseDays', 'DefaultMediaBarNewReleaseKinds', 'DefaultMediaBarNewMovieDays', 'DefaultMediaBarNewMovieDetail', 'DefaultCollectionPickerSection', 'DefaultLibraryPickerSection', 'DefaultGenrePicker', 'DefaultMediaBarAutoAdvance', 'DefaultMediaBarOpacity', 'DefaultMediaBarOverlayColor', 'DefaultMediaBarRowPeek', 'DefaultMediaBarTrailerPreview'] },
+        { parent: 'DefaultMediaBarMode', off: ['off'], fields: ['DefaultMediaBarContentType', 'DefaultMediaBarItemCount', 'DefaultMediaBarSourceType', 'DefaultMediaBarSortOrder', 'DefaultMediaBarNewReleaseBanner', 'DefaultMediaBarNewReleaseDays', 'DefaultMediaBarNewReleaseKinds', 'DefaultMediaBarNewMovieDays', 'DefaultMediaBarNewMovieDetail', 'DefaultMediaBarFollowedFirst', 'DefaultCollectionPickerSection', 'DefaultLibraryPickerSection', 'DefaultGenrePicker', 'DefaultMediaBarAutoAdvance', 'DefaultMediaBarOpacity', 'DefaultMediaBarOverlayColor', 'DefaultMediaBarRowPeek', 'DefaultMediaBarTrailerPreview'] },
         { parent: 'DefaultMediaBarMode', off: ['off', 'bookshelf', 'aya'], fields: ['DefaultMediaBarRatingsHeading', 'DefaultMediaBarMdblistEnabled', 'DefaultMediaBarMdblistRatingSourcesList', 'DefaultMediaBarMdblistShowRatingNames', 'DefaultMediaBarMdblistShowRatingBadges'] },
         { parent: 'DefaultMediaBarAutoAdvance', fields: ['DefaultMediaBarIntervalMs'] },
+        { parent: 'DefaultDetailsBackdropEnabled', fields: ['DefaultDetailsBackdropShuffle', 'DefaultDetailsBackdropIntervalMs'] },
+        { parent: 'DefaultMediaBarContentType', off: ['movies'], fields: ['DefaultMediaBarFollowedFirst'] },
         { parent: 'DefaultMediaBarNewReleaseBanner', fields: ['DefaultMediaBarNewReleaseKinds'] },
         { parent: 'DefaultMediaBarTrailerPreview', fields: ['DefaultMediaBarTrailerAudio', 'DefaultTrailerVolume', 'DefaultMediaBarTrailerCaptions'] },
         { parent: 'DefaultHomeRowsStyle', off: ['v1'], fields: ['DefaultModernCardsOnMyMediaRow', 'DefaultModernHomeRowsPadding'] },
@@ -1012,7 +1016,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     ];
 
     // Fallback pickers leave auto out because an empty value already means no fallback.
-    function fillLanguageSelect(view, selector, excludeAuto) {
+    function fillLanguageSelect(view, selector, excludeAuto, includeOriginal) {
         var select = view.querySelector(selector);
         if (!select || select.dataset.filled) return;
         select.dataset.filled = 'true';
@@ -1023,6 +1027,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             var label = LANGUAGE_OPTIONS[i][1];
             html += '<option value="' + esc(code) + '">'
                 + esc(code === 'auto' ? label : label + ' (' + code + ')') + '</option>';
+            if (code === 'auto' && includeOriginal) {
+                html += '<option value="originallanguage">Original Language</option>';
+            }
         }
         select.innerHTML = html;
     }
@@ -1157,6 +1164,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         var isConfigured = !!((order && order.length) || (hidden && hidden.length));
 
         container.innerHTML = '';
+        container.dataset.edited = 'false';
 
         var bar = document.createElement('div');
         bar.className = 'detailButtonPickerBar';
@@ -1190,6 +1198,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 if (e.target.closest('.detailButtonClearBtn')) {
                     // Back to not set, so the push stops carrying a layout at all.
                     loadButtonPicker(view, selector, buttons, null, null, fixedOrder);
+                    container.dataset.edited = 'true';
                     return;
                 }
 
@@ -1201,15 +1210,18 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     && row.previousElementSibling.classList.contains('detailButtonItem')) {
                     container.insertBefore(row, row.previousElementSibling);
                     setButtonPickerConfigured(container, true);
+                    container.dataset.edited = 'true';
                 } else if (btn.dataset.dir === 'down' && row.nextElementSibling) {
                     container.insertBefore(row.nextElementSibling, row);
                     setButtonPickerConfigured(container, true);
+                    container.dataset.edited = 'true';
                 }
             });
 
             container.addEventListener('change', function (e) {
                 if (e.target && e.target.type === 'checkbox') {
                     setButtonPickerConfigured(container, true);
+                    container.dataset.edited = 'true';
                 }
             });
         }
@@ -1227,6 +1239,19 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         if (clear) {
             clear.style.display = configured ? '' : 'none';
         }
+    }
+
+    // One picker stands in for the Tv, Mobile and Desktop keys, and shows whichever is set
+    // first. Until the admin changes it, each key keeps the value it has, so differing
+    // layouts aren't flattened into one.
+    function collectFormFactorPicker(view, d, selector, orderKey, hiddenKey) {
+        var container = view.querySelector(selector);
+        if (!container || container.dataset.edited !== 'true') return;
+        var value = getButtonPickerValue(view, selector);
+        ['Tv', 'Mobile', 'Desktop'].forEach(function (formFactor) {
+            if (orderKey) d[orderKey + formFactor] = value.order;
+            d[hiddenKey + formFactor] = value.hidden;
+        });
     }
 
     function getButtonPickerValue(view, selector) {
@@ -1556,7 +1581,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         { type: 'imdb_most_popular_movies', label: 'IMDB Most Popular Movies' },
         { type: 'imdb_most_popular_tv_shows', label: 'IMDB Most Popular Shows' },
         { type: 'imdb_lowest_rated_movies', label: 'IMDB Lowest Rated Movies' },
-        { type: 'imdb_top_english_movies', label: 'IMDB Top English Movies' },
         { type: 'tmdb_popular_movies', label: 'TMDB Popular Movies' },
         { type: 'tmdb_top_rated_movies', label: 'TMDB Top Rated Movies' },
         { type: 'tmdb_now_playing_movies', label: 'TMDB Now Playing Movies' },
@@ -2609,6 +2633,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         if (!message) { result.style.display = 'none'; result.textContent = ''; return; }
         result.style.display = '';
         result.style.color = color || 'rgba(128,128,128,0.85)';
+        result.style.whiteSpace = 'pre-line';
         result.textContent = message;
     }
 
@@ -2625,7 +2650,23 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         return [];
     }
 
+    // The App Theme default's built-in options, with the reserved id each one also writes as
+    // customThemeId so every app reads the pick.
+    var BUILT_IN_THEME_IDS = { moonfin: 'moonfin', neonPulse: 'neon_pulse', glass: 'glass', eightbitHero: '8bit_hero' };
+
+    function builtInThemeFor(id) {
+        return Object.keys(BUILT_IN_THEME_IDS).filter(function (key) { return BUILT_IN_THEME_IDS[key] === id; })[0] || null;
+    }
+
+    // The select value for a stored pick. A reserved customThemeId is a built-in pick.
+    function themeSelectValue(defaults) {
+        var id = defaults.customThemeId;
+        if (!id) return defaults.visualTheme;
+        return builtInThemeFor(id) || 'custom:' + id;
+    }
+
     // Uploaded themes join the App Theme default as "custom:<id>", stored as customThemeId.
+    // One under a reserved id can't be picked, since apps load the built-in theme instead.
     function fillUploadedThemes(view, items) {
         var select = view.querySelector('#DefaultVisualTheme');
         var group = view.querySelector('#MoonfinUploadedThemes');
@@ -2643,6 +2684,10 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             var option = document.createElement('option');
             option.value = 'custom:' + id;
             option.textContent = item.displayName || item.DisplayName || id;
+            if (builtInThemeFor(id)) {
+                option.disabled = true;
+                option.textContent += ' (id taken by a built-in theme)';
+            }
             group.appendChild(option);
         });
         group.hidden = !group.children.length;
@@ -2669,6 +2714,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
                 '<strong style="font-size:0.95em;color:rgba(128,128,128,0.95);">' + esc(displayName) + '</strong></div>' +
                 '<div style="font-size:0.8em;color:rgba(128,128,128,0.65);margin-top:4px;">ID: <code>' + esc(id) + '</code></div>' +
+                (builtInThemeFor(id)
+                    ? '<div style="font-size:0.8em;color:#f0ad4e;margin-top:4px;">This id now belongs to a built-in theme, so apps never load this upload. Delete it, then upload it again under another id.</div>'
+                    : '') +
                 '<div style="font-size:0.78em;color:rgba(128,128,128,0.52);margin-top:3px;">' +
                 'Uploaded: ' + esc(formatThemeUploadedAt(uploadedAt)) +
                 ' &bull; Size: ' + esc(formatThemeSize(sizeBytes)) +
@@ -2727,7 +2775,12 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             .then(function (payload) {
                 var item = payload.item || payload.Item || {};
                 var displayName = item.displayName || item.DisplayName || 'Theme';
-                setThemeUploadResult(view, 'Uploaded "' + displayName + '" successfully.', '#52b54b');
+                var warnings = Array.isArray(payload.warnings) ? payload.warnings : [];
+                if (warnings.length) {
+                    setThemeUploadResult(view, 'Uploaded "' + displayName + '", with warnings. Apps still load it.\n- ' + warnings.join('\n- '), '#f0ad4e');
+                } else {
+                    setThemeUploadResult(view, 'Uploaded "' + displayName + '" successfully.', '#52b54b');
+                }
                 clearSelectedThemeFile(view);
                 loadAdminThemesList(view);
             })
@@ -2854,13 +2907,13 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             view.querySelector('#CalendarDaysBack').value = config.CalendarDaysBack != null ? config.CalendarDaysBack : 14;
             view.querySelector('#CalendarDaysAhead').value = config.CalendarDaysAhead != null ? config.CalendarDaysAhead : 90;
             view.querySelector('#CalendarCacheMinutes').value = config.CalendarCacheMinutes != null ? config.CalendarCacheMinutes : 5;
+            view.querySelector('#ArrInclude4kServers').value = config.ArrInclude4kServers === false ? 'false' : 'true';
             view.querySelector('#StuckDownloadNotify').checked = config.StuckDownloadNotify === true;
             view.querySelector('#StuckDownloadStalledHours').value = config.StuckDownloadStalledHours != null ? config.StuckDownloadStalledHours : 6;
             view.querySelector('#MdblistApiKey').value = config.MdblistApiKey || '';
             view.querySelector('#MdblistOfficialListsEnabled').checked = config.MdblistOfficialListsEnabled !== false;
             view.querySelector('#MdblistOfficialListsMaxItems').value = config.MdblistOfficialListsMaxItems || 250;
             view.querySelector('#TmdbApiKey').value = config.TmdbApiKey || '';
-            view.querySelector('#ImdbListsEnabled').checked = config.ImdbListsEnabled !== false;
             view.querySelector('#RecommendationsProviderEnabled').checked = config.RecommendationsProviderEnabled !== false;
             view.querySelector('#StudioLogosEnabled').checked = config.StudioLogosEnabled !== false;
             view.querySelector('#StudioLogosMaxAgeDays').value = config.StudioLogosMaxAgeDays || 30;
@@ -2891,6 +2944,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             view.querySelector('#WebEnableWebRtcScan').checked = config.WebEnableWebRtcScan !== false;
             view.querySelector('#EnableClientLogUpload').checked = config.EnableClientLogUpload !== false;
             view.querySelector('#LiveTvDetectIncompleteRecordings').checked = config.LiveTvDetectIncompleteRecordings !== false;
+            view.querySelector('#LiveTvRecordingOwners').checked = config.LiveTvRecordingOwners !== false;
             view.querySelector('#SmartSearchEnabled').checked = config.SmartSearchEnabled === true;
             view.querySelector('#SmartSearchModel').value = config.SmartSearchModel || 'english';
             view.querySelector('#WatchPartiesEnabled').checked = config.WatchPartiesEnabled !== false;
@@ -3037,10 +3091,14 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     function populateDefaults(view, defaults) {
         defaultsState.generation++;
         setSelectValue(view, '#DefaultInterfaceStyle', defaults.interfaceStyle, 'Configured style');
-        setSelectValue(view, '#DefaultVisualTheme', defaults.customThemeId ? 'custom:' + defaults.customThemeId : defaults.visualTheme, 'Configured theme');
+        setSelectValue(view, '#DefaultVisualTheme', themeSelectValue(defaults), 'Configured theme');
         setSelectValue(view, '#DefaultDetailScreenStyle', defaults.detailScreenStyle, 'Configured style');
+        setSelectValue(view, '#DefaultDetailOriginalTitleMode', defaults.detailOriginalTitleMode, 'Configured mode');
+        setSelectValue(view, '#DefaultLibraryOriginalTitleMode', defaults.libraryOriginalTitleMode, 'Configured mode');
+        setSelectValue(view, '#DefaultDetailButtonsMaxVisible', defaults.detailButtonsMaxVisible != null ? String(defaults.detailButtonsMaxVisible) : '', 'Configured count');
         setNullableBoolSelect(view, '#DefaultDetailExpandedTabs', defaults.detailExpandedTabs);
         setNullableBoolSelect(view, '#DefaultDetailShowTechnicalDetails', defaults.detailShowTechnicalDetails);
+        setNullableBoolSelect(view, '#DefaultDetailShowFullDate', defaults.detailShowFullDate);
         setSelectValue(view, '#DefaultRecommendationSystemSource', defaults.recommendationSystemSource, 'Configured source');
         setNullableBoolSelect(view, '#DefaultRecommendationsApplyParentalRatingCap', defaults.recommendationsApplyParentalRatingCap);
         // One picker stands in for all three form factors.
@@ -3059,6 +3117,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         setSelectValue(view, '#DefaultDesktopUiScale', defaults.desktopUiScale, 'Configured scale');
         setSelectValue(view, '#DefaultHomeBackdropStyle', homeBackdropStyleOf(defaults), 'Configured style');
         setNullableBoolSelect(view, '#DefaultDetailsBackdropEnabled', defaults.detailsBackdropEnabled);
+        setNullableBoolSelect(view, '#DefaultDetailsBackdropShuffle', defaults.detailsBackdropShuffle);
+        setSelectValue(view, '#DefaultDetailsBackdropIntervalMs', defaults.detailsBackdropIntervalMs, 'Configured duration');
         setSelectValue(view, '#DefaultDetailsBackdropSize', defaults.detailsBackdropSize, 'Configured size');
         setNullableBoolSelect(view, '#DefaultShowBookDiscoverTab', defaults.showBookDiscoverTab);
         setNullableBoolSelect(view, '#DefaultBookFoldersAsSeries', defaults.bookFoldersAsSeries);
@@ -3096,6 +3156,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         setNullableRangeInput(view, '#DefaultNavbarOpacity', defaults.navbarOpacity, '%');
         setNullableBoolSelect(view, '#DefaultNavbarAlwaysExpanded', defaults.navbarAlwaysExpanded);
         setSelectValue(view, '#DefaultBottomNavbarStyle', defaults.bottomNavbarStyle, 'Configured style');
+        setSelectValue(view, '#DefaultTopNavbarStyle', defaults.topNavbarStyle, 'Configured style');
+        setSelectValue(view, '#DefaultSidebarStyle', defaults.sidebarStyle, 'Configured style');
         setBottomNavbarTabSelects(view, defaults.bottomNavbarTabs);
         setNullableBoolSelect(view, '#DefaultEnableFolderView', defaults.enableFolderView);
         setNullableBoolSelect(view, '#DefaultShowSeerrButton', defaults.showSeerrButton);
@@ -3110,6 +3172,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         setSelectValue(view, '#DefaultMediaBarMode', defaults.mediaBarMode, 'Configured mode');
         setSelectValue(view, '#DefaultMediaBarContentType', defaults.mediaBarContentType, 'Configured content type');
         setSelectValue(view, '#DefaultMediaBarItemCount', defaults.mediaBarItemCount, 'Configured item count');
+        setSelectValue(view, '#DefaultMediaBarSortOrder', defaults.mediaBarSortOrder, 'Configured sort order');
         setNullableBoolSelect(view, '#DefaultMediaBarAutoAdvance', defaults.mediaBarAutoAdvance);
         setSelectValue(view, '#DefaultMediaBarIntervalMs', defaults.mediaBarIntervalMs, 'Configured interval');
         setNullableBoolSelect(view, '#DefaultMediaBarRowPeek', defaults.mediaBarRowPeek);
@@ -3118,6 +3181,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         setSelectValue(view, '#DefaultMediaBarNewReleaseKinds', defaults.mediaBarNewReleaseKinds, 'Configured labels');
         setSelectValue(view, '#DefaultMediaBarNewMovieDays', defaults.mediaBarNewMovieDays, 'Configured window');
         setNullableBoolSelect(view, '#DefaultMediaBarNewMovieDetail', defaults.mediaBarNewMovieDetail);
+        setNullableBoolSelect(view, '#DefaultMediaBarFollowedFirst', defaults.mediaBarFollowedFirst);
         setNullableBoolSelect(view, '#DefaultMediaBarTrailerPreview', defaults.mediaBarTrailerPreview);
         setNullableBoolSelect(view, '#DefaultMediaBarTrailerAudio', defaults.mediaBarTrailerAudio);
         bindNullableRangeInput(view, '#DefaultTrailerVolume', '%');
@@ -3141,7 +3205,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         setSelectValue(view, '#DefaultControlsHideDelay', defaults.controlsHideDelay != null ? String(defaults.controlsHideDelay) : '', 'Configured delay');
         setSelectValue(view, '#DefaultHdrControlsDimming', defaults.hdrControlsDimming != null ? String(defaults.hdrControlsDimming) : '', 'Configured dimming');
 
-        fillLanguageSelect(view, '#DefaultDefaultAudioLanguage');
+        fillLanguageSelect(view, '#DefaultDefaultAudioLanguage', false, true);
         fillLanguageSelect(view, '#DefaultDefaultSubtitleLanguage');
         fillLanguageSelect(view, '#DefaultFallbackAudioLanguage', true);
         fillLanguageSelect(view, '#DefaultFallbackSubtitleLanguage', true);
@@ -3156,6 +3220,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         setNullableBoolSelect(view, '#DefaultPreferSdhSubtitles', defaults.preferSdhSubtitles);
         setNullableBoolSelect(view, '#DefaultPreferTextSubtitles', defaults.preferTextSubtitles);
         setNullableBoolSelect(view, '#DefaultPreferExternalSubtitles', defaults.preferExternalSubtitles);
+        setNullableBoolSelect(view, '#DefaultQuickSubtitleToggle', defaults.quickSubtitleToggle);
+        setNullableBoolSelect(view, '#DefaultQuickSubtitleToggleToast', defaults.quickSubtitleToggleToast);
 
         setNullableBoolSelect(view, '#DefaultCinemaModeEnabled', defaults.cinemaModeEnabled);
         setNullableBoolSelect(view, '#DefaultCinemaModeSkipEnabled', defaults.cinemaModeSkipEnabled);
@@ -3270,6 +3336,11 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         setSelectValue(view, '#DefaultKeyboardStyle', defaults.keyboardStyle, 'Configured style');
         setNullableBoolSelect(view, '#DefaultUpdateNotificationsEnabled', defaults.updateNotificationsEnabled);
         setNullableBoolSelect(view, '#DefaultHideDetailsMediaDescription', defaults.hideDetailsMediaDescription);
+        setNullableBoolSelect(view, '#DefaultHideDetailsMediaDescriptionMovie', defaults.hideDetailsMediaDescriptionMovie);
+        setNullableBoolSelect(view, '#DefaultHideDetailsMediaDescriptionShow', defaults.hideDetailsMediaDescriptionShow);
+        setNullableBoolSelect(view, '#DefaultHideDetailsMediaDescriptionSeason', defaults.hideDetailsMediaDescriptionSeason);
+        setNullableBoolSelect(view, '#DefaultHideDetailsMediaDescriptionEpisode', defaults.hideDetailsMediaDescriptionEpisode);
+        setNullableBoolSelect(view, '#DefaultHideDetailsMediaDescriptionBoxSet', defaults.hideDetailsMediaDescriptionBoxSet);
         setNullableBoolSelect(view, '#DefaultDetailTrailersExternal', defaults.detailTrailersExternal);
         setNullableBoolSelect(view, '#DefaultDetailUseSeriesThumbnails', defaults.detailUseSeriesThumbnails);
         setNullableBoolSelect(view, '#DefaultPersonPageGroupItems', defaults.personPageGroupItems);
@@ -3312,6 +3383,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         setNullableBoolSelect(view, '#DefaultRadarrCalendarHideDownloaded', defaults.radarrCalendarHideDownloaded);
         setNullableBoolSelect(view, '#DefaultSonarrCalendarHideDownloaded', defaults.sonarrCalendarHideDownloaded);
         setSelectValue(view, '#DefaultPersonalRatingStyle', defaults.personalRatingStyle, 'Configured style');
+        setSelectValue(view, '#DefaultPersonalRatingIntervals', defaults.personalRatingIntervals == null ? null : String(defaults.personalRatingIntervals), 'Configured intervals');
         setSelectValue(view, '#DefaultPersonPageSortOption', defaults.personPageSortOption, 'Configured sort');
         setSelectValue(view, '#DefaultShuffleContentType', defaults.shuffleContentType, 'Configured content');
         setSelectValue(view, '#DefaultHomeRowsImageType', defaults.homeRowsImageType, 'Configured image type');
@@ -3372,13 +3444,13 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             config.CalendarDaysBack = wholeNumberIn(view.querySelector('#CalendarDaysBack').value, 0, 365, 14);
             config.CalendarDaysAhead = wholeNumberIn(view.querySelector('#CalendarDaysAhead').value, 0, 730, 90);
             config.CalendarCacheMinutes = wholeNumberIn(view.querySelector('#CalendarCacheMinutes').value, 0, 1440, 5);
+            config.ArrInclude4kServers = view.querySelector('#ArrInclude4kServers').value !== 'false';
             config.StuckDownloadNotify = view.querySelector('#StuckDownloadNotify').checked;
             config.StuckDownloadStalledHours = wholeNumberIn(view.querySelector('#StuckDownloadStalledHours').value, 1, 168, 6);
             config.MdblistApiKey = (view.querySelector('#MdblistApiKey').value || '').trim() || null;
             config.MdblistOfficialListsEnabled = view.querySelector('#MdblistOfficialListsEnabled').checked;
             config.MdblistOfficialListsMaxItems = parseInt(view.querySelector('#MdblistOfficialListsMaxItems').value, 10) || 250;
             config.TmdbApiKey = (view.querySelector('#TmdbApiKey').value || '').trim() || null;
-            config.ImdbListsEnabled = view.querySelector('#ImdbListsEnabled').checked;
             config.RecommendationsProviderEnabled = view.querySelector('#RecommendationsProviderEnabled').checked;
             config.StudioLogosEnabled = view.querySelector('#StudioLogosEnabled').checked;
             config.StudioLogosMaxAgeDays = parseInt(view.querySelector('#StudioLogosMaxAgeDays').value, 10) || 30;
@@ -3415,6 +3487,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             config.WebEnableWebRtcScan = view.querySelector('#WebEnableWebRtcScan').checked;
             config.EnableClientLogUpload = view.querySelector('#EnableClientLogUpload').checked;
             config.LiveTvDetectIncompleteRecordings = view.querySelector('#LiveTvDetectIncompleteRecordings').checked;
+            config.LiveTvRecordingOwners = view.querySelector('#LiveTvRecordingOwners').checked;
             config.SmartSearchEnabled = view.querySelector('#SmartSearchEnabled').checked;
             config.SmartSearchModel = view.querySelector('#SmartSearchModel').value || 'english';
             config.WatchPartiesEnabled = view.querySelector('#WatchPartiesEnabled').checked;
@@ -3451,9 +3524,11 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             DEFAULTS_PROFILE_NAMES.slice(1).forEach(function (name) {
                 var profile = defaultsState.profiles[name];
                 // A built-in theme for a device has to clear an uploaded one set for all
-                // devices, or the uploaded one would still win.
+                // devices, or the uploaded one would still win. Its reserved id does that,
+                // for a pick saved before built-in picks wrote one.
                 if (profile.visualTheme && !profile.customThemeId) {
-                    profile.customThemeId = defaultsState.profiles.global.customThemeId ? '' : null;
+                    profile.customThemeId = BUILT_IN_THEME_IDS[profile.visualTheme]
+                        || (defaultsState.profiles.global.customThemeId ? '' : null);
                 }
                 config.DefaultDeviceSettings[name] = countSetDefaults(profile) > 0 ? profile : null;
             });
@@ -3542,31 +3617,19 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         var theme = view.querySelector('#DefaultVisualTheme').value;
         var uploadedTheme = theme.indexOf('custom:') === 0;
         d.visualTheme = uploadedTheme ? null : theme || null;
-        d.customThemeId = uploadedTheme ? theme.slice(7) : null;
+        d.customThemeId = uploadedTheme ? theme.slice(7) : BUILT_IN_THEME_IDS[theme] || null;
         d.detailScreenStyle = view.querySelector('#DefaultDetailScreenStyle').value || null;
+        d.detailOriginalTitleMode = view.querySelector('#DefaultDetailOriginalTitleMode').value || null;
+        d.libraryOriginalTitleMode = view.querySelector('#DefaultLibraryOriginalTitleMode').value || null;
         d.detailExpandedTabs = getNullableBoolSelect(view, '#DefaultDetailExpandedTabs');
         d.detailShowTechnicalDetails = getNullableBoolSelect(view, '#DefaultDetailShowTechnicalDetails');
+        d.detailShowFullDate = getNullableBoolSelect(view, '#DefaultDetailShowFullDate');
+        d.detailButtonsMaxVisible = getNullableIntInput(view, '#DefaultDetailButtonsMaxVisible');
         d.recommendationSystemSource = view.querySelector('#DefaultRecommendationSystemSource').value || null;
         d.recommendationsApplyParentalRatingCap = getNullableBoolSelect(view, '#DefaultRecommendationsApplyParentalRatingCap');
-        var metaVal = getButtonPickerValue(view, '#DefaultDetailMetadataList');
-        d.detailMetadataOrderTv = metaVal.order;
-        d.detailMetadataOrderMobile = metaVal.order;
-        d.detailMetadataOrderDesktop = metaVal.order;
-        d.hiddenDetailMetadataTv = metaVal.hidden;
-        d.hiddenDetailMetadataMobile = metaVal.hidden;
-        d.hiddenDetailMetadataDesktop = metaVal.hidden;
-        var btnVal = getButtonPickerValue(view, '#DefaultDetailButtonsList');
-        // Clients read a different key per form factor, so one arrangement covers all three.
-        d.detailButtonOrderTv = btnVal.order;
-        d.detailButtonOrderMobile = btnVal.order;
-        d.detailButtonOrderDesktop = btnVal.order;
-        d.hiddenDetailButtonsTv = btnVal.hidden;
-        d.hiddenDetailButtonsMobile = btnVal.hidden;
-        d.hiddenDetailButtonsDesktop = btnVal.hidden;
-        var sectionVal = getButtonPickerValue(view, '#DefaultDetailSectionsList');
-        d.hiddenDetailSectionsTv = sectionVal.hidden;
-        d.hiddenDetailSectionsMobile = sectionVal.hidden;
-        d.hiddenDetailSectionsDesktop = sectionVal.hidden;
+        collectFormFactorPicker(view, d, '#DefaultDetailMetadataList', 'detailMetadataOrder', 'hiddenDetailMetadata');
+        collectFormFactorPicker(view, d, '#DefaultDetailButtonsList', 'detailButtonOrder', 'hiddenDetailButtons');
+        collectFormFactorPicker(view, d, '#DefaultDetailSectionsList', null, 'hiddenDetailSections');
         d.focusColor = view.querySelector('#DefaultFocusColor').value || null;
         d.clockBehavior = view.querySelector('#DefaultClockBehavior').value || null;
         d.use24HourClock = getNullableBoolSelect(view, '#DefaultUse24HourClock');
@@ -3576,6 +3639,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.homeBackdropEnabled = homeBackdropStyle ? homeBackdropStyle !== 'off' : null;
         d.homeBackdropStyle = homeBackdropStyle || null;
         d.detailsBackdropEnabled = getNullableBoolSelect(view, '#DefaultDetailsBackdropEnabled');
+        d.detailsBackdropShuffle = getNullableBoolSelect(view, '#DefaultDetailsBackdropShuffle');
+        d.detailsBackdropIntervalMs = getNullableIntInput(view, '#DefaultDetailsBackdropIntervalMs');
         d.detailsBackdropSize = view.querySelector('#DefaultDetailsBackdropSize').value || null;
         d.showBookDiscoverTab = getNullableBoolSelect(view, '#DefaultShowBookDiscoverTab');
         d.bookFoldersAsSeries = getNullableBoolSelect(view, '#DefaultBookFoldersAsSeries');
@@ -3618,6 +3683,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.navbarOpacity = getNullableRangeInput(view, '#DefaultNavbarOpacity');
         d.navbarAlwaysExpanded = getNullableBoolSelect(view, '#DefaultNavbarAlwaysExpanded');
         d.bottomNavbarStyle = view.querySelector('#DefaultBottomNavbarStyle').value || null;
+        d.topNavbarStyle = view.querySelector('#DefaultTopNavbarStyle').value || null;
+        d.sidebarStyle = view.querySelector('#DefaultSidebarStyle').value || null;
         d.bottomNavbarTabs = getBottomNavbarTabSelects(view);
         d.enableFolderView = getNullableBoolSelect(view, '#DefaultEnableFolderView');
         d.showSeerrButton = getNullableBoolSelect(view, '#DefaultShowSeerrButton');
@@ -3634,6 +3701,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.mediaBarMode = view.querySelector('#DefaultMediaBarMode').value || null;
         d.mediaBarContentType = view.querySelector('#DefaultMediaBarContentType').value || null;
         d.mediaBarItemCount = getNullableIntInput(view, '#DefaultMediaBarItemCount');
+        d.mediaBarSortOrder = view.querySelector('#DefaultMediaBarSortOrder').value || null;
         d.mediaBarAutoAdvance = getNullableBoolSelect(view, '#DefaultMediaBarAutoAdvance');
         d.mediaBarIntervalMs = getNullableIntInput(view, '#DefaultMediaBarIntervalMs');
         d.mediaBarRowPeek = getNullableBoolSelect(view, '#DefaultMediaBarRowPeek');
@@ -3642,6 +3710,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.mediaBarNewReleaseKinds = view.querySelector('#DefaultMediaBarNewReleaseKinds').value || null;
         d.mediaBarNewMovieDays = getNullableIntInput(view, '#DefaultMediaBarNewMovieDays');
         d.mediaBarNewMovieDetail = getNullableBoolSelect(view, '#DefaultMediaBarNewMovieDetail');
+        d.mediaBarFollowedFirst = getNullableBoolSelect(view, '#DefaultMediaBarFollowedFirst');
         d.mediaBarTrailerPreview = getNullableBoolSelect(view, '#DefaultMediaBarTrailerPreview');
         d.mediaBarTrailerAudio = getNullableBoolSelect(view, '#DefaultMediaBarTrailerAudio');
         d.trailerVolume = getNullableRangeInput(view, '#DefaultTrailerVolume');
@@ -3678,6 +3747,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.preferSdhSubtitles = getNullableBoolSelect(view, '#DefaultPreferSdhSubtitles');
         d.preferTextSubtitles = getNullableBoolSelect(view, '#DefaultPreferTextSubtitles');
         d.preferExternalSubtitles = getNullableBoolSelect(view, '#DefaultPreferExternalSubtitles');
+        d.quickSubtitleToggle = getNullableBoolSelect(view, '#DefaultQuickSubtitleToggle');
+        d.quickSubtitleToggleToast = getNullableBoolSelect(view, '#DefaultQuickSubtitleToggleToast');
 
         d.cinemaModeEnabled = getNullableBoolSelect(view, '#DefaultCinemaModeEnabled');
         d.cinemaModeSkipEnabled = getNullableBoolSelect(view, '#DefaultCinemaModeSkipEnabled');
@@ -3801,6 +3872,11 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.keyboardStyle = view.querySelector('#DefaultKeyboardStyle').value || null;
         d.updateNotificationsEnabled = getNullableBoolSelect(view, '#DefaultUpdateNotificationsEnabled');
         d.hideDetailsMediaDescription = getNullableBoolSelect(view, '#DefaultHideDetailsMediaDescription');
+        d.hideDetailsMediaDescriptionMovie = getNullableBoolSelect(view, '#DefaultHideDetailsMediaDescriptionMovie');
+        d.hideDetailsMediaDescriptionShow = getNullableBoolSelect(view, '#DefaultHideDetailsMediaDescriptionShow');
+        d.hideDetailsMediaDescriptionSeason = getNullableBoolSelect(view, '#DefaultHideDetailsMediaDescriptionSeason');
+        d.hideDetailsMediaDescriptionEpisode = getNullableBoolSelect(view, '#DefaultHideDetailsMediaDescriptionEpisode');
+        d.hideDetailsMediaDescriptionBoxSet = getNullableBoolSelect(view, '#DefaultHideDetailsMediaDescriptionBoxSet');
         d.detailTrailersExternal = getNullableBoolSelect(view, '#DefaultDetailTrailersExternal');
         d.detailUseSeriesThumbnails = getNullableBoolSelect(view, '#DefaultDetailUseSeriesThumbnails');
         d.personPageGroupItems = getNullableBoolSelect(view, '#DefaultPersonPageGroupItems');
@@ -3841,6 +3917,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.radarrCalendarHideDownloaded = getNullableBoolSelect(view, '#DefaultRadarrCalendarHideDownloaded');
         d.sonarrCalendarHideDownloaded = getNullableBoolSelect(view, '#DefaultSonarrCalendarHideDownloaded');
         d.personalRatingStyle = view.querySelector('#DefaultPersonalRatingStyle').value || null;
+        d.personalRatingIntervals = getNullableIntInput(view, '#DefaultPersonalRatingIntervals');
         d.personPageSortOption = view.querySelector('#DefaultPersonPageSortOption').value || null;
         d.shuffleContentType = view.querySelector('#DefaultShuffleContentType').value || null;
         d.homeRowsImageType = view.querySelector('#DefaultHomeRowsImageType').value || null;
@@ -3882,13 +3959,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.epgMobileView = view.querySelector('#DefaultEpgMobileView').value || null;
         d.mediaBarOverlayColor = view.querySelector('#DefaultMediaBarOverlayColor').value || null;
         d.mediaBarOpacity = getNullableRangeInput(view, '#DefaultMediaBarOpacity');
-        var osdVal = getButtonPickerValue(view, '#DefaultOsdButtonsList');
-        d.osdButtonOrderTv = osdVal.order;
-        d.osdButtonOrderMobile = osdVal.order;
-        d.osdButtonOrderDesktop = osdVal.order;
-        d.hiddenOsdButtonsTv = osdVal.hidden;
-        d.hiddenOsdButtonsMobile = osdVal.hidden;
-        d.hiddenOsdButtonsDesktop = osdVal.hidden;
+        collectFormFactorPicker(view, d, '#DefaultOsdButtonsList', 'osdButtonOrder', 'hiddenOsdButtons');
 
     }
 
@@ -4343,6 +4414,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     // Fields are the server's track properties by name, so another one only needs adding here.
     var POSTER_BADGE_FIELDS = [
         ['Path', 'File path'],
+        ['Rating', 'Age rating'],
         ['Audio.Language', 'Audio track: language'],
         ['Audio.Title', 'Audio track: title'],
         ['Audio.Codec', 'Audio track: codec'],
@@ -4367,7 +4439,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     // The path and a count are one value, so they read "when" or "unless" rather than
     // naming tracks.
     function labelMatchChoices(field) {
-        return field === 'Path' || /Count$/.test(field)
+        return field === 'Path' || field === 'Rating' || /Count$/.test(field)
             ? [['any', 'When'], ['none', 'Unless']]
             : [['any', 'Any'], ['none', 'No'], ['every', 'Every']];
     }
@@ -4413,7 +4485,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
     var LABEL_PROFILES = [['tv', 'TV'], ['desktop', 'Desktop'], ['mobile', 'Mobile']];
 
-    var LABEL_PRESET_GROUPS = [['resolution', 'Resolution'], ['hdr', 'Dynamic range'], ['audio', 'Audio format'], ['channels', 'Channels'], ['codec', 'Video codec'], ['release', 'Release']];
+    var LABEL_PRESET_GROUPS = [['resolution', 'Resolution'], ['hdr', 'Dynamic range'], ['audio', 'Audio format'], ['channels', 'Channels'], ['codec', 'Video codec'], ['release', 'Release'], ['rating', 'Age rating']];
 
     // The icons a label can carry: id, name, and the Material glyph the apps draw. Kept
     // in step with PosterBadgeMatcher.Icons and poster_badges.dart.
@@ -4432,7 +4504,13 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         ['subtitles', 'Subtitles', '<path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z"/>'],
         ['record_voice_over', 'Dub', '<circle cx="9" cy="9" r="4"/><path d="M9 15c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4zm7.76-9.64l-1.68 1.69c.84 1.18.84 2.71 0 3.89l1.68 1.69c2.02-2.02 2.02-5.07 0-7.27zM20.07 2l-1.63 1.63c2.77 3.02 2.77 7.56 0 10.74L20.07 16c3.9-3.89 3.91-9.95 0-14z"/>'],
         ['star', 'Star', '<path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>'],
-        ['check_circle', 'Check', '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>']
+        ['check_circle', 'Check', '<path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>'],
+        ['person', 'Person', '<path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>'],
+        ['family_restroom', 'Family', '<path d="M15.99 3.97C15.99 2.89 16.88 2 18.01 2C19.14 2 20.03 2.89 20.03 3.97C20.03 5.1 19.14 5.99 18.01 5.99C16.88 5.99 15.99 5.1 15.99 3.97ZM20.03 22V15.99H22.52L19.98 8.38C19.7 7.54 18.95 6.98 18.06 6.98H17.96C17.07 6.98 16.32 7.54 16.04 8.38L15.19 10.97C16.27 11.53 17.02 12.7 17.02 14.02V22H20.03ZM12.52 11.48C13.31 11.48 14.02 10.83 14.02 9.98C14.02 9.18 13.31 8.48 12.52 8.48C11.67 8.48 11.01 9.18 11.01 9.98C11.01 10.83 11.67 11.48 12.52 11.48ZM5.47 5.99C6.6 5.99 7.49 5.1 7.49 3.97C7.49 2.89 6.6 2 5.47 2C4.39 2 3.5 2.89 3.5 3.97C3.5 5.1 4.39 5.99 5.47 5.99ZM7.49 22V15H9V9C9 7.92 8.1 6.98 6.98 6.98H3.97C2.89 6.98 2 7.92 2 9V15H3.5V22H7.49ZM14.02 22V18.01H15V14.02C15 13.17 14.3 12.52 13.5 12.52H11.48C10.69 12.52 9.98 13.17 9.98 14.02V18.01H11.01V22H14.02Z"/>'],
+        ['child_care', 'Child', '<path d="M13.27 10.5C13.27 9.79 13.83 9.23 14.49 9.23C15.19 9.23 15.76 9.79 15.76 10.5C15.76 11.2 15.19 11.77 14.49 11.77C13.83 11.77 13.27 11.2 13.27 10.5ZM8.24 10.5C8.24 9.79 8.81 9.23 9.51 9.23C10.17 9.23 10.73 9.79 10.73 10.5C10.73 11.2 10.17 11.77 9.51 11.77C8.81 11.77 8.24 11.2 8.24 10.5ZM22.94 12.66C22.99 12.47 23.03 12.23 23.03 12C23.03 11.77 22.99 11.53 22.94 11.34C22.7 9.84 21.58 8.57 20.12 8.15C19.61 7.02 18.85 6.04 17.96 5.24C16.37 3.83 14.3 2.99 12 2.99C9.7 2.99 7.63 3.83 6.04 5.24C5.15 6.04 4.39 7.07 3.88 8.15C2.42 8.57 1.3 9.79 1.06 11.34C1.01 11.53 0.97 11.77 0.97 12C0.97 12.23 1.01 12.47 1.06 12.66C1.3 14.16 2.42 15.43 3.88 15.85C4.39 16.93 5.15 17.92 6.04 18.71C7.63 20.17 9.7 21.01 12 21.01C14.3 21.01 16.37 20.17 17.96 18.71C18.9 17.92 19.65 16.93 20.17 15.85C21.58 15.43 22.7 14.21 22.94 12.66ZM19 14.02C18.9 14.02 18.81 13.97 18.71 13.97C18.53 14.63 18.24 15.29 17.87 15.85C16.6 17.73 14.44 19 12 19C9.56 19 7.4 17.73 6.13 15.85C5.76 15.29 5.47 14.63 5.29 13.97C5.19 13.97 5.1 14.02 5 14.02C3.88 14.02 2.99 13.08 2.99 12C2.99 10.92 3.88 9.98 5 9.98C5.1 9.98 5.19 10.03 5.29 10.03C5.47 9.37 5.76 8.71 6.13 8.15C7.4 6.27 9.56 5 12 5C14.44 5 16.6 6.27 17.87 8.15C18.24 8.71 18.53 9.37 18.71 10.03C18.81 10.03 18.9 9.98 19 9.98C20.12 9.98 21.01 10.92 21.01 12C21.01 13.08 20.12 14.02 19 14.02ZM7.49 14.02C8.24 15.76 9.98 17.02 12 17.02C14.02 17.02 15.76 15.76 16.51 14.02H7.49Z"/>'],
+        ['escalator_warning', 'Parental guidance', '<path d="M6.51 2C7.59 2 8.48 2.89 8.48 3.97C8.48 5.1 7.59 5.99 6.51 5.99C5.38 5.99 4.49 5.1 4.49 3.97C4.49 2.89 5.38 2 6.51 2ZM15.52 9.51C15.52 10.31 16.18 11.01 17.02 11.01C17.82 11.01 18.53 10.31 18.53 9.51C18.53 8.67 17.82 8.01 17.02 8.01C16.18 8.01 15.52 8.67 15.52 9.51ZM18.53 12H15.66C15.1 12 14.54 12.33 14.21 12.85L13.31 14.21L9.7 8.01C9.32 7.35 8.67 7.02 8.01 6.98H5C3.88 6.98 2.99 7.92 2.99 9V15H4.49V22H9.51V11.62L12.05 15.99H14.25L15 14.91V22H19V17.02H20.03V13.5C20.03 12.7 19.32 12 18.53 12Z"/>'],
+        ['18_up_rating', 'Adults only (18)', '<path d="M12.99 12.52H14.49V14.02H12.99V12.52ZM12.99 9.98H14.49V11.48H12.99V9.98ZM19 2.99H5C3.88 2.99 2.99 3.88 2.99 5V19C2.99 20.12 3.88 21.01 5 21.01H19C20.12 21.01 21.01 20.12 21.01 19V5C21.01 3.88 20.12 2.99 19 2.99ZM9.98 15H8.48V10.5H6.98V9H9.98V15ZM15.99 14.02C15.99 14.54 15.57 15 15 15H12.52C11.95 15 11.48 14.54 11.48 14.02V9.98C11.48 9.46 11.95 9 12.52 9H15C15.57 9 15.99 9.46 15.99 9.98V14.02Z"/>'],
+        ['warning', 'Warning', '<path d="M0.97 21.01H23.03L12 2L0.97 21.01ZM12.99 18.01H11.01V15.99H12.99V18.01ZM12.99 14.02H11.01V9.98H12.99V14.02Z"/>']
     ];
 
     // Country and region flags, by code and name, sorted by name. The images come from
@@ -4823,6 +4901,10 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 TextColor: labelHex(posterBadgeValue(rule, 'TextColor'), ''),
                 Enabled: posterBadgeValue(rule, 'Enabled') !== false,
                 Preset: posterBadgeValue(rule, 'Preset') || '',
+                RatingCountry: posterBadgeValue(rule, 'RatingCountry') || '',
+                // One colour per band, so a bad one takes the label's colour, as on the server, and the rest keep their place.
+                AgeColors: (posterBadgeValue(rule, 'AgeColors') || []).map(function(color) { return labelHex(color, labelHex(posterBadgeValue(rule, 'Color'), POSTER_BADGE_DEFAULT_COLOR)); }),
+                AgeIcons: (posterBadgeValue(rule, 'AgeIcons') || []).slice(),
                 Style: labelChoice('Style', posterBadgeValue(rule, 'Style'), ''),
                 Shape: labelChoice('Shape', posterBadgeValue(rule, 'Shape'), ''),
                 Size: labelChoice('Size', posterBadgeValue(rule, 'Size'), ''),
@@ -4852,6 +4934,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 TextColor: rule.TextColor || null,
                 Enabled: rule.Enabled,
                 Preset: rule.Preset || null,
+                RatingCountry: rule.RatingCountry || null,
+                AgeColors: rule.Preset === 'ageRating' && rule.AgeColors.length === LABEL_AGE_BANDS.length ? rule.AgeColors : [],
+                AgeIcons: rule.Preset === 'ageRating' && rule.AgeColors.length === LABEL_AGE_BANDS.length ? LABEL_AGE_BANDS.map(function(band, i) { return rule.AgeIcons[i] || ''; }) : [],
                 Style: rule.Style || null,
                 Shape: rule.Shape || null,
                 Size: rule.Size || null,
@@ -4972,6 +5057,34 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         }).join('');
     }
 
+    // US ratings carry no country code, so these say what happens to one that does.
+    var LABEL_RATING_COUNTRY = [['keep', 'Keep it (GB-15)'], ['hide', 'Hide it (15)'], ['flag', 'Show its flag']];
+
+    // The youngest age of each band, as PosterBadgeRating.AgeBands, with its name and
+    // the colour it starts with.
+    var LABEL_AGE_BANDS = [[0, 'All ages', '#16a34a', 'G'], [7, '7 to 11', '#65a30d', 'TV-Y7'], [12, '12 to 15', '#ca8a04', 'PG-13'], [16, '16 and 17', '#ea580c', 'R'], [18, '18 and over', '#dc2626', '18']];
+
+    // What a rule draws on the page. The age rating label takes its text from each item,
+    // so the page draws a sample one.
+    function labelShown(rule) {
+        var look = labelLook(rule);
+        if (rule.Preset !== 'ageRating') {
+            return { label: rule.Label.trim(), look: look };
+        }
+
+        // A US rating has no country code to keep, hide or swap for a flag, so the
+        // sample is British. 15 falls in the 12 to 15 band.
+        if (rule.AgeColors.length === LABEL_AGE_BANDS.length) {
+            look.color = rule.AgeColors[2];
+            look.icon = rule.AgeIcons[2] || look.icon;
+        }
+        var country = rule.RatingCountry || 'keep';
+        if (country === 'flag') {
+            look.icon = 'flag-gb';
+        }
+        return { label: country === 'keep' ? 'GB-15' : '15', look: look };
+    }
+
     function labelPreset(id) {
         return posterBadgePresets.filter(function(preset) { return preset.id === id; })[0];
     }
@@ -5037,10 +5150,11 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             var chips = posterBadgePresets.filter(function(preset) { return preset.group === group[0]; }).map(function(preset) {
                 var rule = posterBadgeRules.filter(function(r) { return r.Preset === preset.id; })[0];
                 var on = !!rule && rule.Enabled;
-                var look = rule ? labelLook(rule) : { color: preset.color, style: 'solid', shape: 'rounded', size: 'medium', opacity: 100 };
+                var shown = rule ? labelShown(rule) : { label: preset.id === 'ageRating' ? 'PG-13' : preset.label, look: { color: preset.color, style: 'solid', shape: 'rounded', size: 'medium', opacity: 100 } };
+                var look = shown.look;
                 look.size = 'medium';
                 return '<button type="button" class="labelsPreset" data-preset="' + esc(preset.id) + '" aria-pressed="' + on + '" aria-label="' + esc(preset.label) + '" title="' + esc(preset.description) + '">'
-                    + labelBadgeHtml(look, rule ? rule.Label : preset.label, 10)
+                    + labelBadgeHtml(look, shown.label, 10)
                     + '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>'
                     + '</button>';
             }).join('');
@@ -5091,7 +5205,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
             return '<div class="labelsRule' + (rule._open ? ' is-open' : '') + (rule.Enabled ? '' : ' is-off') + '" data-rule="' + ruleIndex + '">'
                 + '<div class="labelsRuleHead">'
-                + '<span class="labelsRuleBadge">' + labelBadgeHtml(look, rule.Label, 11) + '</span>'
+                + '<span class="labelsRuleBadge">' + labelBadgeHtml(labelShown(rule).look, labelShown(rule).label, 11) + '</span>'
                 + '<button type="button" class="labelsRuleToggle" data-action="toggleOpen" aria-expanded="' + !!rule._open + '">'
                 + '<span class="labelsRuleName">' + esc(labelRuleName(rule)) + '</span>'
                 + '<span class="labelsRuleSummary">' + esc(labelSummary(rule)) + '</span>'
@@ -5106,8 +5220,16 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 + '<div class="labelsRuleBody">'
                 + '<h4>Shows when</h4>' + when
                 + '<h4>Look</h4>'
-                + '<div class="labelsField"><span class="labelsFieldName">Text and colour</span><div class="labelsInline">'
-                + '<input type="text" class="homeCustomListInput" data-key="Label" maxlength="16" aria-label="Text" value="' + esc(rule.Label) + '" />'
+                + (rule.Preset === 'ageRating'
+                    ? '<div class="labelsField"><span class="labelsFieldName">Country code</span><div class="labelsStyles" role="group" aria-label="Country code">'
+                        + LABEL_RATING_COUNTRY.map(function(choice) {
+                            return '<button type="button" class="labelsOption" data-pick="RatingCountry" data-value="' + choice[0] + '" aria-pressed="' + ((rule.RatingCountry || 'keep') === choice[0]) + '">' + esc(choice[1]) + '</button>';
+                        }).join('')
+                        + '<span class="fieldDescription" style="margin:0;">Only for ratings stored with a country code, such as GB-15. US ratings such as PG-13 have none and show as they are, with the icon below.</span>'
+                        + '</div></div>'
+                    : '')
+                + '<div class="labelsField"><span class="labelsFieldName">' + (rule.Preset === 'ageRating' ? 'Colour' : 'Text and colour') + '</span><div class="labelsInline">'
+                + (rule.Preset === 'ageRating' ? '' : '<input type="text" class="homeCustomListInput" data-key="Label" maxlength="16" aria-label="Text" value="' + esc(rule.Label) + '" />')
                 + '<input type="color" class="labelsColor" data-key="Color" aria-label="Colour" title="Colour" value="' + esc(rule.Color) + '" />'
                 + '<select class="homeCustomListInput" data-key="TextColorMode" aria-label="Text colour"><option value=""' + (rule.TextColor ? '' : ' selected') + '>Text colour: automatic</option><option value="custom"' + (rule.TextColor ? ' selected' : '') + '>Text colour: custom</option></select>'
                 + (rule.TextColor ? '<input type="color" class="labelsColor" data-key="TextColor" aria-label="Text colour" title="Text colour" value="' + esc(rule.TextColor) + '" />' : '')
@@ -5127,6 +5249,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 + '</select>'
                 + '<span class="fieldDescription" style="margin:0;">Takes the place of the icon.</span>'
                 + '</div></div>'
+                + (rule.Preset === 'ageRating' ? labelAgeColorsField(rule) : '')
                 + '<div class="labelsField"><span class="labelsFieldName">Style</span><div class="labelsStyles">' + labelOptionButtons('Style', rule.Style, true) + '</div></div>'
                 + '<div class="labelsField"><span class="labelsFieldName">Shape</span><div class="labelsStyles">' + labelOptionButtons('Shape', rule.Shape, true) + '</div></div>'
                 + '<div class="labelsField"><span class="labelsFieldName">Size</span><div class="labelsStyles">' + labelOptionButtons('Size', rule.Size, true) + '</div></div>'
@@ -5144,6 +5267,37 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 + '</div>'
                 + '</div>';
         }).join('');
+    }
+
+    function labelAgeColorsField(rule) {
+        var byAge = rule.AgeColors.length === LABEL_AGE_BANDS.length;
+        var icons = [['', 'Label\'s icon']].concat(LABEL_ICONS);
+        return '<div class="labelsField is-top"><span class="labelsFieldName">By age</span><div>'
+            + '<div class="labelsInline">'
+            + '<button type="button" class="labelsOption" data-action="oneColor" aria-pressed="' + !byAge + '">Same for every age</button>'
+            + '<button type="button" class="labelsOption" data-action="ageColors" aria-pressed="' + byAge + '">A colour and icon per age</button>'
+            + '</div>'
+            + (byAge
+                ? LABEL_AGE_BANDS.map(function(band, i) {
+                    return '<div class="labelsInline" data-age-row style="margin-top:' + (i ? 8 : 12) + 'px;">'
+                        + '<span style="min-width:96px;">' + band[1] + '</span>'
+                        + '<input type="color" class="labelsColor" data-key="AgeColor" data-band="' + i + '" aria-label="' + band[1] + ', colour" title="Colour" value="' + esc(rule.AgeColors[i]) + '" />'
+                        + '<select class="homeCustomListInput" data-key="AgeIcon" data-band="' + i + '" aria-label="' + band[1] + ', icon">' + posterBadgeOptions(icons, rule.AgeIcons[i] || '') + '</select>'
+                        + '<span class="labelsAgeSample">' + labelAgeSample(rule, i) + '</span>'
+                        + '</div>';
+                }).join('')
+                    + '<span class="fieldDescription" style="display:block;margin:8px 0 0;">A rating with no known age keeps the colour and icon above, and a country flag takes the icon\'s place. Jellyfin knows the age of most ratings, R or TV-MA included; Emby and Plex only of those with a number, such as PG-13.</span>'
+                : '')
+            + '</div></div>';
+    }
+
+    // One band's label as the apps draw it, with that band's US example.
+    function labelAgeSample(rule, i) {
+        var look = labelLook(rule);
+        look.color = rule.AgeColors[i];
+        look.icon = rule.AgeIcons[i] || look.icon;
+        look.size = 'medium';
+        return labelBadgeHtml(look, LABEL_AGE_BANDS[i][3], 10);
     }
 
     // A list rather than a button per user, so a server with many users stays readable.
@@ -5178,7 +5332,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         }
 
         drawLabelCorners(poster, posterBadgeRules.filter(function(rule) { return rule.Enabled; }).map(function(rule) {
-            return { label: rule.Label.trim(), look: labelLook(rule) };
+            return labelShown(rule);
         }));
     }
 
@@ -5344,8 +5498,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     ? '<div class="labelsMatchList">' + badges.map(function(badge) {
                         return labelBadgeHtml(labelTestLook(badge), badge.label, 10);
                     }).join('') + '</div>'
-                    : '<span class="labelsReportWhy">No label matches this file.</span>')
+                    : '<span class="labelsReportWhy">No label matches this item.</span>')
                 + '</div>'
+                + '<div class="labelsTrack">Age rating: ' + esc(labelTestResult.rating ? labelTestResult.rating + (labelTestResult.age != null ? ', age ' + labelTestResult.age : ', age unknown') : 'none') + '</div>'
                 + '<details><summary>Tracks in this file (' + tracks.length + ')</summary>'
                 + '<div class="labelsTrack">' + esc(labelTestResult.path || '') + '</div>'
                 + tracks.map(function(track) { return '<div class="labelsTrack">' + esc(labelTrackText(track)) + '</div>'; }).join('')
@@ -5385,7 +5540,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
         ApiClient.getItems(ApiClient.getCurrentUserId(), {
             SearchTerm: term,
-            IncludeItemTypes: 'Movie,Episode',
+            IncludeItemTypes: 'Movie,Episode,Series',
             Recursive: true,
             Limit: 8
         }).then(function(result) {
@@ -5430,7 +5585,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     }
 
     function newLabelRule(fields) {
-        var rule = { Label: '', Icon: '', Color: POSTER_BADGE_DEFAULT_COLOR, TextColor: '', Enabled: true, Preset: '', Style: '', Shape: '', Size: '', Corner: '', Opacity: null, UserIds: [], Profiles: [], Conditions: [] };
+        var rule = { Label: '', Icon: '', Color: POSTER_BADGE_DEFAULT_COLOR, TextColor: '', Enabled: true, Preset: '', RatingCountry: '', AgeColors: [], AgeIcons: [], Style: '', Shape: '', Size: '', Corner: '', Opacity: null, UserIds: [], Profiles: [], Conditions: [] };
         Object.keys(fields).forEach(function(key) { rule[key] = fields[key]; });
         return rule;
     }
@@ -5445,6 +5600,20 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         var rule = posterBadgeRules[Number(ruleElement.getAttribute('data-rule'))];
         var conditionElement = target.closest('[data-condition]');
         var owner = conditionElement ? rule.Conditions[Number(conditionElement.getAttribute('data-condition'))] : rule;
+
+        if (key === 'AgeColor' || key === 'AgeIcon') {
+            var band = Number(target.getAttribute('data-band'));
+            (key === 'AgeColor' ? rule.AgeColors : rule.AgeIcons)[band] = target.value;
+            target.closest('[data-age-row]').querySelector('.labelsAgeSample').innerHTML = labelAgeSample(rule, band);
+            renderLabelPresets(view);
+            renderLabelPreview(view);
+            var badgeShown = labelShown(rule);
+            ruleElement.querySelector('.labelsRuleBadge').innerHTML = labelBadgeHtml(badgeShown.look, badgeShown.label, 11);
+            if (labelTestItem) {
+                scheduleLabelTest(view);
+            }
+            return;
+        }
 
         // A flag and an icon share one place, so picking either replaces the other.
         if (key === 'IconFlag') {
@@ -5491,8 +5660,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
         // Typing keeps the focus in place, so only the parts showing the label redraw.
         if (!conditionElement) {
-            var look = labelLook(rule);
-            ruleElement.querySelector('.labelsRuleBadge').innerHTML = labelBadgeHtml(look, rule.Label, 11);
+            var shown = labelShown(rule);
+            ruleElement.querySelector('.labelsRuleBadge').innerHTML = labelBadgeHtml(shown.look, shown.label, 11);
             ruleElement.querySelector('.labelsRuleName').textContent = labelRuleName(rule);
             if (rule.Preset) {
                 renderLabelPresets(view);
@@ -5712,6 +5881,11 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 rule.Conditions.push(newPosterBadgeCondition());
             } else if (action === 'removeCondition') {
                 rule.Conditions.splice(Number(button.closest('[data-condition]').getAttribute('data-condition')), 1);
+            } else if (action === 'oneColor') {
+                rule.AgeColors = [];
+            } else if (action === 'ageColors' && rule.AgeColors.length !== LABEL_AGE_BANDS.length) {
+                rule.AgeColors = LABEL_AGE_BANDS.map(function(band) { return band[2]; });
+                rule.AgeIcons = LABEL_AGE_BANDS.map(function() { return ''; });
             } else {
                 return;
             }

@@ -119,6 +119,15 @@ func (s *Server) connectedUsers() []int {
 
 // notifyUser returns the number of open streams that accepted the event.
 func (s *Server) notifyUser(userID int, event any) int {
+	return s.notifyStreams(event, &userID)
+}
+
+// notifyAll sends an event to every open settings stream.
+func (s *Server) notifyAll(event any) {
+	s.notifyStreams(event, nil)
+}
+
+func (s *Server) notifyStreams(event any, userID *int) int {
 	payload, err := json.Marshal(event)
 	if err != nil {
 		return 0
@@ -126,11 +135,20 @@ func (s *Server) notifyUser(userID int, event any) int {
 	s.notify.mu.Lock()
 	defer s.notify.mu.Unlock()
 	deliveries := 0
-	for events := range s.notify.streams[userID] {
-		select {
-		case events <- payload:
-			deliveries++
-		default:
+	send := func(streams map[chan []byte]struct{}) {
+		for events := range streams {
+			select {
+			case events <- payload:
+				deliveries++
+			default:
+			}
+		}
+	}
+	if userID != nil {
+		send(s.notify.streams[*userID])
+	} else {
+		for _, streams := range s.notify.streams {
+			send(streams)
 		}
 	}
 	return deliveries

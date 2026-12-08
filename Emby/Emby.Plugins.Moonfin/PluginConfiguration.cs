@@ -40,6 +40,9 @@ namespace Emby.Plugins.Moonfin
         /// <summary>How long an arr calendar answer is reused before the arr is asked again. 0 asks every time.</summary>
         public int CalendarCacheMinutes { get; set; } = 5;
 
+        /// <summary>Also reads the 4K Sonarr and Radarr servers set up in Seerr for the calendar. When Seerr has only 4K servers for Sonarr or for Radarr, those are read either way.</summary>
+        public bool ArrInclude4kServers { get; set; } = true;
+
         /// <summary>Tells the requester and every admin when a Radarr or Sonarr download for a request gets stuck.</summary>
         public bool StuckDownloadNotify { get; set; }
 
@@ -130,9 +133,6 @@ namespace Emby.Plugins.Moonfin
 
         /// <summary>Maximum number of items cached per official list (250 covers charts like IMDb Top 250).</summary>
         public int MdblistOfficialListsMaxItems { get; set; } = 250;
-
-        /// <summary>Fetch and cache IMDb charts (Top 250, Most Popular, etc.) on a schedule so clients can show them as home rows and custom rows can resolve the imdb source.</summary>
-        public bool ImdbListsEnabled { get; set; } = true;
 
         /// <summary>Rank the similar items Moonfin apps show with Moonfin Recommends. Off hands them back to Emby's own similar items.</summary>
         public bool RecommendationsProviderEnabled { get; set; } = true;
@@ -228,6 +228,9 @@ namespace Emby.Plugins.Moonfin
         /// recording settings only act while this is on.
         /// </summary>
         public bool LiveTvDetectIncompleteRecordings { get; set; } = true;
+
+        /// <summary>Tracks which users own each Live TV timer, series rule and recording, for My Recordings.</summary>
+        public bool LiveTvRecordingOwners { get; set; } = true;
 
         /// <summary>When a Live TV recording comes out incomplete, schedule the earliest later showing of the same episode.</summary>
         public bool LiveTvAutoRecordCompleteShowing { get; set; }

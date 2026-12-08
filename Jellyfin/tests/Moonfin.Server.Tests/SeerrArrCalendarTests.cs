@@ -34,7 +34,7 @@ public class SeerrArrCalendarTests
     {
         var servers = Json("""[{ "name": "only", "is4k": true, "isDefault": false }]""");
 
-        Assert.Equal("only", ServerName(SeerrSessionService.SelectArrServer(servers)));
+        Assert.Equal("only", ServerName(ArrServers.Order(servers, include4k: true)[0].Element));
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public class SeerrArrCalendarTests
             ]
             """);
 
-        Assert.Equal("regular", ServerName(SeerrSessionService.SelectArrServer(servers)));
+        Assert.Equal("regular", ServerName(ArrServers.Order(servers, include4k: true)[0].Element));
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public class SeerrArrCalendarTests
             ]
             """);
 
-        Assert.Equal("main", ServerName(SeerrSessionService.SelectArrServer(servers)));
+        Assert.Equal("main", ServerName(ArrServers.Order(servers, include4k: true)[0].Element));
     }
 
     [Fact]
@@ -73,7 +73,7 @@ public class SeerrArrCalendarTests
             ]
             """);
 
-        Assert.Equal("regular", ServerName(SeerrSessionService.SelectArrServer(servers)));
+        Assert.Equal("regular", ServerName(ArrServers.Order(servers, include4k: true)[0].Element));
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public class SeerrArrCalendarTests
             ]
             """);
 
-        Assert.Equal("4k-a", ServerName(SeerrSessionService.SelectArrServer(servers)));
+        Assert.Equal("4k-a", ServerName(ArrServers.Order(servers, include4k: true)[0].Element));
     }
 
     [Fact]

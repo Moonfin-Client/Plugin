@@ -3,12 +3,12 @@ package api
 import (
 	"bytes"
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
+	"encoding/json"
 	"io/fs"
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/Moonfin-Client/Plugin/Go/web"
 )
@@ -44,9 +44,13 @@ func (s *Server) handleWebApp(w http.ResponseWriter, r *http.Request) {
 	case rel == "config.json":
 		s.handleWebConfig(w, r)
 	case isFile(s.web, rel):
-		if s.webTag != "" {
-			w.Header().Set("ETag", s.webTag)
-			w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Last-Modified", s.webDate)
+		w.Header().Set("Cache-Control", "no-cache")
+		// Only the same date matches, so going back to an older build doesn't
+		// leave a browser on the newer one's files.
+		if r.Header.Get("If-Modified-Since") == s.webDate {
+			w.WriteHeader(http.StatusNotModified)
+			return
 		}
 		http.ServeFileFS(w, r, s.web, rel)
 	case dir != "" && isFile(s.web, path.Join(dir, "index.html")):
@@ -107,15 +111,19 @@ func (s *Server) handleWebConfig(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// bundleTag names the bundle's version, so a browser revalidates the large
-// files rather than downloading them on every visit.
-func bundleTag(fsys fs.FS) string {
-	v, err := fs.ReadFile(fsys, "version.json")
-	if err != nil {
-		return ""
+// bundleDate is when the bundle was built, so a browser revalidates the large
+// files rather than downloading them on every visit. It's a date and not an
+// ETag because Silo doesn't compress a response with an ETag. A bundle that
+// doesn't say when it was built gets the time Moonbase started.
+func bundleDate(fsys fs.FS) string {
+	var m struct {
+		BuildTime time.Time `json:"buildTime"`
 	}
-	sum := sha256.Sum256(v)
-	return `"` + hex.EncodeToString(sum[:8]) + `"`
+	b, _ := fs.ReadFile(fsys, "build-manifest.json")
+	if json.Unmarshal(b, &m) != nil || m.BuildTime.IsZero() {
+		m.BuildTime = time.Now()
+	}
+	return m.BuildTime.UTC().Format(http.TimeFormat)
 }
 
 func (s *Server) hasWebApp() bool { return isFile(s.web, "index.html") }

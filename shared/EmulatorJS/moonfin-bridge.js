@@ -315,14 +315,15 @@
           (current.column === 0 ? 'Press Gamepad' : 'Press a physical keyboard key');
       }
     }
+    // EmulatorJS keeps a player's controls as an object keyed by button, so this walks its keys.
     function clearDuplicateGamepadBinding(emu, player, button, label) {
       var controls = emu.controls && emu.controls[player];
       if (!controls) {
         return;
       }
-      controls.forEach(function (binding, index) {
-        if (index !== button && binding && binding.value2 === label) {
-          binding.value2 = '';
+      Object.keys(controls).forEach(function (key) {
+        if (Number(key) !== button && controls[key] && controls[key].value2 === label) {
+          controls[key].value2 = '';
         }
       });
     }
@@ -335,7 +336,7 @@
         return;
       }
       if (!emu.controls[player]) {
-        emu.controls[player] = [];
+        emu.controls[player] = {};
       }
       if (!emu.controls[player][button]) {
         emu.controls[player][button] = {};

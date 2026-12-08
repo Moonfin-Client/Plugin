@@ -37,8 +37,6 @@ namespace Emby.Plugins.Moonfin
         public SeerrSessionService? SeerrService { get; private set; }
         public MdbListCacheService? MdbListCache { get; private set; }
         public MdbListListsCacheService? MdbListListsCache { get; private set; }
-        public ImdbListsCacheService? ImdbListsCache { get; private set; }
-        public ImdbChartFetcher? ImdbChartFetcher { get; private set; }
         public CustomRowCacheService? CustomRowCache { get; private set; }
         public TmdbRatingCacheService? TmdbRatingCache { get; private set; }
         public TmdbRatingService? TmdbRatings { get; private set; }
@@ -53,6 +51,8 @@ namespace Emby.Plugins.Moonfin
         public GameThumbService? GameThumbs { get; private set; }
 
         public GamesService? Games { get; private set; }
+
+        public GameLibraryAccess? GameLibraryAccess { get; private set; }
         public GameArtworkReconciliationService? GameArtwork { get; private set; }
         public GameArtworkDeliveryLimiter? GameArtworkDelivery { get; private set; }
         public ArcadeCompatibilityService? ArcadeCompatibility { get; private set; }
@@ -208,6 +208,7 @@ namespace Emby.Plugins.Moonfin
             var http = EmbyHttpClientFactory.Instance;
             var rdb = new RdbService(http, new EmbyLogger<RdbService>(gamesLogger));
             ArcadeCompatibility = new ArcadeCompatibilityService(DataFolderPath);
+            GameLibraryAccess = EmbyGameLibraryAccess.Create(appHost.Resolve<ILibraryManager>(), appHost.Resolve<IUserManager>());
             Games = new GamesService(
                 new EmbyGameLibraryHost(appHost.Resolve<ILibraryManager>()),
                 rdb,
@@ -241,8 +242,6 @@ namespace Emby.Plugins.Moonfin
             SeerrService = new SeerrSessionService(seerrLogger);
             MdbListCache = new MdbListCacheService(mdbLogger);
             MdbListListsCache = new MdbListListsCacheService(mdbLogger);
-            ImdbListsCache = new ImdbListsCacheService(mdbLogger);
-            ImdbChartFetcher = new ImdbChartFetcher(mdbLogger);
             CustomRowCache = new CustomRowCacheService(mdbLogger);
             var configManager = appHost.Resolve<IServerConfigurationManager>();
             TmdbRatingCache = new TmdbRatingCacheService(mdbLogger);

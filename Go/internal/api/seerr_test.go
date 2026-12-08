@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +23,10 @@ type fakeSeerr struct {
 	logouts   int
 	lastBody  string
 	lastQuery string
+	// plexSignIns counts the Plex tokens Seerr was handed. leakPlexID makes
+	// it send plexId back, which real Seerr doesn't.
+	plexSignIns int
+	leakPlexID  bool
 }
 
 var fakeSeerrUsers = map[string]seerrUser{
@@ -87,6 +92,14 @@ func (f *fakeSeerr) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.open(w, u, "s%3Asess-"+u.DisplayName)
+		f.mu.Lock()
+		f.plexSignIns++
+		leak := f.leakPlexID
+		f.mu.Unlock()
+		if !leak {
+			// Seerr filters plexId out of the user it sends back (User.filteredFields).
+			u.PlexID = 0
+		}
 		writeJSON(w, http.StatusOK, u)
 	case "POST /api/v1/auth/local":
 		if !f.csrfOK(r) || !strings.Contains(string(body), `"password":"pw"`) {
@@ -151,10 +164,23 @@ func (f *fakeSeerr) kill(name string) {
 	}
 }
 
+// fakePlexTV is whose plex.tv account each test token is.
+var fakePlexTV = map[string]int{"tok-owner": 1, "tok-member": 42, "tok-unknown-to-seerr": 42}
+
+func fakePlexTokenOwner(_ context.Context, token string) (int, error) {
+	if token == "tok-plex-down" {
+		return 0, errors.New("plex.tv answered 503")
+	}
+	if id, ok := fakePlexTV[token]; ok {
+		return id, nil
+	}
+	return 0, ErrSignedOut
+}
+
 func newSeerrServer(t *testing.T, seerr *fakeSeerr, plex bool) *Server {
 	h := testHost(store.NewMemKV())
 	if plex {
-		h.Name, h.SeerrPlexLogin = "Plex", true
+		h.Name, h.SeerrPlexLogin, h.PlexTokenOwner = "Plex", true, fakePlexTokenOwner
 	}
 	s := NewServer("1.2.3", h)
 	if seerr != nil {
@@ -235,10 +261,16 @@ func TestSeerrPlexTokenHasToBeTheCallersOwn(t *testing.T) {
 	if _, got := call(t, s, plexOther, "GET", "/Moonfin/Seerr/Status", "", nil); got["authenticated"] != false {
 		t.Fatalf("status after a refused sign-in = %v", got)
 	}
-	if seerr.logouts != 1 {
-		t.Fatalf("the session Seerr opened has to be closed, logouts = %d", seerr.logouts)
+	if seerr.plexSignIns != 0 {
+		t.Fatalf("someone else's token must not reach Seerr, sign-ins = %d", seerr.plexSignIns)
 	}
-	if code, got := plexSignIn(t, s, plexMember, "unknown"); code != 401 || got["error"] != "Something went wrong." {
+	if code, got := plexSignIn(t, s, plexMember, "unknown"); code != 401 || got["success"] != false {
+		t.Fatalf("a token plex.tv rejects = %d %v", code, got)
+	}
+	if code, got := plexSignIn(t, s, plexMember, "tok-plex-down"); code != 502 || got["success"] != false {
+		t.Fatalf("plex.tv unreachable = %d %v", code, got)
+	}
+	if code, got := plexSignIn(t, s, plexMember, "tok-unknown-to-seerr"); code != 401 || got["error"] != "Something went wrong." {
 		t.Fatalf("a token Seerr rejects = %d %v", code, got)
 	}
 	if code, _ := call(t, s, plexMember, "POST", "/Moonfin/Seerr/Login", `{"authType":"plex"}`, nil); code != 400 {
@@ -246,6 +278,37 @@ func TestSeerrPlexTokenHasToBeTheCallersOwn(t *testing.T) {
 	}
 	if code, got := call(t, s, plexMember, "POST", "/Moonfin/Seerr/Login", `{"username":"kid","password":"x"}`, nil); code != 400 || got["errorCode"] != "unsupported_auth_type" {
 		t.Fatalf("Jellyfin-style sign-in = %d %v", code, got)
+	}
+}
+
+// Seerr filters plexId out of its sign-in answer, which used to refuse every
+// Plex sign-in (Moonfin-Client/Plugin#402).
+func TestSeerrPlexSignInWorksWithoutPlexIDFromSeerr(t *testing.T) {
+	seerr := newFakeSeerr(t)
+	s := newSeerrServer(t, seerr, true)
+	if code, got := plexSignIn(t, s, plexOwner, "tok-owner"); code != 200 || got["success"] != true || got["seerrUserId"] != float64(1) {
+		t.Fatalf("owner sign-in = %d %v", code, got)
+	}
+}
+
+// When a Seerr does send plexId back, a mismatch still refuses and closes the
+// session Seerr opened.
+func TestSeerrPlexIDFromSeerrStillHasToMatch(t *testing.T) {
+	seerr := newFakeSeerr(t)
+	seerr.leakPlexID = true
+	s := newSeerrServer(t, seerr, true)
+	fakePlexTV["tok-swapped"] = 42
+	fakeSeerrUsers["tok-swapped"] = seerrUser{ID: 3, DisplayName: "swapped", PlexID: 99}
+	t.Cleanup(func() { delete(fakePlexTV, "tok-swapped"); delete(fakeSeerrUsers, "tok-swapped") })
+
+	if code, got := plexSignIn(t, s, plexMember, "tok-swapped"); code != 403 || got["success"] != false {
+		t.Fatalf("mismatched plexId = %d %v", code, got)
+	}
+	if seerr.logouts != 1 {
+		t.Fatalf("the session Seerr opened has to be closed, logouts = %d", seerr.logouts)
+	}
+	if code, got := plexSignIn(t, s, plexMember, "tok-member"); code != 200 || got["success"] != true {
+		t.Fatalf("matching plexId = %d %v", code, got)
 	}
 }
 

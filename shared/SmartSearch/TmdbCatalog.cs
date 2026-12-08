@@ -17,8 +17,9 @@ namespace Moonfin.SmartSearch;
 /// <summary>
 /// The TMDB titles smart search can offer through Seerr: the most voted movies and shows, plus the
 /// most popular from the past year and the year ahead, which haven't had time to collect votes. Each
-/// has its keywords and top cast. Details are cached by id, so a refresh only asks TMDB about titles
-/// it hasn't seen, and about recent ones, whose dates, cast and keywords still change.
+/// has its keywords, top cast and directors (creators for shows). Details are cached by id, so a refresh
+/// only asks TMDB about titles it hasn't seen, about recent ones, whose dates, cast and keywords still
+/// change, and about ones cached before directors were kept.
 /// </summary>
 public static class TmdbCatalog
 {
@@ -83,7 +84,7 @@ public static class TmdbCatalog
         }
 
         var cache = LoadDetails(detailsCachePath);
-        var toFetch = titles.Where(t => recent.Contains(Key(t)) || !cache.ContainsKey(Key(t))).ToList();
+        var toFetch = titles.Where(t => recent.Contains(Key(t)) || !cache.TryGetValue(Key(t), out var cached) || cached.Directors == null).ToList();
         var fetched = 0;
         using (var gate = new SemaphoreSlim(Parallelism))
         {
@@ -122,6 +123,7 @@ public static class TmdbCatalog
             var year = date.Length >= 4 && int.TryParse(date.Substring(0, 4), out var y) ? y : 0;
             var genres = (title["genreIds"] as JsonArray ?? new JsonArray()).Select(g => Genres.TryGetValue((int)g!, out var n) ? n : string.Empty);
             var cast = details?.Cast ?? Array.Empty<string>();
+            var directors = details?.Directors ?? Array.Empty<string>();
             var entry = new SmartEntry
             {
                 Key = Key(title),
@@ -132,11 +134,12 @@ public static class TmdbCatalog
                 Released = DateNumber(isMovie && !string.IsNullOrEmpty(details?.Released) ? details!.Released : date),
                 Votes = (int?)title["voteCount"] ?? 0,
                 TmdbId = title["id"]!.ToString(),
-                People = cast.Select(SmartQuery.NormalizeName).ToArray(),
+                People = cast.Concat(directors).Select(SmartQuery.NormalizeName).Distinct().ToArray(),
                 Payload = title.ToJsonString(),
             };
-            var text = SmartIndex.TitleText(name, year, isMovie ? "Movie" : "TV series", genres, details?.Keywords ?? Array.Empty<string>(), cast, title["overview"]?.ToString());
-            entries.Add((entry, text));
+            var text = new System.Text.StringBuilder(SmartIndex.TitleText(name, year, isMovie ? "Movie" : "TV series", genres, details?.Keywords ?? Array.Empty<string>(), cast, title["overview"]?.ToString()));
+            SmartIndex.AppendList(text, isMovie ? " Directed by " : " Created by ", directors, 2);
+            entries.Add((entry, text.ToString()));
         }
 
         return entries;
@@ -203,10 +206,15 @@ public static class TmdbCatalog
         // Movies list keywords under "keywords", shows under "results".
         var keywords = (body["keywords"]?["keywords"] ?? body["keywords"]?["results"]) as JsonArray;
         var cast = body["credits"]?["cast"] as JsonArray;
+        // Shows credit a different director per episode, so their creators stand in.
+        var directors = movie
+            ? ((body["credits"]?["crew"] as JsonArray) ?? new JsonArray()).Where(c => c?["job"]?.ToString() == "Director").Select(c => c?["name"]?.ToString() ?? string.Empty)
+            : ((body["created_by"] as JsonArray) ?? new JsonArray()).Select(c => c?["name"]?.ToString() ?? string.Empty);
         return new TitleDetails
         {
             Keywords = keywords?.Select(k => k?["name"]?.ToString() ?? string.Empty).Where(k => k.Length > 0).Take(12).ToArray() ?? Array.Empty<string>(),
             Cast = cast?.Select(c => c?["name"]?.ToString() ?? string.Empty).Where(c => c.Length > 0).Take(5).ToArray() ?? Array.Empty<string>(),
+            Directors = directors.Where(d => d.Length > 0).Distinct().Take(2).ToArray(),
             Released = movie
                 ? ((body["release_dates"]?["results"] as JsonArray) ?? new JsonArray())
                     .SelectMany(country => (country?["release_dates"] as JsonArray) ?? new JsonArray())
@@ -262,7 +270,14 @@ public static class TmdbCatalog
             {
                 foreach (var pair in saved)
                 {
-                    cache[pair.Key] = new TitleDetails { Keywords = Strings(pair.Value?["Keywords"]), Cast = Strings(pair.Value?["Cast"]), Released = pair.Value?["Released"]?.ToString() ?? string.Empty };
+                    cache[pair.Key] = new TitleDetails
+                    {
+                        Keywords = Strings(pair.Value?["Keywords"]),
+                        Cast = Strings(pair.Value?["Cast"]),
+                        // Missing in caches written before directors were kept, which marks the title for a refetch.
+                        Directors = pair.Value?["Directors"] is JsonArray ? Strings(pair.Value?["Directors"]) : null,
+                        Released = pair.Value?["Released"]?.ToString() ?? string.Empty,
+                    };
                 }
             }
         }
@@ -279,7 +294,13 @@ public static class TmdbCatalog
         var saved = new JsonObject();
         foreach (var pair in details)
         {
-            saved[pair.Key] = new JsonObject { ["Keywords"] = JsonList(pair.Value.Keywords), ["Cast"] = JsonList(pair.Value.Cast), ["Released"] = pair.Value.Released };
+            saved[pair.Key] = new JsonObject
+            {
+                ["Keywords"] = JsonList(pair.Value.Keywords),
+                ["Cast"] = JsonList(pair.Value.Cast),
+                ["Directors"] = JsonList(pair.Value.Directors ?? Array.Empty<string>()),
+                ["Released"] = pair.Value.Released,
+            };
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -296,6 +317,9 @@ public static class TmdbCatalog
         public string[] Keywords { get; set; } = Array.Empty<string>();
 
         public string[] Cast { get; set; } = Array.Empty<string>();
+
+        /// <summary>Null when the cached entry predates directors being kept.</summary>
+        public string[]? Directors { get; set; } = Array.Empty<string>();
 
         public string Released { get; set; } = string.Empty;
     }

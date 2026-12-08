@@ -146,6 +146,7 @@ public class MoonfinController : ControllerBase
             MessagesSupported = true,
             PinSupported = true,
             IncompleteRecordingsSupported = config?.LiveTvDetectIncompleteRecordings ?? true,
+            RecordingOwnersSupported = config?.LiveTvRecordingOwners ?? true,
             ExtendedCompleteShowingsSupported = config?.LiveTvDetectIncompleteRecordings ?? true,
             RecommendationsSupported = config?.RecommendationsProviderEnabled ?? true,
             SmartSearchEnabled = config?.SmartSearchEnabled ?? false,
@@ -962,20 +963,17 @@ public class MoonfinController : ControllerBase
         });
     }
 
-    private static int ResolveBackdropBlur(MoonfinSettingsProfile profile)
+    // detailsScreenBlur is the field every current app syncs. detailsBackdropBlur only comes
+    // from older clients, and Smart-TV still pushes a stale one.
+    internal static int ResolveBackdropBlur(MoonfinSettingsProfile profile)
     {
-        if (profile.DetailsBackdropBlur.HasValue)
-        {
-            return profile.DetailsBackdropBlur.Value;
-        }
-
         if (!string.IsNullOrWhiteSpace(profile.DetailsScreenBlur)
-            && int.TryParse(profile.DetailsScreenBlur, out var legacyBlur))
+            && int.TryParse(profile.DetailsScreenBlur, out var blur))
         {
-            return legacyBlur;
+            return blur;
         }
 
-        return 0;
+        return profile.DetailsBackdropBlur ?? 0;
     }
 
     /// <summary>
@@ -1891,6 +1889,9 @@ public class MoonfinPingResponse
     /// </summary>
     [JsonPropertyName("incompleteRecordingsSupported")]
     public bool? IncompleteRecordingsSupported { get; set; }
+
+    [JsonPropertyName("recordingOwnersSupported")]
+    public bool? RecordingOwnersSupported { get; set; }
 
     /// <summary>Movie recovery and user-confirmed current-guide suggestions.</summary>
     [JsonPropertyName("extendedCompleteShowingsSupported")]
