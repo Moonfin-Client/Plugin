@@ -82,27 +82,13 @@ public class MdbListBatchTask : IScheduledTask
 
         var uncachedItems = new List<LibraryItemInfo>();
         var totalScanned = 0;
-        var startIndex = 0;
-
-        while (true)
+        foreach (var item in GetLibraryItems(_libraryManager, cancellationToken))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var page = GetLibraryItemsPage(startIndex, LibraryPageSize);
-            if (page.Count == 0) break;
-
-            foreach (var item in page)
+            totalScanned++;
+            if (!freshKeys.Contains(item.CacheKey))
             {
-                if (!freshKeys.Contains(item.CacheKey))
-                {
-                    uncachedItems.Add(item);
-                }
+                uncachedItems.Add(item);
             }
-
-            totalScanned += page.Count;
-            startIndex += page.Count;
-
-            if (page.Count < LibraryPageSize) break;
         }
 
         _logger.LogInformation("Scanned {Scanned} items: {Cached} cached, {Uncached} need fetching",
@@ -166,37 +152,40 @@ public class MdbListBatchTask : IScheduledTask
         return _libraryManager.GetCount(query);
     }
 
-    /// <summary>Loads a single page of library items, extracting only the TMDB ID and type.</summary>
-    private List<LibraryItemInfo> GetLibraryItemsPage(int startIndex, int limit)
+    /// <summary>Pages through library items, extracting only the TMDB ID and type.</summary>
+    internal static IEnumerable<LibraryItemInfo> GetLibraryItems(ILibraryManager libraryManager, CancellationToken cancellationToken)
     {
-        var items = new List<LibraryItemInfo>();
-
-        var query = new InternalItemsQuery
+        for (var start = 0; ; start += LibraryPageSize)
         {
-            IncludeItemTypes = [BaseItemKind.Movie, BaseItemKind.Series],
-            IsVirtualItem = false,
-            Recursive = true,
-            StartIndex = startIndex,
-            Limit = limit
-        };
-
-        var results = _libraryManager.GetItemsResult(query);
-
-        foreach (var item in results.Items)
-        {
-            if (!item.TryGetProviderId(MetadataProvider.Tmdb, out var tmdbId) || string.IsNullOrEmpty(tmdbId))
-                continue;
-
-            var type = item is Movie ? "movie" : "show";
-            items.Add(new LibraryItemInfo
+            cancellationToken.ThrowIfCancellationRequested();
+            var query = new InternalItemsQuery
             {
-                TmdbId = tmdbId,
-                Type = type,
-                CacheKey = $"{type}:{tmdbId}"
-            });
-        }
+                IncludeItemTypes = [BaseItemKind.Movie, BaseItemKind.Series],
+                IsVirtualItem = false,
+                Recursive = true,
+                StartIndex = start,
+                Limit = LibraryPageSize
+            };
+            var page = libraryManager.GetItemsResult(query).Items;
+            foreach (var item in page)
+            {
+                if (!item.TryGetProviderId(MetadataProvider.Tmdb, out var tmdbId) || string.IsNullOrEmpty(tmdbId))
+                    continue;
 
-        return items;
+                var type = item is Movie ? "movie" : "show";
+                yield return new LibraryItemInfo
+                {
+                    TmdbId = tmdbId,
+                    Type = type,
+                    CacheKey = $"{type}:{tmdbId}"
+                };
+            }
+
+            if (page.Count < LibraryPageSize)
+            {
+                yield break;
+            }
+        }
     }
 
     private async Task<int> FetchBatchesAsync(
@@ -324,7 +313,7 @@ public class MdbListBatchTask : IScheduledTask
         yield return TaskTriggers.Daily(TimeSpan.FromHours(3));
     }
 
-    private class LibraryItemInfo
+    internal class LibraryItemInfo
     {
         public string TmdbId { get; set; } = string.Empty;
         public string Type { get; set; } = string.Empty;
