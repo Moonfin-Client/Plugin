@@ -562,7 +562,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         { parent: 'StuckDownloadNotify', fields: ['StuckDownloadStalledHours'] },
         { parent: 'LiveTvDetectIncompleteRecordings', fields: ['LiveTvAutoRecordCompleteShowing', 'LiveTvDeleteIncompleteCopies', 'LiveTvIncompleteThresholdPercent'] },
         { parent: 'MdblistOfficialListsEnabled', fields: ['MdblistOfficialListsMaxItems'] },
-        { parent: 'SmartSearchEnabled', fields: ['SmartSearchModel'] },
+        { parent: 'SmartSearchEnabled', fields: ['SmartSearchModel', 'SmartSearchEpisodes'] },
         { parent: 'WatchPartiesEnabled', fields: ['WatchPartyEveryoneControl', 'WatchPartyChat', 'WatchPartyReactions', 'WatchPartyAlerts', 'WatchPartyMaxMembers'] },
         { parent: 'AnimeMarkersEnabled', fields: ['AnimeMarkerRecapLookup', 'AnimeMarkerShowFiller', 'AnimeMarkerMaxAgeDays'] },
         { parent: 'AnimeAudioMarkersEnabled', fields: ['AnimeAudioMarkersMovies', 'AnimeAudioSeparateDualAudio', 'AnimeAudioLabelStyle'] },
@@ -2944,6 +2944,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             view.querySelector('#LiveTvRecordingOwners').checked = config.LiveTvRecordingOwners !== false;
             view.querySelector('#SmartSearchEnabled').checked = config.SmartSearchEnabled === true;
             view.querySelector('#SmartSearchModel').value = config.SmartSearchModel || 'english';
+            view.querySelector('#SmartSearchEpisodes').checked = config.SmartSearchEpisodes === true;
             view.querySelector('#WatchPartiesEnabled').checked = config.WatchPartiesEnabled !== false;
             view.querySelector('#WatchPartyEveryoneControl').checked = config.WatchPartyEveryoneControl !== false;
             view.querySelector('#WatchPartyChat').checked = config.WatchPartyChat !== false;
@@ -3380,6 +3381,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             config.LiveTvRecordingOwners = view.querySelector('#LiveTvRecordingOwners').checked;
             config.SmartSearchEnabled = view.querySelector('#SmartSearchEnabled').checked;
             config.SmartSearchModel = view.querySelector('#SmartSearchModel').value || 'english';
+            config.SmartSearchEpisodes = view.querySelector('#SmartSearchEpisodes').checked;
             config.WatchPartiesEnabled = view.querySelector('#WatchPartiesEnabled').checked;
             config.WatchPartyEveryoneControl = view.querySelector('#WatchPartyEveryoneControl').checked;
             config.WatchPartyChat = view.querySelector('#WatchPartyChat').checked;
