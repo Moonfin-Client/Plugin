@@ -34,6 +34,7 @@ func (s *Server) adminRoutes() {
 	m.HandleFunc("DELETE /Moonfin/Admin/Users/{userId}", s.admin(s.handleDeleteUser))
 	m.HandleFunc("GET /Moonfin/MdbList/KeyInfo", s.admin(s.handleMdbListKeyInfo))
 	m.HandleFunc("POST /Moonfin/MdbList/ClearCache", s.admin(s.handleMdbListClearCache))
+	s.adminClientLogRoutes()
 }
 
 var adminPageBody = sync.OnceValue(func() string {

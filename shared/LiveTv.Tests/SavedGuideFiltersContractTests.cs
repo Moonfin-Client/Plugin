@@ -127,6 +127,33 @@ public sealed class SavedGuideFiltersContractTests : IDisposable
     }
 
     [Fact]
+    public async Task GuidePinEditsRespectTailoredSettings()
+    {
+        var config = Defaults("group:Sports");
+        config.DefaultUserSettings!.ClockBehavior = "always";
+        Store(new MoonfinUserSettings
+        {
+            Global = new() { ClockBehavior = "never" },
+            LiveTvSavedFilterExclusions = ["group:Sports"],
+            TailoredSettings = new() { ["global"] = ["clockBehavior"] },
+        });
+
+        await Edit("tv", "add", "group:Local");
+        await _service.MergeDefaultsAsync(config, ["global"], ["clockBehavior", "liveTvSavedFilters"], [_user]);
+        var stored = (await Read())!;
+        Assert.Equal("never", stored.Global!.ClockBehavior);
+        Assert.Equal(["clockBehavior"], stored.TailoredSettings!["global"]);
+        Assert.Equal(["group:Sports", "group:Local"], Pins(stored, config));
+
+        await _service.SaveProfileAsync(_user, "global", new() { ClockBehavior = "inMenus" },
+            notifySettingsChanged: false, savedFilterChange: Change("remove", "group:Local"));
+        stored = (await Read())!;
+        Assert.Equal("inMenus", stored.Global!.ClockBehavior);
+        Assert.Null(stored.TailoredSettings);
+        Assert.Equal(["group:Sports"], Pins(stored, config));
+    }
+
+    [Fact]
     public async Task AdminCopyAndProfileDeletionPreserveSavedPins()
     {
         var to = Guid.NewGuid();

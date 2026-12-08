@@ -529,6 +529,12 @@ public class MoonfinController : ControllerBase
             return BadRequest(new { error = "A valid userId is required" });
         }
 
+        if (request.ResetTailored && !request.Overwrite)
+        {
+            return BadRequest(new { error = "Only a full reset can reset tailored settings" });
+        }
+
+        var tailoredKept = new TailoredKeptCounter();
         var serverUserIds = request.UserIds == null ? GetAllServerUserIds() : null;
         int usersAffected;
         var orphansDeleted = 0;
@@ -545,11 +551,13 @@ public class MoonfinController : ControllerBase
                 config,
                 profiles,
                 targets,
-                deleteOrphans: request.UserIds == null);
+                deleteOrphans: request.UserIds == null,
+                resetTailored: request.ResetTailored,
+                tailoredKept: tailoredKept);
         }
         else
         {
-            usersAffected = await _settingsService.MergeDefaultsAsync(config, profiles, request.Keys, request.UserIds);
+            usersAffected = await _settingsService.MergeDefaultsAsync(config, profiles, request.Keys, request.UserIds, tailoredKept);
         }
 
         // Hidden libraries are part of the defaults as a whole, not a setting someone can pick.
@@ -571,7 +579,7 @@ public class MoonfinController : ControllerBase
             }
         }
 
-        return Ok(new { success = true, overwrite = request.Overwrite, usersAffected, orphansDeleted, liveRefreshDeliveries });
+        return Ok(new { success = true, overwrite = request.Overwrite, usersAffected, orphansDeleted, liveRefreshDeliveries, tailoredKept = tailoredKept.Count });
     }
 
     /// <summary>
@@ -618,6 +626,89 @@ public class MoonfinController : ControllerBase
 
         var usersAffected = await _settingsService.CopySettingsAsync(request.FromUserId, targets, profiles, request.Keys, request.Replace);
         return Ok(new { success = true, replace = request.Replace, usersAffected });
+    }
+
+    /// <summary>
+    /// Changes some settings of one user (admin only), on one device profile or, for global, on
+    /// every device. A value that differs from everyone's default becomes tailored, which applying
+    /// the defaults leaves alone.
+    /// </summary>
+    [HttpPost("Admin/UserSettings")]
+    [Authorize(Policy = "RequiresElevation")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult> SetUserSettings([FromBody] MoonfinUserSettingsRequest request)
+    {
+        var config = MoonfinPlugin.Instance?.Configuration;
+        if (config?.EnableSettingsSync != true)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "Settings sync is disabled" });
+        }
+
+        if (request.UserId == Guid.Empty)
+        {
+            return BadRequest(new { error = "A valid userId is required" });
+        }
+
+        var profile = (request.Profile ?? string.Empty).ToLowerInvariant();
+        if (!MoonfinUserSettings.ValidProfiles.Contains(profile))
+        {
+            return BadRequest(new { error = UnknownProfileError });
+        }
+
+        var set = request.Set ?? new Dictionary<string, JsonElement>();
+        var unset = request.Unset ?? new List<string>();
+        if (set.Count == 0 && unset.Count == 0)
+        {
+            return BadRequest(new { error = "At least one setting is required" });
+        }
+
+        var known = typeof(MoonfinSettingsProfile).GetProperties().ToDictionary(
+            p => p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? JsonNamingPolicy.CamelCase.ConvertName(p.Name),
+            p => p.Name,
+            StringComparer.OrdinalIgnoreCase);
+        var personal = new[] { "seerrApiKey", "mdblistApiKey", "tmdbApiKey", "hiddenContinueWatchingItems", "hiddenNextUpSeries", "liveTvSavedFilters" };
+        foreach (var key in set.Keys.Concat(unset))
+        {
+            if (!known.ContainsKey(key))
+            {
+                return BadRequest(new { error = "Unknown setting: " + key });
+            }
+
+            if (personal.Contains(key, StringComparer.OrdinalIgnoreCase))
+            {
+                return BadRequest(new { error = key + " belongs to the user and can't be changed here" });
+            }
+        }
+
+        // A key both set and unset has no single meaning.
+        var both = unset.FirstOrDefault(key => set.Keys.Contains(key, StringComparer.OrdinalIgnoreCase));
+        if (both != null)
+        {
+            return BadRequest(new { error = both + " can't be both set and unset" });
+        }
+
+        MoonfinSettingsProfile values;
+        try
+        {
+            values = JsonSerializer.Deserialize<MoonfinSettingsProfile>(
+                JsonSerializer.Serialize(set),
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? new MoonfinSettingsProfile();
+        }
+        catch (JsonException ex)
+        {
+            return BadRequest(new { error = "A setting has the wrong kind of value: " + ex.Message });
+        }
+
+        var (settings, written) = await _settingsService.SetUserSettingsAsync(request.UserId, profile, values, unset, config);
+        if (settings == null)
+        {
+            return NotFound(new { error = "That user has no saved Moonfin settings" });
+        }
+
+        return Ok(new { success = true, profiles = written, settings });
     }
 
     private static readonly string UnknownProfileError =
@@ -1778,6 +1869,24 @@ public class MoonfinApplyDefaultsRequest
 
     /// <summary>The settings to push, by JSON key. Null means every set default.</summary>
     public List<string>? Keys { get; set; }
+
+    /// <summary>Makes a full reset drop the settings the admin tailored for someone too.</summary>
+    public bool ResetTailored { get; set; }
+}
+
+public class MoonfinUserSettingsRequest
+{
+    /// <summary>The user whose settings change.</summary>
+    public Guid UserId { get; set; }
+
+    /// <summary>global for every device the user has, or tv, desktop or mobile.</summary>
+    public string? Profile { get; set; }
+
+    /// <summary>The settings to write, by JSON key.</summary>
+    public Dictionary<string, JsonElement>? Set { get; set; }
+
+    /// <summary>The settings to clear, by JSON key.</summary>
+    public List<string>? Unset { get; set; }
 }
 
 public class MoonfinCopySettingsRequest

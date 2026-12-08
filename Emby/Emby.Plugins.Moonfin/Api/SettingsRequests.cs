@@ -140,6 +140,13 @@ namespace Emby.Plugins.Moonfin.Api
         public System.IO.Stream RequestStream { get; set; } = null!;
     }
 
+    [Route("/Moonfin/Admin/UserSettings", "POST")]
+    [Authenticated(Roles = "Admin")]
+    public class UserSettingsRequest : IReturn<object>, IRequiresRequestStream
+    {
+        public System.IO.Stream RequestStream { get; set; } = null!;
+    }
+
     [Route("/Moonfin/Admin/CopySettings", "POST")]
     [Authenticated(Roles = "Admin")]
     public class CopySettingsRequest : IReturn<object>, IRequiresRequestStream

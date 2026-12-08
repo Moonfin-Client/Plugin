@@ -41,6 +41,14 @@ namespace Emby.Plugins.Moonfin.Models
         [JsonPropertyName("liveTvSavedFilterExclusions")]
         public List<string>? LiveTvSavedFilterExclusions { get; set; }
 
+        /// <summary>
+        /// Per profile, the settings an admin tailored for this user: values that differ from
+        /// everyone's default. Applying the defaults leaves them alone, and the user can still
+        /// change them. Only the admin routes write it.
+        /// </summary>
+        [JsonPropertyName("tailoredSettings")]
+        public Dictionary<string, List<string>>? TailoredSettings { get; set; }
+
         [JsonPropertyName("seerrEnabled")] public bool? SeerrEnabled { get; set; }
         [JsonPropertyName("seerrApiKey")] public string? SeerrApiKey { get; set; }
         [JsonPropertyName("seerrRows")] public SeerrRowsConfig? SeerrRows { get; set; }

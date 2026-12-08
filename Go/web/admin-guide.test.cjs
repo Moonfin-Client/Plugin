@@ -109,6 +109,18 @@ test('Plex discovers provider groups and Silo keeps saved pins without discovery
     assert.deepEqual(silo.urls, []);
 });
 
+test('the shared pin picker stays out of individual user settings', () => {
+    for (const [source, needsView] of [[page, false], [embyPage, true]]) {
+        const root = { textContent: '', querySelectorAll() { assert.fail('rendered a shared pin picker for one user'); } };
+        const view = { querySelector: () => root };
+        const context = vm.createContext({ document: view, defaultsState: { user: { id: 'one' }, active: 'global' } });
+        vm.runInContext(pageFunction(source, 'renderDefaultGuideGroups'), context);
+        if (needsView) context.renderDefaultGuideGroups(view, {});
+        else context.renderDefaultGuideGroups({});
+        assert.match(root.textContent, /Everyone on the Global tab/);
+    }
+});
+
 test('Go preserves a signed-out edit across reload and clears the draft after retry', async () => {
     const storage = new Map();
     const sessionStorage = {

@@ -136,10 +136,16 @@ func SaveEnvelope(existing, incoming M, mergeMode, clientID string, keys ServerK
 	delete(incoming, "hiddenContentBaselines")
 	delete(incoming, "liveTvSavedFilterExclusions") // server-owned
 	pins := savedGlobalFilters(existing)
+	// Only the admin marks tailored settings, and an app saving its whole file
+	// mustn't drop them.
+	delete(incoming, TailoredKey)
 	if _, ok := incoming["syncEnabled"].(bool); !ok {
 		incoming["syncEnabled"] = true
 	}
 	if mergeMode != "merge" || existing == nil {
+		if tailored, ok := existing[TailoredKey]; ok {
+			incoming[TailoredKey] = tailored
+		}
 		finish(incoming, clientID, keys, now, nil)
 		preserveSavedFilters(incoming, pins)
 		if exclusions, ok := existing["liveTvSavedFilterExclusions"]; ok {
@@ -419,6 +425,8 @@ func finish(env M, clientID string, keys ServerKeys, now time.Time, stored map[s
 	stripServerKeys(env, keys)
 	recordSave(env, clientID, now)
 	moveHidingToGlobal(env, stored)
+	// A mark only stands while its profile still holds the setting.
+	PruneTailored(env)
 }
 
 func recordSave(env M, clientID string, now time.Time) {

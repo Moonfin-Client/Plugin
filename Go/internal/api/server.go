@@ -96,6 +96,8 @@ type Server struct {
 	pinMu sync.Mutex
 
 	logUploads uploadBudgets
+	// clientLogMu serializes changes to the kept client reports.
+	clientLogMu sync.Mutex
 
 	// seerrMu guards the stored Seerr sessions.
 	seerrMu        sync.Mutex
