@@ -140,6 +140,7 @@ test('Copy Settings offers empty pins only when the source explicitly saved them
         const context = vm.createContext({
             actionsState: { copy: { source: profiles, off: {} }, apply: { off: {} } },
             defaultsState: { profiles },
+            adminDefaults: () => profiles,
             DEFAULTS_PROFILE_NAMES: ['global'], DEFAULTS_PROFILE_LABELS: { global: 'Global' },
         });
         vm.runInContext(['isSetDefault', 'countSetDefaults', 'profileEntries']
