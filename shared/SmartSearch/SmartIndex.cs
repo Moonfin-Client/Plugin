@@ -37,6 +37,9 @@ public sealed class SmartEntry
     /// <summary>Normalized names of the people credited on it, or its own name for a person.</summary>
     public string[] People { get; set; } = Array.Empty<string>();
 
+    /// <summary>Other names the entry goes by, like a catalog title's original and translated titles.</summary>
+    public string[] AltTitles { get; set; } = Array.Empty<string>();
+
     /// <summary>Hash of the embedded text, so a rebuild only embeds what changed.</summary>
     public string Hash { get; set; } = string.Empty;
 
@@ -47,6 +50,29 @@ public sealed class SmartEntry
 
     /// <summary>The title in the form queries are compared in. Not saved, the engine fills it on load.</summary>
     public string MatchTitle { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The title and other names normalized, without duplicates, each with the words a query is matched
+    /// against one by one. Filled on load like MatchTitle, and kept as one array so a search never sees
+    /// a name with another's words.
+    /// </summary>
+    public (string Title, string[] Words)[] MatchTitles { get; set; } = Array.Empty<(string, string[])>();
+
+    /// <summary>Fills MatchTitle and MatchTitles from the title and the other names it goes by.</summary>
+    internal void SetMatchTitles(IEnumerable<string> names)
+    {
+        MatchTitle = SmartQuery.NormalizeName(Title);
+        var own = SmartQuery.SignificantWords(MatchTitle);
+        // Its own title is already in the embedded text, so neither it nor names made only of its words
+        // ("God of High School" for "The God of High School") are matched word by word.
+        MatchTitles = new[] { MatchTitle }
+            .Concat(names.Select(SmartQuery.NormalizeName))
+            .Where(t => t.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .Select(t => (Title: t, Words: SmartQuery.SignificantWords(t)))
+            .Select(n => n.Words.All(own.Contains) ? (n.Title, Array.Empty<string>()) : n)
+            .ToArray();
+    }
 }
 
 public readonly struct SmartHit
@@ -68,7 +94,10 @@ public readonly struct SmartHit
 /// <summary>A list of embedded entries, saved as one binary file, and the ranking over it.</summary>
 public sealed class SmartIndex
 {
-    private const int FileVersion = 3;
+    private const int FileVersion = 4;
+
+    // Version 3 files are read too, they just lack alternative titles until the next rebuild.
+    private const int PreviousFileVersion = 3;
 
     // Weights for what the embedding alone can't see, tuned by hand on a set of vague queries.
     public const float PopularityWeight = 0.25f;
@@ -102,7 +131,8 @@ public sealed class SmartIndex
         }
 
         using var reader = new BinaryReader(File.OpenRead(path), Encoding.UTF8);
-        if (reader.ReadInt32() != FileVersion)
+        var version = reader.ReadInt32();
+        if (version != FileVersion && version != PreviousFileVersion)
         {
             return index;
         }
@@ -127,6 +157,15 @@ public sealed class SmartIndex
             for (var p = 0; p < entry.People.Length; p++)
             {
                 entry.People[p] = reader.ReadString();
+            }
+
+            if (version >= 4)
+            {
+                entry.AltTitles = new string[reader.ReadInt32()];
+                for (var a = 0; a < entry.AltTitles.Length; a++)
+                {
+                    entry.AltTitles[a] = reader.ReadString();
+                }
             }
 
             entry.Hash = reader.ReadString();
@@ -171,6 +210,12 @@ public sealed class SmartIndex
                     writer.Write(p);
                 }
 
+                writer.Write(e.AltTitles.Length);
+                foreach (var a in e.AltTitles)
+                {
+                    writer.Write(a);
+                }
+
                 writer.Write(e.Hash);
                 writer.Write(e.Payload);
                 foreach (var v in e.Vector)
@@ -201,6 +246,7 @@ public sealed class SmartIndex
     {
         var maxLog = (float)Math.Log10(1 + MaxVotes);
         var queryText = " " + SmartQuery.NormalizeName(query.Text) + " ";
+        var queryWords = SmartQuery.SignificantWords(queryText);
 
         // A person's text is short and lists titles, so it outscores the titles themselves
         // unless the query is about people: just a name, or asking for actors.
@@ -266,25 +312,50 @@ public sealed class SmartIndex
                 score += inRange ? InRangeBoost : e.Kind == SmartQuery.MusicArtist ? 0 : -MismatchPenalty;
             }
 
-            if (e.MatchTitle.Length > 0)
-            {
-                if (queryText.Length == e.MatchTitle.Length + 2 && queryText.IndexOf(e.MatchTitle, StringComparison.Ordinal) == 1)
-                {
-                    score += ExactTitleBoost;
-                }
-                // Only titles of several words, since a lone word like "frozen" is usually just a word.
-                // People named in the query already got the person boost.
-                else if (e.Kind != SmartQuery.Person && e.MatchTitle.IndexOf(' ') > 0 && queryText.IndexOf(" " + e.MatchTitle + " ", StringComparison.Ordinal) >= 0)
-                {
-                    score += TitleInQueryBoost;
-                }
-            }
+            score += TitleBoost(e, queryText, queryWords);
 
             hits.Add(new SmartHit(e, score, similarity));
         }
 
         hits.Sort((a, b) => b.Score.CompareTo(a.Score));
         return hits;
+    }
+
+    /// <summary>
+    /// The boost for a query that names the entry by any of its titles: exactly, inside a longer
+    /// query, or by another name word by word with words cut short ("devorador estrelas" for
+    /// "Devoradores de Estrelas"), which the embedding alone misses for short queries.
+    /// </summary>
+    private static float TitleBoost(SmartEntry e, string queryText, IReadOnlyList<string> queryWords)
+    {
+        var best = 0f;
+        foreach (var (title, words) in e.MatchTitles)
+        {
+            if (queryText.Length == title.Length + 2 && queryText.IndexOf(title, StringComparison.Ordinal) == 1)
+            {
+                return ExactTitleBoost;
+            }
+
+            // People's names get the person boost instead.
+            if (e.Kind == SmartQuery.Person)
+            {
+                continue;
+            }
+
+            // Only titles of several words, since a lone word like "frozen" is usually just a word.
+            if (title.Length < queryText.Length - 2 && title.IndexOf(' ') > 0 && queryText.IndexOf(" " + title + " ", StringComparison.Ordinal) >= 0)
+            {
+                best = Math.Max(best, TitleInQueryBoost);
+            }
+
+            // One query word like "dog" would match every title that starts with it.
+            if (queryWords.Count >= 2)
+            {
+                best = Math.Max(best, ExactTitleBoost * SmartQuery.TitleWordCoverage(queryWords, words));
+            }
+        }
+
+        return best;
     }
 
     /// <summary>

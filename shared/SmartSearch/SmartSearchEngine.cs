@@ -309,12 +309,15 @@ public sealed class SmartSearchEngine
         public static Snapshot Create(SmartIndex library, SmartIndex catalog)
         {
             var s = new Snapshot(library, catalog);
+            var catalogTitles = new Dictionary<string, SmartEntry>(StringComparer.Ordinal);
             foreach (var e in catalog.Entries.OrderByDescending(e => e.Votes))
             {
-                e.MatchTitle = SmartQuery.NormalizeName(e.Title);
+                var key = SmartIndex.TitleKey(e.Kind, e.TmdbId);
+                e.SetMatchTitles(e.AltTitles);
+                catalogTitles[key] = e;
                 s.People.AddTitleWords(e.MatchTitle);
                 s.Credit(e);
-                s.Votes[SmartIndex.TitleKey(e.Kind, e.TmdbId)] = e.Votes;
+                s.Votes[key] = e.Votes;
                 foreach (var p in e.People)
                 {
                     s.People.Add(p);
@@ -329,7 +332,10 @@ public sealed class SmartSearchEngine
 
             foreach (var e in library.Entries)
             {
-                e.MatchTitle = SmartQuery.NormalizeName(e.Title);
+                // A title the library has is left out of the catalog row, so it takes the catalog's names with it.
+                e.SetMatchTitles(e.TmdbId.Length > 0 && catalogTitles.TryGetValue(SmartIndex.TitleKey(e.Kind, e.TmdbId), out var known)
+                    ? known.MatchTitles.Select(t => t.Title)
+                    : e.AltTitles);
                 if (e.Kind != SmartQuery.Person)
                 {
                     // Episode titles would rule out too many surnames, since a big TV library has thousands.
