@@ -2,6 +2,7 @@ package settings
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -165,5 +166,42 @@ func TestStoredGuidePinsContainOnlyTheViewersChoices(t *testing.T) {
 	}
 	if got := EffectiveSavedFilters(env, []string{"group:Sports"}); !reflect.DeepEqual(got, []any{"group:Sports", "group:News"}) {
 		t.Fatalf("guide pins = %v", got)
+	}
+}
+
+func TestMalformedGuideExclusionsKeepTheViewersValidChoices(t *testing.T) {
+	env := M{"liveTvSavedFilterExclusions": []any{"group:News", 42, "group:Sports"}}
+	defaults := []string{"group:News", "group:Sports", "group:Movies"}
+	if got := EffectiveSavedFilters(env, defaults); !reflect.DeepEqual(got, []any{"group:Movies"}) {
+		t.Fatalf("resolved groups = %v", got)
+	}
+	MergeAdminSavedFilters(env, []string{"group:Sports"})
+	if got := env["liveTvSavedFilterExclusions"]; !reflect.DeepEqual(got, []any{"group:News"}) {
+		t.Fatalf("stored exclusions = %v", got)
+	}
+}
+
+func TestObsoleteGuideExclusionsMakeRoomForCurrentEdits(t *testing.T) {
+	oldDefaults := make([]any, maxSavedFilterKeys)
+	for i := range oldDefaults {
+		oldDefaults[i] = fmt.Sprintf("group:Old%d", i)
+	}
+	env := M{}
+	if err := ApplySavedFilterChange(env, SavedFilterChange{Action: "initializeIfAbsent", Defaults: oldDefaults}); err != nil {
+		t.Fatal(err)
+	}
+	currentDefaults := []any{"group:New"}
+	if err := ApplySavedFilterChange(env, SavedFilterChange{Action: "remove", Filter: "group:New", Defaults: currentDefaults}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApplySavedFilterChange(env, SavedFilterChange{Action: "add", Filter: "group:Personal", Defaults: currentDefaults}); err != nil {
+		t.Fatal(err)
+	}
+	wantHistory := append(append([]any{}, oldDefaults[2:]...), "group:New")
+	if !reflect.DeepEqual(env["liveTvSavedFilterExclusions"], wantHistory) {
+		t.Fatal("expected only the two oldest obsolete exclusions to be removed")
+	}
+	if got := EffectiveSavedFilters(env, currentDefaults); !reflect.DeepEqual(got, []any{"group:Personal"}) {
+		t.Fatalf("current pins = %v", got)
 	}
 }

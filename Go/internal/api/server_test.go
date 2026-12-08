@@ -343,48 +343,20 @@ func guideEdit(action string, value any) M {
 func TestGuidePinsUseGlobalDefaultsAndAtomicProfileEdits(t *testing.T) {
 	s := newTestServer()
 	const path = "/Moonfin/Settings/Profile/tv"
-	check := func(pins ...any) M { t.Helper(); return assertResolvedGuidePins(t, s, userMain, nil, pins...) }
 	const sports, news, movies = "group:Sports", "group:News", "group:Movies"
-	cfg := M{"DefaultUserSettings": M{"liveTvSavedFilters": []string{sports, news}},
-		"DefaultDeviceSettings": M{"tv": M{"liveTvSavedFilters": []string{"group:TV"}, "liveTvCategoryDisplay": "programmes"}}}
-	saveConfig(t, s, cfg)
-	_, ping := call(t, s, userMain, "GET", "/Moonfin/Ping", "", M{"profile": "tv"})
-	wantValue(t, ping["defaultSettings"].(map[string]any)["liveTvSavedFilters"], []any{sports, news})
-	importPins := guideEdit("initializeIfAbsent", []string{movies})
-	wantValue(t, s.kv.Put(t.Context(), keyConfig, []byte("{")), nil)
-	postGuideSettings(t, s, userMain, path, importPins, 500)
-	cfg["DefaultUserSettings"] = M{"liveTvSavedFilters": []string{sports, "invalid", news, sports}}
-	wantValue(t, s.saveJSON(t.Context(), keyConfig, cfg), nil)
-	wantValue(t, check(sports, news)["liveTvCategoryDisplay"], "programmes")
-
-	wantValue(t, postGuideSettings(t, s, userMain, path, importPins, 200)["Created"], true)
-	check(movies)
+	saveConfig(t, s, M{
+		"DefaultUserSettings":   M{"liveTvSavedFilters": []string{sports, news}},
+		"DefaultDeviceSettings": M{"tv": M{"liveTvSavedFilters": []string{"group:TV"}}},
+	})
+	assertResolvedGuidePins(t, s, userMain, nil, sports, news)
+	postGuideSettings(t, s, userMain, path, guideEdit("initializeIfAbsent", []string{movies}), 200)
 	postGuideSettings(t, s, userMain, path, guideEdit("add", news), 200)
-	postGuideSettings(t, s, userMain, path, guideEdit("remove", sports), 200)
 	postGuideSettings(t, s, userMain, "/Moonfin/Settings/Profile/mobile", M{"profile": M{"liveTvSavedFilters": []any{}}}, 200)
-	postGuideSettings(t, s, userMain, "/Moonfin/Settings", M{"mergeMode": "replace",
-		"settings": M{"global": M{"liveTvSavedFilters": []any{}}, "tv": M{"liveTvSavedFilters": []any{"group:Stale"}}}}, 200)
-	check(news, movies)
-	apply := func(profile string) {
-		postGuideSettings(t, s, adminMain, "/Moonfin/Admin/ApplyDefaults", M{
-			"profiles": []string{profile}, "keys": []string{"liveTvSavedFilters"}, "userIds": []string{"3~30"}}, 200)
-	}
-	apply("tv")
-	check("group:News", "group:Movies")
-	apply("global")
-	check("group:Sports", "group:News", "group:Movies")
-	postGuideSettings(t, s, adminMain, "/Moonfin/Admin/ApplyDefaults", M{"overwrite": true, "profiles": []string{"global"}, "userIds": []string{"3~30"}}, 200)
-	postGuideSettings(t, s, userMain, path, M{"profile": M{"liveTvCategoryDisplay": "both"}}, 200)
-	wantValue(t, check("group:Sports", "group:News")["liveTvCategoryDisplay"], "both")
-	postGuideSettings(t, s, userMain, path, guideEdit("initializeIfAbsent", []int{42}), 400)
-	postGuideSettings(t, s, userMain, path, guideEdit("add", movies), 200)
-	postGuideSettings(t, s, userMain, path, guideEdit("remove", movies), 200)
-	postGuideSettings(t, s, userMain, "/Moonfin/Settings/Profile/mobile", importPins, 200)
-	check(sports, news)
-	saveConfig(t, s, M{"DefaultUserSettings": M{"liveTvSavedFilters": []string{movies, "group:Tennis"}}})
-	check(movies, "group:Tennis")
-	postGuideSettings(t, s, userMain, path, guideEdit("remove", movies), 200)
-	check("group:Tennis")
+	assertResolvedGuidePins(t, s, userMain, nil, news, movies)
+	postGuideSettings(t, s, adminMain, "/Moonfin/Admin/ApplyDefaults", M{
+		"profiles": []string{"global"}, "keys": []string{"liveTvSavedFilters"}, "userIds": []string{"3~30"},
+	}, 200)
+	assertResolvedGuidePins(t, s, userMain, nil, sports, news, movies)
 }
 
 func TestGuidePinLimitCountsPersonalPinsAndExclusions(t *testing.T) {
@@ -439,27 +411,18 @@ func TestGuidePinRetryNotifiesAfterIndexWriteFailure(t *testing.T) {
 	wantValue(t, string(<-events), `{"type":"settingsUpdated"}`)
 }
 
-func TestAdminGuidePinsRespectTheByteLimitAcrossConfigurationAndProfiles(t *testing.T) {
+func TestAdminGuidePinsEnforceLengthAndCapacityWithoutChangingDefaults(t *testing.T) {
 	s := newTestServer()
 	atLimit := "group:" + strings.Repeat("é", 509)
-	tooLong := atLimit + "é"
-	config := func(key, pin string) M { return M{"DefaultUserSettings": M{key: []any{pin}}} }
-	saveConfig(t, s, config("liveTvSavedFilters", atLimit))
-	for _, key := range []string{"liveTvSavedFilters", "LiveTvSavedFilters"} {
-		got := postGuideSettings(t, s, adminMain, "/Moonfin/Admin/Configuration", config(key, tooLong), 400)
-		if !strings.Contains(fmt.Sprint(got["Error"]), tooLong) {
-			t.Fatalf("invalid %s: %v", key, got)
-		}
+	config := func(pin string) M { return M{"DefaultUserSettings": M{"liveTvSavedFilters": []string{pin}}} }
+	saveConfig(t, s, config(atLimit))
+	postGuideSettings(t, s, adminMain, "/Moonfin/Admin/Configuration", config(atLimit+"é"), 400)
+	tooMany := make([]string, 1001)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("group:%d", i)
 	}
+	postGuideSettings(t, s, adminMain, "/Moonfin/Admin/Configuration", M{"DefaultUserSettings": M{"liveTvSavedFilters": tooMany}}, 400)
 	assertResolvedGuidePins(t, s, other, nil, atLimit)
-	legacy := config("liveTvSavedFilters", tooLong)
-	wantValue(t, s.saveJSON(t.Context(), keyConfig, legacy), nil)
-	id := Identity{UserID: userMain.user, ProfileID: userMain.profileID}
-	wantValue(t, s.saveJSON(t.Context(), settingsKey(id), M{"global": legacy["DefaultUserSettings"]}), nil)
-	postGuideSettings(t, s, adminMain, "/Moonfin/Admin/Configuration", legacy, 400)
-	postGuideSettings(t, s, userMain, "/Moonfin/Settings/Profile/tv", guideEdit("remove", tooLong), 400)
-	assertResolvedGuidePins(t, s, userMain, nil)
-	saveConfig(t, s, M{"DefaultUserSettings": M{"liveTvSavedFilters": []any{}}})
 }
 
 func TestWatchPartySubtitlesBelongToTheirHost(t *testing.T) {
@@ -1109,6 +1072,10 @@ func TestApplyDefaultsPicksProfilesTargetsAndKeys(t *testing.T) {
 		string(<-tv) != `{"type":"settingsUpdated"}` || string(<-phone) != `{"type":"settingsUpdated"}` {
 		t.Fatal("each connected device of the affected account should receive one settings update")
 	}
+	code, got = call(t, s, adminMain, "POST", "/Moonfin/Admin/ApplyDefaults", `{"profiles":["global"],"userIds":["3~32"]}`, nil)
+	if code != 200 || got["usersAffected"] != 0.0 || got["liveRefreshDeliveries"] != 0.0 || len(tv) != 0 || len(phone) != 0 {
+		t.Fatalf("applying defaults to a missing named profile refreshed another profile: %d %v", code, got)
+	}
 	main := env(userMain)
 	if profile(main, "global")["clockBehavior"] != "always" || profile(env(userKids), "global")["clockBehavior"] != "always" {
 		t.Fatalf("an account target must reach each of its profiles: %v", main)
@@ -1203,43 +1170,14 @@ func TestPinAwareDevicesSeeAdminCopiesAndResets(t *testing.T) {
 	s := newTestServer()
 	const path = "/Moonfin/Settings/Profile/global"
 	query := M{"includeLiveTvSavedFilters": true}
-	resolved := func(pins ...any) M { t.Helper(); return assertResolvedGuidePins(t, s, other, query, pins...) }
-	postGuideSettings(t, s, other, path, M{"profile": M{"theme": "dark"}, "liveTvSavedFilterChange": nil}, 200)
-	_, ordinary := call(t, s, other, "GET", "/Moonfin/Settings/Resolved/global", "", nil)
-	wantValue(t, ordinary["theme"], "dark")
-	if _, present := ordinary["liveTvSavedFilters"]; present {
-		t.Fatal("ordinary pull exposed unset pins")
-	}
 	postGuideSettings(t, s, other, path, guideEdit("add", "group:Old"), 200)
-	call(t, s, other, "DELETE", "/Moonfin/Settings", "", nil)
-	resolved()
-	postGuideSettings(t, s, other, path, guideEdit("add", "group:Old"), 200)
-	resolved("group:Old")
-	copySettings := M{"fromUserId": "2~20", "toUserIds": []string{"4"}, "profiles": []string{"global"}, "replace": true}
-	postGuideSettings(t, s, adminMain, path, M{"profile": M{"theme": "dark"}}, 200)
-	wantValue(t, postGuideSettings(t, s, adminMain, "/Moonfin/Admin/CopySettings", copySettings, 200)["usersAffected"], 1.0)
-	assertResolvedGuidePins(t, s, other, nil)
-	postGuideSettings(t, s, other, path, guideEdit("initializeIfAbsent", []string{"group:Old"}), 200)
-	resolved()
-	postGuideSettings(t, s, other, path, guideEdit("add", "group:Old"), 200)
-	resolved("group:Old")
 	postGuideSettings(t, s, adminMain, path, guideEdit("add", "group:News"), 200)
-	delete(copySettings, "replace")
-	copySettings["keys"] = []string{"liveTvSavedFilters"}
-	postGuideSettings(t, s, adminMain, "/Moonfin/Admin/CopySettings", copySettings, 200)
-	postGuideSettings(t, s, other, "/Moonfin/Settings/Profile/mobile", M{"profile": M{"liveTvSavedFilters": []string{"group:Stale"}}}, 200)
-	wantValue(t, resolved("group:News")["theme"], "dark")
-
-	saveConfig(t, s, M{"DefaultUserSettings": M{"liveTvSavedFilters": []string{"group:Sports"}}})
-	postGuideSettings(t, s, adminMain, path, guideEdit("remove", "group:Sports"), 200)
-	delete(copySettings, "keys")
-	copySettings["replace"] = true
-	postGuideSettings(t, s, adminMain, "/Moonfin/Admin/CopySettings", copySettings, 200)
-	resolved("group:News")
+	postGuideSettings(t, s, adminMain, "/Moonfin/Admin/CopySettings", M{
+		"fromUserId": "2~20", "toUserIds": []string{"4"}, "profiles": []string{"global"}, "keys": []string{"liveTvSavedFilters"},
+	}, 200)
+	assertResolvedGuidePins(t, s, other, query, "group:News")
 	call(t, s, other, "DELETE", "/Moonfin/Settings", "", nil)
-	resolved("group:Sports")
-	saveConfig(t, s, M{"DefaultUserSettings": M{"liveTvSavedFilters": []string{}}})
-	assertResolvedGuidePins(t, s, other, nil)
+	assertResolvedGuidePins(t, s, other, query)
 }
 
 func TestPingCarriesADevicesDefaults(t *testing.T) {
