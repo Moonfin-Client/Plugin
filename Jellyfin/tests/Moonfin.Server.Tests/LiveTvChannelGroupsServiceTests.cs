@@ -235,7 +235,7 @@ public class LiveTvChannelGroupsServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task StalledM3uReadTimesOutForViewersWithoutStartingASecondRead()
+    public async Task StalledM3uReadTimesOutForViewersAndWarmsTheCache()
     {
         var limit = TimeSpan.FromSeconds(10);
         var m3uStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -264,7 +264,8 @@ public class LiveTvChannelGroupsServiceTests : IDisposable
         }
 
         AssertComplete(await service.GetAsync(_viewer, default).WaitAsync(limit), (_m3u, "News"), (_native, "New"));
-        Assert.Equal(2, reads);
+        AssertComplete(await service.GetAsync(_viewer, default).WaitAsync(limit), (_m3u, "News"), (_native, "New"));
+        Assert.Equal(1, reads);
     }
 
     [Fact]

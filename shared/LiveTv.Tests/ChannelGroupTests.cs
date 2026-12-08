@@ -56,6 +56,54 @@ public class ChannelGroupTests
         Assert.Empty(known);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TimedOutM3uReadRetainsGroupsOnlyForTheCurrentImport(bool importChanged)
+    {
+        var reader = new ChannelGroupReader();
+        var limit = TimeSpan.FromSeconds(5);
+        string[] visible = ["m3u_first", "m3u_second"];
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var viewer = new CancellationTokenSource();
+        var current = true;
+        var reads = 0;
+        async Task Read(ChannelGroupSnapshot snapshot, CancellationToken token)
+        {
+            reads++;
+            snapshot.Add("first", visible[0], ["News"]);
+            entered.TrySetResult();
+            await release.Task.WaitAsync(token);
+            snapshot.Add("second", visible[1], ["Sports"]);
+        }
+
+        var first = reader.GetAsync(visible, (1, 1), () => current, Read, viewer.Token,
+            reuseVerifiedImport: true, sourceCompletionToken: CancellationToken.None);
+        try
+        {
+            await entered.Task.WaitAsync(limit);
+            viewer.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(viewer.Token));
+            Assert.False(first.IsCompleted);
+            current = !importChanged;
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        var completed = await first.WaitAsync(limit);
+        Assert.Equal(!importChanged, completed.HasVerifiedGroups);
+        var next = await reader.GetAsync(visible, importChanged ? (2, 2) : (1, 1), () => true, Read,
+            default, reuseVerifiedImport: true, sourceCompletionToken: CancellationToken.None).WaitAsync(limit);
+        var result = View(next, ("first", visible[0]), ("second", visible[1]));
+        Assert.False(result.Partial);
+        Assert.Equal(["News"], result.Groups["first"]);
+        Assert.Equal(["Sports"], result.Groups["second"]);
+        Assert.Equal(importChanged ? 2 : 1, reads);
+    }
+
     [Fact]
     public async Task WaitingViewersCanShareALargePartialReadWithoutPreventingARetry()
     {

@@ -250,7 +250,8 @@ namespace Moonfin.LiveTv
 
         public async Task<ChannelGroupSnapshot> GetAsync(
             IEnumerable<string> visibleIds, (long Generation, long CompletedAt)? import, Func<bool> importCurrent,
-            Func<ChannelGroupSnapshot, CancellationToken, Task> read, CancellationToken token, bool reuseVerifiedImport = false)
+            Func<ChannelGroupSnapshot, CancellationToken, Task> read, CancellationToken token, bool reuseVerifiedImport = false,
+            CancellationToken? sourceCompletionToken = null)
         {
             var previous = Volatile.Read(ref _lastRead);
             var waiting = Volatile.Read(ref _waitingReaders);
@@ -279,8 +280,12 @@ namespace Moonfin.LiveTv
                 var fullyVerified = cacheImport && current.HasVerifiedGroups;
                 if (!fullyVerified)
                 {
-                    await read(current, token).ConfigureAwait(false);
+                    // The viewer can cancel while waiting for the gate, but an active
+                    // M3U read may finish and retain groups after the viewer times out.
                     token.ThrowIfCancellationRequested();
+                    var sourceToken = sourceCompletionToken ?? token;
+                    await read(current, sourceToken).ConfigureAwait(false);
+                    sourceToken.ThrowIfCancellationRequested();
                     if (!importCurrent()) return new ChannelGroupSnapshot(visibleIds);
                     Volatile.Write(ref _conflictHistoryOverflow, current.UpdateConflicts(_conflicts, _conflictHistoryOverflow));
                     _sourceReadRevision++;

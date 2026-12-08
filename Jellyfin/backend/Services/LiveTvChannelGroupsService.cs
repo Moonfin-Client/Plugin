@@ -53,28 +53,40 @@ public sealed class LiveTvChannelGroupsService(
         }
 
         async Task AddGroupsAsync(ChannelGroupReader reader, IEnumerable<(string ClientId, string ExternalId)> channels,
-            Func<ChannelGroupSnapshot, CancellationToken, Task> read, bool reuseVerifiedImport = false)
+            Func<ChannelGroupSnapshot, CancellationToken, Task> read, bool reuseVerifiedImport = false,
+            CancellationToken? sourceCompletionToken = null)
         {
             if (!channels.Any()) return;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(GuideSourceWait);
+            var sourceRead = reader.GetAsync(channels.Select(c => c.ExternalId), import, ImportCurrent, read,
+                deadline.Token, reuseVerifiedImport, sourceCompletionToken);
             try
             {
-                var snapshot = await reader.GetAsync(channels.Select(c => c.ExternalId), import, ImportCurrent, read,
-                        deadline.Token, reuseVerifiedImport)
-                    .WaitAsync(deadline.Token);
+                var snapshot = await sourceRead.WaitAsync(deadline.Token);
                 snapshot.AddVisibleChannelsTo(result, channels);
             }
             catch (OperationCanceledException) when (deadline.IsCancellationRequested && !token.IsCancellationRequested)
             {
                 MarkUnavailable(result, channels);
             }
+            finally
+            {
+                if (sourceCompletionToken.HasValue && deadline.IsCancellationRequested)
+                {
+                    // A detached read can fault after the viewer has stopped waiting.
+                    _ = sourceRead.ContinueWith(failed => logger.LogDebug(failed.Exception, "Could not complete the M3U channel group read"),
+                        CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default);
+                }
+            }
         }
 
-        // Cache opens and JSON deserialization can block synchronously. Run them
-        // inside the reader gate while letting the viewer's deadline end the wait.
+        // Cache opens and JSON deserialization can block synchronously. Keep the
+        // reader gate until completion so a slow import-current read can warm the cache.
         await AddGroupsAsync(_m3uReader, channelsByXtream[false],
-            (snapshot, sourceToken) => Task.Run(() => ReadM3uAsync(snapshot, sourceToken), sourceToken), reuseVerifiedImport: true);
+            (snapshot, sourceToken) => Task.Run(() => ReadM3uAsync(snapshot, sourceToken), sourceToken),
+            reuseVerifiedImport: true, sourceCompletionToken: lifetime.ApplicationStopping);
         await AddGroupsAsync(_xtreamReader, channelsByXtream[true],
             (snapshot, sourceToken) => ReadXtreamAsync(snapshot, ImportCurrent, sourceToken));
         if (ImportCurrent())
