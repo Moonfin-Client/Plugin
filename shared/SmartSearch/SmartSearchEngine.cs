@@ -35,7 +35,7 @@ public sealed class SmartSearchEngine
     }
 
     /// <summary>
-    /// True once the picked model has built a library index. The catalog is optional, it needs a
+    /// True once the picked model has built a library index, even an empty one. The catalog needs a
     /// TMDB key. After the admin switches models this is false until the next build.
     /// </summary>
     public bool Ready
@@ -43,7 +43,7 @@ public sealed class SmartSearchEngine
         get
         {
             var model = _model();
-            return _snapshot.Library.Entries.Count > 0 && _snapshot.Library.Model == model.Id
+            return _snapshot.Library.Model == model.Id
                 && File.Exists(Path.Combine(ModelFolder(model), "model.safetensors"));
         }
     }
