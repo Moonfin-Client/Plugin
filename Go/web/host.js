@@ -656,8 +656,99 @@
             + '<div class="checkboxContainer checkboxContainer-withDescription">'
             + '<label class="emby-checkbox-label"><input type="checkbox" id="EnableClientLogUpload" is="emby-checkbox" /><span>Enable client log upload</span></label>'
             + '<div class="fieldDescription"></div></div>';
-        card.querySelector('.fieldDescription').textContent = 'Lets Moonfin apps send diagnostic and crash reports to Moonbase, which writes them to its log. This is what makes the app’s Send report to server button work. Reports have server addresses, IP addresses and access tokens stripped out before they leave the device.';
+        card.querySelector('.fieldDescription').textContent = 'Lets Moonfin apps send diagnostic and crash reports to Moonbase, which writes them to its log and keeps the newest few below. This is what makes the app’s Send report to server button work. Reports have server addresses, IP addresses and access tokens stripped out before they leave the device.';
         help.insertBefore(card, help.firstChild);
+        addKeptReports(card);
+    }
+
+
+    // The newest reports Moonbase kept, each replaced in turn by a new one.
+    function addKeptReports(card) {
+        var section = document.createElement('div');
+        section.innerHTML = '<h3 class="sectionTitle" style="margin-top:1.5em;">Recent Reports</h3>'
+            + '<div class="fieldDescription moonbaseReportsNote"></div>'
+            + '<div class="moonbaseReports"></div>'
+            + '<pre class="moonbaseReport" style="display:none; max-height:30em; overflow:auto; white-space:pre-wrap; word-break:break-all; padding:0.8em; background:rgba(0,0,0,0.3); font-size:0.85em;"></pre>';
+        card.appendChild(section);
+        var note = section.querySelector('.moonbaseReportsNote');
+        var list = section.querySelector('.moonbaseReports');
+        var viewer = section.querySelector('.moonbaseReport');
+
+        function report(id, download) {
+            return send('GET', getUrl('Moonfin/Admin/ClientLogs/' + encodeURIComponent(id), download ? { download: 1 } : null));
+        }
+
+        function button(label, onClick) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.setAttribute('is', 'emby-button');
+            b.className = 'raised';
+            b.style.margin = '0.3em 0.5em 0.3em 0';
+            var span = document.createElement('span');
+            span.textContent = label;
+            b.appendChild(span);
+            b.addEventListener('click', onClick);
+            return b;
+        }
+
+        function size(bytes) {
+            return bytes < 1024 ? bytes + ' B' : Math.round(bytes / 1024) + ' KB';
+        }
+
+        function load() {
+            send('GET', getUrl('Moonfin/Admin/ClientLogs')).then(json).then(function (body) {
+                var reports = (body && body.Reports) || [];
+                note.textContent = reports.length
+                    ? 'The newest ' + body.Slots + ' are kept. A new report replaces the oldest.'
+                    : 'No reports yet.';
+                list.innerHTML = '';
+                reports.forEach(function (r) {
+                    var row = document.createElement('div');
+                    row.style.margin = '0.8em 0';
+                    var title = document.createElement('div');
+                    title.textContent = new Date(r.UploadedAt).toLocaleString() + ' · ' + (r.UserName || 'User ' + r.UserId)
+                        + (r.ProfileName ? ' (' + r.ProfileName + ')' : '');
+                    var detail = document.createElement('div');
+                    detail.className = 'fieldDescription';
+                    var from = r.Client ? [r.Client, r.Version, r.Device] : [r.UserAgent];
+                    detail.textContent = from.concat(size(r.Bytes)).filter(Boolean).join(' · ')
+                        + (r.Truncated ? ' (newest ' + size(r.KeptBytes) + ' kept)' : '');
+                    row.appendChild(title);
+                    row.appendChild(detail);
+                    row.appendChild(button('View', function () {
+                        report(r.Id).then(function (response) { return response.text(); }).then(function (text) {
+                            viewer.textContent = text;
+                            viewer.style.display = '';
+                            viewer.scrollTop = viewer.scrollHeight;
+                        }, function () { window.alert('Moonbase couldn’t open the report.'); });
+                    }));
+                    row.appendChild(button('Download', function () {
+                        report(r.Id, true).then(function (response) { return response.blob(); }).then(function (blob) {
+                            var a = document.createElement('a');
+                            a.href = URL.createObjectURL(blob);
+                            a.download = r.FileName || 'report.txt';
+                            document.body.appendChild(a);
+                            a.click();
+                            a.remove();
+                            setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+                        }, function () { window.alert('Moonbase couldn’t download the report.'); });
+                    }));
+                    row.appendChild(button('Delete', function () {
+                        if (!window.confirm('Delete this report?')) return;
+                        send('DELETE', getUrl('Moonfin/Admin/ClientLogs/' + encodeURIComponent(r.Id))).then(function () {
+                            viewer.style.display = 'none';
+                            load();
+                        }, function () { window.alert('Moonbase didn’t delete the report.'); });
+                    }));
+                    list.appendChild(row);
+                });
+            }, function () {
+                note.textContent = 'Moonbase couldn’t list the reports.';
+            });
+        }
+
+        section.appendChild(button('Refresh', load));
+        load();
     }
 
     function fillLogUploadField(config) {

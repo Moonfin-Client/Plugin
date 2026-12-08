@@ -16,8 +16,9 @@ import (
 
 // Diagnostic and crash reports from the apps, taken the way the Emby
 // plugin's ClientLogService takes them. Neither host gives Moonbase a log
-// folder an admin can browse, so a report goes to Moonbase's own log: the
-// Plex companion's container log, or the plugin's output on Silo.
+// folder an admin can browse, so a report goes to Moonbase's own log (the
+// Plex companion's container log, or the plugin's output on Silo), and the
+// newest few are kept for the admin page (clientlogstore.go).
 const (
 	maxClientLogBytes   = 1 << 20
 	maxClientLogsAnHour = 10
@@ -82,6 +83,14 @@ func (s *Server) handleClientLog(w http.ResponseWriter, r *http.Request) {
 	slog.InfoContext(r.Context(), "client log uploaded", "fileName", name, "user", caller.UserName, "userId", caller.UserID,
 		"profile", caller.ProfileName, "client", client, "device", device, "deviceId", deviceID, "version", version,
 		"userAgent", r.UserAgent(), "bytes", len(body), "truncated", cut, "report", report)
+	if err := s.keepClientLog(r.Context(), storedClientLog{
+		FileName: name, UserID: caller.UserID, UserName: caller.UserName, ProfileName: caller.ProfileName,
+		Client: client, Device: device, DeviceID: deviceID, Version: version, UserAgent: r.UserAgent(),
+		UploadedAt: time.Now().UTC(),
+	}, body); err != nil {
+		// The report is in the log all the same.
+		slog.WarnContext(r.Context(), "couldn't keep client log", "fileName", name, "err", err)
+	}
 	writeJSON(w, http.StatusOK, M{"FileName": name})
 }
 
