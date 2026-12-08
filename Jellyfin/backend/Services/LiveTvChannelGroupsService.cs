@@ -1,6 +1,7 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Jellyfin.Data.Enums;
+using Jellyfin.Data.Events;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Dto;
 using MediaBrowser.Controller.Entities;
@@ -17,80 +18,89 @@ namespace Moonfin.Server.Services;
 
 public sealed class LiveTvChannelGroupsService(
     ILiveTvManager liveTv, ITunerHostManager tuners, IServerConfigurationManager config,
-    ILibraryManager library, IUserManager users, ITaskManager tasks, ILogger<LiveTvChannelGroupsService> logger,
-    IHostApplicationLifetime lifetime, IDtoService dtos)
+    IUserManager users, ITaskManager tasks, ILogger<LiveTvChannelGroupsService> logger,
+    IHostApplicationLifetime lifetime, IDtoService dtos) : IDisposable
 {
+    // Each tuner type keeps its own snapshots and retained channel groups.
     private readonly ChannelGroupReader _m3uReader = new();
     private readonly ChannelGroupReader _xtreamReader = new();
+    private readonly GuideImportTracker _guideImport = new(tasks);
+    private bool _refreshXtreamCache;
     private static readonly TimeSpan XtreamGuideWait = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan XtreamProviderWait = TimeSpan.FromSeconds(30);
 
     internal async Task<ChannelGroupResult> GetAsync(Guid userId, CancellationToken token)
     {
-        var importTime = ChannelGroupResult.StableImportTime(tasks);
-        bool ImportCurrent() => importTime.HasValue && ChannelGroupResult.StableImportTime(tasks) == importTime;
+        var initial = _guideImport.State();
+        (long Generation, long CompletedAt)? import = initial.Ready ? (initial.Generation, initial.CompletedAt) : null;
+        bool ImportCurrent() => initial.Ready && _guideImport.State() == initial;
         var query = new LiveTvChannelQuery { UserId = userId, AddCurrentProgram = false };
         var options = new DtoOptions(false) { EnableImages = true, EnableUserData = true, AddCurrentProgram = false };
         var visible = liveTv.GetInternalChannels(query, options, token).Items;
         // Jellyfin moved the User type between 10.10 and 10.11.
         var viewer = new Lazy<object>(() => typeof(IUserManager).GetMethod(nameof(IUserManager.GetUserById), [typeof(Guid)])!
             .Invoke(users, [userId]) ?? throw new InvalidOperationException("Guide user is unavailable"));
-        var channels = ChannelsWithGroupSupport(visible).ToArray();
+        var channelsByXtream = ChannelsWithGroupSupport(visible).ToLookup(c => IsNativeXtreamChannel(c.ExternalId));
         var result = new ChannelGroupResult();
-        var m3u = channels.Where(c => !IsNativeXtreamChannel(c.ExternalId)).ToArray();
-        if (m3u.Length != 0)
+        var m3u = channelsByXtream[false];
+        if (m3u.Any())
         {
-            var snapshot = await _m3uReader.GetAsync(m3u.Select(c => c.ExternalId), importTime, ImportCurrent, ReadM3uAsync, token);
+            var snapshot = await _m3uReader.GetAsync(m3u.Select(c => c.ExternalId), import, ImportCurrent, ReadM3uAsync, token,
+                reuseVerifiedImport: true);
             snapshot.AddVisibleChannelsTo(result, m3u);
         }
-        var xtream = channels.Where(c => IsNativeXtreamChannel(c.ExternalId)).ToArray();
-        if (xtream.Length != 0)
+        var xtream = channelsByXtream[true];
+        if (xtream.Any())
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(XtreamGuideWait);
             try
             {
-                var snapshot = await _xtreamReader.GetAsync(xtream.Select(c => c.ExternalId), importTime, ImportCurrent, ReadXtreamAsync, deadline.Token)
+                var snapshot = await _xtreamReader.GetAsync(xtream.Select(c => c.ExternalId), import, ImportCurrent,
+                        (result, providerToken) => ReadXtreamAsync(result, ImportCurrent, providerToken), deadline.Token)
                     .WaitAsync(deadline.Token);
                 snapshot.AddVisibleChannelsTo(result, xtream);
             }
             catch (OperationCanceledException) when (deadline.IsCancellationRequested && !token.IsCancellationRequested)
             {
-                result.Partial = true;
                 (result.UnresolvedChannelIds ??= []).AddRange(xtream.Select(c => c.ClientId));
             }
         }
         if (ImportCurrent())
         {
-            var visibleDtos = GetVisibleChannelDtos(visible, options, viewer);
-            result.SetChannels(visibleDtos);
-            try
-            {
-                result.ReadProgrammeCategories(tasks, importTime, () => ReadCategories(viewer, visibleDtos.Select(c => c.Id).ToArray(), token));
-            }
-            catch (Exception ex) when (!token.IsCancellationRequested)
-            {
-                logger.LogWarning(ex, "Could not read guide programme categories");
-            }
+            result.SetChannels(GetVisibleChannelDtos(visible, options, viewer));
             if (ImportCurrent()) return result;
         }
 
         // A refresh can replace channels while their groups or DTOs are being read.
-        visible = liveTv.GetInternalChannels(query, options, token).Items;
-        var refreshed = new ChannelGroupResult
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            Partial = true,
-            UnresolvedChannelIds = ChannelsWithGroupSupport(visible).Select(c => c.ClientId).ToList(),
-        };
-        refreshed.SetChannels(GetVisibleChannelDtos(visible, options, viewer));
-        return refreshed;
+            var before = _guideImport.State();
+            visible = liveTv.GetInternalChannels(query, options, token).Items;
+            var refreshed = new ChannelGroupResult
+            {
+                PartialRequest = true,
+                UnresolvedChannelIds = ChannelsWithGroupSupport(visible).Select(c => c.ClientId).ToList(),
+            };
+            refreshed.SetChannels(GetVisibleChannelDtos(visible, options, viewer));
+            if (before.Active && !visible.Select(channel => channel.Id).SequenceEqual(
+                liveTv.GetInternalChannels(query, options, token).Items.Select(channel => channel.Id)))
+                continue;
+            if (_guideImport.State() == before) return refreshed;
+        }
+        return new ChannelGroupResult { PartialRequest = true };
     }
 
     // Jellyfin lists its built-in tuners under the service name "Emby".
-    private static IEnumerable<(string ClientId, string ExternalId)> ChannelsWithGroupSupport(IEnumerable<BaseItem> visible) =>
-        visible.OfType<LiveTvChannel>()
-            .Where(c => c.ServiceName == "Emby" && c.ExternalId is { } id
-                && (id.StartsWith("m3u_", StringComparison.Ordinal) || IsNativeXtreamChannel(id)))
-            .Select(c => (c.Id.ToString("N"), c.ExternalId));
+    private static IEnumerable<(string ClientId, string ExternalId)> ChannelsWithGroupSupport(IEnumerable<BaseItem> visible)
+    {
+        foreach (var channel in visible.OfType<LiveTvChannel>())
+        {
+            if (channel.ServiceName == "Emby" && channel.ExternalId is { } id &&
+                (id.StartsWith("m3u_", StringComparison.Ordinal) || IsNativeXtreamChannel(id)))
+                yield return (channel.Id.ToString("N"), id);
+        }
+    }
 
     private IReadOnlyList<BaseItemDto> GetVisibleChannelDtos(IReadOnlyList<BaseItem> channels, DtoOptions options, Lazy<object> viewer)
     {
@@ -104,60 +114,74 @@ public sealed class LiveTvChannelGroupsService(
         return (IReadOnlyList<BaseItemDto>)method.Invoke(dtos, args)!;
     }
 
-    private string[] ReadCategories(Lazy<object> viewer, Guid[] channelIds, CancellationToken token)
-    {
-        if (channelIds.Length == 0) return [];
-        var query = (InternalItemsQuery)Activator.CreateInstance(typeof(InternalItemsQuery), viewer.Value)!;
-        query.IncludeItemTypes = [BaseItemKind.LiveTvProgram];
-        query.ChannelIds = channelIds;
-        query.Limit = 1;
-        query.EnableTotalRecordCount = false;
-
-        // Program categories come from tags on the programs, not the channels.
-        var found = new List<string>();
-        foreach (var (key, tag) in new[] { ("movies", "Movie"), ("series", "Series"), ("sports", "Sports"),
-                                           ("news", "News"), ("kids", "Kids"), ("premiere", "Premiere") })
-        {
-            token.ThrowIfCancellationRequested();
-            query.Tags = [tag];
-            if (library.GetItemsResult(query).Items.Count != 0) found.Add(key);
-        }
-        return found.ToArray();
-    }
-
     private async Task ReadM3uAsync(ChannelGroupSnapshot result, CancellationToken token)
     {
+        var worker = tasks.ScheduledTasks.FirstOrDefault(task => task.ScheduledTask.Key == "RefreshGuide");
+        var import = worker?.LastExecutionResult;
+        if (worker != null && import?.Status != TaskCompletionStatus.Completed)
+        {
+            result.MissingTuner = true;
+            return;
+        }
         var configured = ((LiveTvOptions)config.GetConfiguration("livetv")).TunerHosts;
-        var import = tasks.ScheduledTasks.FirstOrDefault(task => task.ScheduledTask.Key == "RefreshGuide")?.LastExecutionResult;
         // Read the imported M3U lineup instead of downloading the playlist again.
         // Jellyfin's tuner may refetch it even with caching enabled.
-        foreach (var host in configured.Where(host => IsM3u(host.Type)))
+        // Jellyfin derives M3U channel IDs from the playlist URL and stream URL, not the tuner ID.
+        // When two tuners share a playlist, an unreadable cache can hide a conflicting source.
+        foreach (var sources in configured.Where(host => IsM3u(host.Type)).GroupBy(host => host.Url, StringComparer.Ordinal))
         {
-            token.ThrowIfCancellationRequested();
-            try
+            var caches = new List<(string HostId, ImportedM3uChannel[] Channels)>();
+            foreach (var host in sources)
             {
-                if (string.IsNullOrEmpty(host.Id) || Path.GetFileName(host.Id) != host.Id)
+                token.ThrowIfCancellationRequested();
+                var channels = await ReadM3uCacheAsync(host, import, token);
+                if (channels == null)
                 {
                     result.MissingTuner = true;
-                    continue;
+                    caches.Clear();
+                    break;
                 }
-                var path = Path.Combine(config.ApplicationPaths.CachePath, host.Id + "_channels");
-                // An import can update some tuner caches and leave others from the previous lineup.
-                if (import != null && File.GetLastWriteTimeUtc(path) < import.StartTimeUtc)
-                {
-                    result.MissingTuner = true;
-                    continue;
-                }
-                var bytes = await File.ReadAllBytesAsync(path, token);
-                var channels = ReadImportedChannels(bytes);
-                foreach (var channel in channels)
-                    result.Add(0, host.Id, channel?.Id, channel?.ChannelGroup is { } group ? [group] : null);
+                caches.Add((host.Id, channels.Where(channel => result.IncludesVisibleId(channel?.Id)).ToArray()));
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+
+            if (caches.Count == 0) continue;
+            // Keep conflict history bounded independently of playlist URL length.
+            Guid? playlist = sources.Key == null ? null
+                : new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(sources.Key)).AsSpan(0, 16));
+            foreach (var (hostId, channels) in caches)
             {
-                result.MissingTuner = true;
-                logger.LogDebug("Could not read the imported M3U lineup for tuner {HostId}", host.Id);
+                if (caches.Count == 1)
+                {
+                    foreach (var channel in channels)
+                        result.Add(hostId, channel.Id, channel.ChannelGroup is { } group ? [group] : null,
+                            playlist: playlist);
+                    continue;
+                }
+
+                foreach (var station in channels.GroupBy(channel => channel.Id, StringComparer.Ordinal))
+                    result.Add(hostId, station.Key, station.Select(channel => channel.ChannelGroup).OfType<string>(),
+                        playlist: playlist);
             }
+        }
+    }
+
+    private async Task<ImportedM3uChannel[]?> ReadM3uCacheAsync(TunerHostInfo host, TaskResult? import, CancellationToken token)
+    {
+        if (string.IsNullOrEmpty(host.Id) || Path.GetFileName(host.Id) != host.Id) return null;
+        var path = Path.Combine(config.ApplicationPaths.CachePath, host.Id + "_channels");
+        try
+        {
+            // Other Jellyfin operations can rewrite the cache without importing the lineup.
+            var written = File.GetLastWriteTimeUtc(path);
+            if (import != null && (written < import.StartTimeUtc || written > import.EndTimeUtc)) return null;
+            var bytes = await File.ReadAllBytesAsync(path, token);
+            if (File.GetLastWriteTimeUtc(path) != written) return null;
+            return ReadImportedChannels(bytes);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            logger.LogDebug("Could not read the imported M3U lineup for tuner {HostId}", host.Id);
+            return null;
         }
     }
 
@@ -172,7 +196,7 @@ public sealed class LiveTvChannelGroupsService(
             ?? throw new JsonException("Expected an imported channel list");
     }
 
-    private async Task ReadXtreamAsync(ChannelGroupSnapshot result, CancellationToken token)
+    private async Task ReadXtreamAsync(ChannelGroupSnapshot result, Func<bool> importCurrent, CancellationToken token)
     {
         try
         {
@@ -182,12 +206,27 @@ public sealed class LiveTvChannelGroupsService(
                 result.MissingTuner = true;
                 return;
             }
-            // Bound the wait and release the reader lock even if the tuner ignores cancellation.
-            using var request = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.ApplicationStopping);
-            var channels = await xtream.GetChannels(true, request.Token).WaitAsync(request.Token);
+            // Let the adapter warm its own cache after the viewer's deadline. The reader still
+            // allows a single outstanding call and discards results for a canceled viewer.
             token.ThrowIfCancellationRequested();
+            if (!importCurrent()) return;
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
+            request.CancelAfter(XtreamProviderWait);
+            List<ChannelInfo> channels;
+            try
+            {
+                channels = await xtream.GetChannels(!_refreshXtreamCache, request.Token);
+                _refreshXtreamCache = false;
+            }
+            finally
+            {
+                // The adapter can publish its cache even when the call fails or its result is discarded.
+                _refreshXtreamCache |= !importCurrent() || request.IsCancellationRequested;
+            }
+            token.ThrowIfCancellationRequested();
+            request.Token.ThrowIfCancellationRequested();
             foreach (var channel in channels)
-                result.Add(1, channel.TunerHostId, channel.Id, [channel.ChannelGroup]);
+                result.Add(channel.TunerHostId, channel.Id, [channel.ChannelGroup]);
         }
         catch (Exception) when (!lifetime.ApplicationStopping.IsCancellationRequested)
         {
@@ -199,6 +238,57 @@ public sealed class LiveTvChannelGroupsService(
 
     private static bool IsM3u(string type) => string.Equals(type, "m3u", StringComparison.OrdinalIgnoreCase);
     private static bool IsNativeXtreamChannel(string id) => id.StartsWith("xtream_", StringComparison.Ordinal);
+
+    public void Dispose() => _guideImport.Dispose();
+
+    private sealed class GuideImportTracker : IDisposable
+    {
+        private readonly ITaskManager _tasks;
+        private readonly object _lock = new();
+        private long _generation;
+        private DateTime _startedAtUtc;
+
+        public GuideImportTracker(ITaskManager tasks)
+        {
+            _tasks = tasks;
+            tasks.TaskExecuting += OnTaskExecuting;
+        }
+
+        public (long Generation, long CompletedAt, bool Ready, bool Active) State()
+        {
+            lock (_lock)
+            {
+                var import = _tasks.ScheduledTasks.FirstOrDefault(task => task.ScheduledTask.Key == "RefreshGuide");
+                if (import == null) return (_generation, 0, true, false);
+                if (import.State != TaskState.Idle) return (_generation, 0, false, true);
+                TaskResult? result;
+                try
+                {
+                    result = import.LastExecutionResult;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return (_generation, 0, false, false);
+                }
+                // Jellyfin records the execution start after raising TaskExecuting and may publish
+                // the result without raising TaskCompleted if writing its task history fails.
+                if (_generation != 0 && (result == null || result.StartTimeUtc < _startedAtUtc)) return (_generation, 0, false, false);
+                return (_generation, result?.EndTimeUtc.Ticks ?? 0, true, false);
+            }
+        }
+
+        private void OnTaskExecuting(object? sender, GenericEventArgs<IScheduledTaskWorker> args)
+        {
+            if (args.Argument.ScheduledTask.Key != "RefreshGuide") return;
+            lock (_lock)
+            {
+                _generation++;
+                _startedAtUtc = DateTime.UtcNow;
+            }
+        }
+
+        public void Dispose() => _tasks.TaskExecuting -= OnTaskExecuting;
+    }
 
     private sealed record ImportedM3uChannel(string? Id, string? ChannelGroup);
 }

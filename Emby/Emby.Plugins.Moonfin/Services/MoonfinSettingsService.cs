@@ -39,7 +39,8 @@ namespace Emby.Plugins.Moonfin.Services
         internal Action<Guid>? BeforeNativeSyncWaitForTesting { get; set; }
 
         // Cached once. GetProperties() is called on the warm settings-resolve path.
-        private static readonly System.Reflection.PropertyInfo[] ProfileProps = typeof(MoonfinSettingsProfile).GetProperties();
+        private static readonly System.Reflection.PropertyInfo[] ProfileProps = typeof(MoonfinSettingsProfile).GetProperties()
+            .Where(prop => prop.Name != nameof(MoonfinSettingsProfile.LiveTvSavedFiltersXml)).ToArray();
         private static readonly System.Reflection.PropertyInfo[] UserSettingsProps = typeof(MoonfinUserSettings).GetProperties();
 
         // The admin page names settings by their JSON keys, which every profile property pins.
@@ -250,13 +251,7 @@ namespace Emby.Plugins.Moonfin.Services
             // Home layout (sections + row order) resolves as a unit from a single profile layer
             // rather than field-by-field, so a client's sections and order never come from
             // different profiles.
-            var hasGuidePins = config?.DefaultUserSettings?.LiveTvSavedFilters != null
-                || settings.Global?.LiveTvSavedFilters != null
-                || settings.LiveTvSavedFilterExclusions != null;
-            resolved.LiveTvSavedFilters = hasGuidePins
-                ? GuidePinRules.EffectivePins(AdminGuidePins(config),
-                    settings.LiveTvSavedFilterExclusions, settings.Global?.LiveTvSavedFilters)
-                : null;
+            resolved.LiveTvSavedFilters = GuidePinSettings.Resolve(settings, config);
 
             var homeLayout = ResolveHomeLayout(deviceProfile, global, HasHomeLayout(adminDevice) ? adminDevice : null, adminDefaults);
             resolved.HomeSections = homeLayout.HomeSections;
@@ -299,13 +294,9 @@ namespace Emby.Plugins.Moonfin.Services
             var layout = HasHomeLayout(device) ? device : global;
             merged.HomeSections = layout?.HomeSections;
             merged.HomeRowOrder = layout?.HomeRowOrder;
-            merged.LiveTvSavedFilters = global?.LiveTvSavedFilters == null ? null : AdminGuidePins(config);
+            merged.LiveTvSavedFilters = global?.LiveTvSavedFilters == null ? null : GuidePinSettings.AdminPins(config);
             return merged;
         }
-
-        // Administrator guide shortcuts are global; device defaults never add pins.
-        private static List<string> AdminGuidePins(PluginConfiguration? config) =>
-            GuidePinRules.AdminPins(config?.DefaultUserSettings?.LiveTvSavedFilters);
 
         private static bool IsDeviceProfile(string? profileName) =>
             !string.IsNullOrEmpty(profileName) && !string.Equals(profileName, "global", StringComparison.OrdinalIgnoreCase);
@@ -427,7 +418,7 @@ namespace Emby.Plugins.Moonfin.Services
                 finalSettings.LastUpdatedBy = clientId ?? "unknown";
                 finalSettings.SchemaVersion = 2;
 
-                PreserveSavedFilters(finalSettings, storedSavedFilters);
+                GuidePinSettings.Restore(finalSettings, storedSavedFilters);
                 finalSettings.LiveTvSavedFilterExclusions = storedSavedFilterExclusions;
                 MoveContentHidingToGlobal(finalSettings, storedHiddenContinueWatching, storedHiddenNextUp);
 
@@ -465,11 +456,9 @@ namespace Emby.Plugins.Moonfin.Services
                 var settings = await Task.Run(() => ReadSettingsWithRecovery(filePath, throwIfUnreadable: true)).ConfigureAwait(false)
                     ?? new MoonfinUserSettings();
                 var storedSavedFilters = settings.Global?.LiveTvSavedFilters?.ToList();
-                // Explicit Merge restores selected managed pins without making them permanent.
-                if (mergeAdminGuidePins && profile.LiveTvSavedFilters != null)
-                    settings.LiveTvSavedFilterExclusions?.RemoveAll(profile.LiveTvSavedFilters.Contains);
-                // Full-profile saves must not mutate the shared shortcut list.
-                profile.LiveTvSavedFilters = null;
+                var restoringManagedPins = GuidePinSettings.PrepareProfileSave(settings, profile, mergeAdminGuidePins);
+                var pinsOnly = !replace && (restoringManagedPins || savedFilterChange != null || guidePinSource != null)
+                    && !HasAnyProfileValues(profile);
                 if (settings.NeedsMigration) settings = MigrateV1ToV2(settings);
 
                 var beforeComparisonJson = SerializeForComparison(settings);
@@ -489,34 +478,26 @@ namespace Emby.Plugins.Moonfin.Services
                     }
                     settings.SetProfile(profileName, profile);
                 }
-                else if (existingProfile != null)
+                else if (!pinsOnly && existingProfile != null)
                     MergeProfile(existingProfile, profile);
-                else
+                else if (!pinsOnly)
                     settings.SetProfile(profileName, profile);
 
-                PreserveSavedFilters(settings, storedSavedFilters);
-                if (guidePinSource != null)
-                {
-                    settings.Global ??= new MoonfinSettingsProfile();
-                    // An explicit copy initializes the target even when the source has no pins.
-                    settings.Global.LiveTvSavedFilters = guidePinSource.Global?.LiveTvSavedFilters?.ToList() ?? [];
-                    settings.LiveTvSavedFilterExclusions = guidePinSource.LiveTvSavedFilterExclusions?.ToList();
-                }
-                savedPins = ApplySavedFilterChange(settings, savedFilterChange, AdminGuidePins(Plugin.Instance?.Configuration));
-                StripServerWideKeys(settings);
+                GuidePinSettings.Restore(settings, storedSavedFilters, guidePinSource);
+                savedPins = GuidePinSettings.ApplyChange(settings, savedFilterChange, GuidePinSettings.AdminPins(Plugin.Instance?.Configuration));
+                if (!pinsOnly) StripServerWideKeys(settings);
                 settings.LastUpdated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 settings.LastUpdatedBy = clientId ?? "unknown";
                 settings.SchemaVersion = 2;
 
-                MoveContentHidingToGlobal(settings, storedHiddenContinueWatching, storedHiddenNextUp);
+                if (!pinsOnly) MoveContentHidingToGlobal(settings, storedHiddenContinueWatching, storedHiddenNextUp);
 
                 settingsChanged = SettingsDiffer(beforeComparisonJson, settings);
 
                 var serialized = JsonSerializer.Serialize(settings, _jsonOptions);
                 await Task.Run(() => AtomicFile.WriteAllText(filePath, serialized)).ConfigureAwait(false);
                 saved = settings;
-                saveGeneration = savedFilterChange == null || profile.HideWatchedInRecentRows.HasValue
-                    ? NextSaveGeneration(userId) : (long?)null;
+                saveGeneration = pinsOnly ? null : NextSaveGeneration(userId);
             }
             finally
             {
@@ -771,6 +752,7 @@ namespace Emby.Plugins.Moonfin.Services
                         ? Without(global, deviceDefaults[profileName])
                         : null;
                     if (push.TryGetValue(profileName, out var own)) layer = Overlay(layer, own);
+                    if (layer != null) layer.LiveTvSavedFilters = null;
                 }
 
                 if (layer == null || !HasAnyProfileValues(layer)) continue;
@@ -1137,33 +1119,6 @@ namespace Emby.Plugins.Moonfin.Services
             ("mobile", s => s.Mobile),
             ("tv", s => s.Tv),
         };
-
-        /// <summary>Do not let ordinary full-profile writes change shared pins.</summary>
-        private static void PreserveSavedFilters(MoonfinUserSettings settings, List<string>? stored)
-        {
-            if (stored != null) settings.Global ??= new MoonfinSettingsProfile();
-            if (settings.Global != null)
-                settings.Global.LiveTvSavedFilters = stored == null ? null : new List<string>(stored);
-            if (settings.Tv != null) settings.Tv.LiveTvSavedFilters = null;
-            if (settings.Mobile != null) settings.Mobile.LiveTvSavedFilters = null;
-            if (settings.Desktop != null) settings.Desktop.LiveTvSavedFilters = null;
-        }
-
-        /// <summary>Apply a pin operation while holding the settings-file lock.</summary>
-        internal static List<string>? ApplySavedFilterChange(MoonfinUserSettings settings, LiveTvSavedFilterChange? change, List<string>? defaults)
-        {
-            if (change == null) return null;
-            if (!change.IsValid()) throw new ArgumentException("Invalid saved guide filter change", nameof(change));
-            var updated = GuidePinRules.Apply(change.Action!, change.Filter, change.Filters, defaults,
-                settings.Global?.LiveTvSavedFilters, settings.LiveTvSavedFilterExclusions);
-            if (updated is { } pins)
-            {
-                settings.Global ??= new MoonfinSettingsProfile();
-                settings.Global.LiveTvSavedFilters = pins.Personal;
-                settings.LiveTvSavedFilterExclusions = pins.Exclusions;
-            }
-            return GuidePinRules.EffectivePins(defaults ?? [], settings.LiveTvSavedFilterExclusions, settings.Global?.LiveTvSavedFilters);
-        }
 
         /// <summary>
         /// Content hiding is a global preference, so each profile's hidden lists get lifted into

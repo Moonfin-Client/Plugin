@@ -2839,6 +2839,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
     function loadConfig(view) {
         var visit = ++guideGroupsVisit;
+        availableDefaultGuideGroups = [];
+        defaultGuideGroupsMessage = 'Loading available groups…';
         loading.show();
         ApiClient.getPluginConfiguration(PluginUniqueId).then(function (config) {
             view.querySelector('#EnableSettingsSync').checked = config.EnableSettingsSync;
@@ -2956,34 +2958,55 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             host.textContent = 'Shared pins are configured on the Global tab.';
             return;
         }
+        var inputs = Array.from(host.querySelectorAll('input[data-guide-filter]'));
+        var focusedInput = inputs.find(function(input) {
+            return input.ownerDocument && input.ownerDocument.activeElement === input;
+        });
+        var focusedKey = focusedInput && focusedInput.getAttribute('data-guide-filter');
         var current = preserveSelection
-            ? new Map(Array.from(host.querySelectorAll('input[data-guide-filter]'), function(input) {
-                return [input.getAttribute('data-guide-filter'), input.checked];
-            })) : null;
-        var saved = Array.isArray(defaults.liveTvSavedFilters)
-            ? defaults.liveTvSavedFilters.filter(function(key) { return typeof key === 'string'; })
-            : [];
-        var names = Array.from(new Set(saved.filter(function(key) { return key.startsWith('group:'); })
+            ? new Map(inputs.map(function(input) { return [input.getAttribute('data-guide-filter'), input.checked]; }))
+            : null;
+        var draftPins = new Set(Array.isArray(defaults.liveTvSavedFilters)
+            ? defaults.liveTvSavedFilters.filter(function(key) { return typeof key === 'string'; }) : []);
+        var knownPins = new Set(draftPins);
+        if (Array.isArray(defaultsState.guidePinBase)) {
+            defaultsState.guidePinBase.forEach(function(key) { if (typeof key === 'string') knownPins.add(key); });
+        }
+        var categories = new Map(defaultGuideCategories.map(function(category) {
+            return ['category:' + category[0], category[1]];
+        }));
+        knownPins.forEach(function(key) {
+            if (key.startsWith('category:') && !categories.has(key)) categories.set(key, key.slice(9) || key);
+        });
+        var names = Array.from(new Set(Array.from(knownPins).filter(function(key) { return key.startsWith('group:'); })
             .map(function(key) { return key.slice(6); }).concat(availableDefaultGuideGroups)));
         function checkbox(key, label) {
             var tooLong = key.length > 1024;
-            var selected = current && current.has(key) ? current.get(key) : saved.includes(key);
-            var state = tooLong ? ' disabled' : selected ? ' checked' : '';
+            var selected = current && current.has(key) ? current.get(key) : draftPins.has(key);
+            var state = (tooLong ? ' disabled' : '') + (selected ? ' checked' : '');
             return '<label style="display:flex;align-items:center;gap:8px;padding:5px 3px;">' +
                 '<input type="checkbox" data-guide-filter="' + esc(key) + '"' + state + '><span>' +
                 esc(label) + (tooLong ? ' (too long to pin)' : '') + '</span></label>';
         }
         host.innerHTML = '<div style="font-weight:600;padding:5px 3px;">Program Categories</div>' +
-            defaultGuideCategories.map(function(category) { return checkbox('category:' + category[0], category[1]); }).join('') +
+            Array.from(categories, function(category) { return checkbox(category[0], category[1]); }).join('') +
             '<div style="font-weight:600;padding:8px 3px 5px;">Channel Groups</div>' +
             names.map(function(name) { return checkbox('group:' + name, name); }).join('') +
             (defaultGuideGroupsMessage || (names.length ? '' : 'No channel tags available.'));
+        if (focusedKey) {
+            var focused = Array.from(host.querySelectorAll('input[data-guide-filter]')).find(function(input) {
+                return !input.disabled && input.getAttribute('data-guide-filter') === focusedKey;
+            });
+            if (focused) focused.focus({preventScroll: true});
+        }
     }
 
     function discoverDefaultGuideGroups(view, visit) {
         ApiClient.ajax({
             type: 'GET',
-            url: ApiClient.getUrl('LiveTv/Channels', {Fields: 'ImageTags,UserData,Tags', EnableTotalRecordCount: false}),
+            url: ApiClient.getUrl('LiveTv/Channels', {
+                Fields: 'Tags', EnableImages: false, EnableUserData: false, EnableTotalRecordCount: false
+            }),
             dataType: 'json'
         }).then(function(result) {
             if (visit !== guideGroupsVisit) return;
@@ -3440,10 +3463,18 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             visit: visit, profile: { liveTvSavedFilters: (defaultsState.profiles.global || {}).liveTvSavedFilters },
             base: defaultsState.guidePinBase, changedPins: new Set()
         };
+        var queue = defaultsState.pendingSaves || (defaultsState.pendingSaves = []);
+        var previous = queue[queue.length - 1];
+        if (previous && previous.visit === visit) edit.base = previous.profile.liveTvSavedFilters;
+        // Record the submitted differences even if reading the configuration fails.
+        withGuidePinEdits(edit.profile, edit.base, null, edit.changedPins);
         var fields = {};
+        function checkVisit() {
+            if (visit !== guideGroupsVisit) throw new Error('Settings page changed before the save finished. Please save again.');
+        }
         // Pin changes are already in the draft. Read the other controls after the configuration arrives.
         var formRead = ApiClient.getPluginConfiguration(PluginUniqueId).then(function(config) {
-            if (visit !== guideGroupsVisit) throw new Error('Settings page changed before the save finished. Please save again.');
+            checkVisit();
             collectActiveDefaults(view);
             collectForm(fields);
             edit.profile = Object.assign({}, defaultsState.profiles.global, {
@@ -3451,10 +3482,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             });
             return config;
         });
-        var queue = defaultsState.pendingSaves || (defaultsState.pendingSaves = []);
-        var previous = queue[queue.length - 1];
         queue.push(edit);
         function save(results) {
+            checkVisit();
             // Keep submitted pin edits retryable even if the configuration read fails.
             var pending = defaultsState.unconfirmedGuidePins;
             if (pending && pending.visit === visit) {
@@ -3466,11 +3496,12 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             // A preceding write can change the configuration after this form read.
             var latest = previous ? ApiClient.getPluginConfiguration(PluginUniqueId) : Promise.resolve(read.value);
             return latest.then(function (config) {
+                checkVisit();
                 Object.assign(config, fields);
                 var saved = withGuidePinEdits(edit.profile, edit.base, camelKeysDeep(config.DefaultUserSettings), edit.changedPins);
                 config.DefaultUserSettings = saved;
                 return ApiClient.updatePluginConfiguration(PluginUniqueId, config).then(function (result) {
-                    defaultsState.unconfirmedGuidePins = null;
+                    if (visit === guideGroupsVisit) defaultsState.unconfirmedGuidePins = null;
                     // Apply each queued edit relative to the form submitted just before it.
                     var previousPins = edit.profile.liveTvSavedFilters;
                     var rebased = saved;
@@ -3483,10 +3514,16 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                         previousPins = submittedPins;
                     });
                     if (visit === guideGroupsVisit) {
+                        var previousDraft = defaultsState.profiles.global.liveTvSavedFilters;
                         defaultsState.profiles.global = withGuidePinEdits(
                             defaultsState.profiles.global, previousPins, rebased);
                         defaultsState.guidePinBase = saved.liveTvSavedFilters;
                         if (defaultsState.active === 'global') renderDefaultGuideGroups(view, defaultsState.profiles.global);
+                        if (view.querySelector('#DefaultsProfileHint') &&
+                            JSON.stringify(previousDraft) !== JSON.stringify(defaultsState.profiles.global.liveTvSavedFilters)) {
+                            refreshProfileSwitcher(view);
+                            renderActionsCard(view, 'apply');
+                        }
                     }
                     Dashboard.processPluginConfigurationUpdateResult(result);
                 });
@@ -6130,7 +6167,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     var actionsState = {
         users: [],
         targets: [],
-        apply: { users: 'all', pickedUsers: [], off: {}, settings: 'all', pickedRows: null, mode: 'merge' },
+        apply: { users: 'all', pickedUsers: [], off: {}, settings: 'all', pickedRows: null, mode: 'merge', pending: false },
         copy: { from: '', source: null, loading: false, to: [], off: {}, settings: 'all', pickedRows: null, mode: 'merge' }
     };
 
@@ -6649,7 +6686,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         summaryEl.classList.toggle('is-danger', ok && destructive);
         summaryEl.classList.toggle('is-muted', !ok);
         var button = root.querySelector('.moonfinActionGo');
-        button.disabled = !ok;
+        button.disabled = !ok || (isApply && state.pending === true);
         button.classList.toggle('is-danger', destructive);
         button.textContent = isApply
             ? (destructive ? 'Reset Users To Defaults' : 'Apply Defaults')
@@ -6711,6 +6748,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
     function runApplyDefaults(view) {
         var state = actionsState.apply;
+        if (state.pending) return;
         var on = tickedEntries('apply');
         var reset = state.mode === 'reset' && state.settings === 'all';
         var keys = pickedKeys(view, 'apply');
@@ -6720,6 +6758,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             : 'Apply the defaults to ' + who + '?\n\nEach default you push replaces that user\'s own choice for that setting. Everything else they chose stays.';
         if (!window.confirm(message)) return;
 
+        state.pending = true;
         var button = view.querySelector('#ApplyDefaultsBtn');
         button.disabled = true;
         view.querySelector('#ApplyDefaultsResult').style.display = 'none';
@@ -6748,6 +6787,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 showActionResult(view, 'apply', false, error && error.message ? error.message : 'Request failed. Check the server log.');
             })
             .finally(function() {
+                state.pending = false;
                 loading.hide();
                 renderActionsCard(view, 'apply');
             });
@@ -7064,7 +7104,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     };
 
     View.prototype.onPause = function () {
-        guideGroupsVisit++;
         var view = this.view;
         if (view.__moonfinState && view.__moonfinState.timer) {
             clearInterval(view.__moonfinState.timer);

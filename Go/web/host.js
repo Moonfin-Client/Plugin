@@ -168,12 +168,9 @@
             if (draft) {
                 lastConfig = draft.config;
                 var restored = clone(lastConfig);
-                lastServerGuidePins = draft.guidePinBase || (lastConfig.DefaultUserSettings || {}).liveTvSavedFilters || [];
                 if (Array.isArray(draft.guidePinKeys)) {
                     // The merged form includes untouched server pins. Replay only the submitted edits.
                     restored.moonbaseDraftGuidePinKeys = draft.guidePinKeys;
-                } else {
-                    restored.moonbaseDraftGuidePinBase = lastServerGuidePins;
                 }
                 fillArrFields(restored);
                 fillGamePaths(restored);
@@ -182,7 +179,6 @@
             }
             return this.getJSON(getUrl('Moonfin/Admin/Configuration')).then(function (config) {
                 lastConfig = config;
-                lastServerGuidePins = (config.DefaultUserSettings || {}).liveTvSavedFilters || [];
                 fillArrFields(config);
                 fillGamePaths(config);
                 fillLogUploadField(config);
@@ -209,15 +205,16 @@
         },
         updatePluginConfiguration: function (id, config, guidePinKeys, hostFields) {
             Object.assign(config, hostFields || this.readHostFields());
-            return send('POST', getUrl('Moonfin/Admin/Configuration'), JSON.stringify(config), 'application/json').then(function () {
-                lastConfig = clone(config);
-                lastServerGuidePins = (config.DefaultUserSettings || {}).liveTvSavedFilters || [];
+            var payload = Object.assign({}, config);
+            delete payload.moonbaseDraftGuidePinKeys;
+            return send('POST', getUrl('Moonfin/Admin/Configuration'), JSON.stringify(payload), 'application/json').then(function () {
+                lastConfig = clone(payload);
                 clearDraft();
             }, async function (error) {
                 Dashboard.hideLoadingMsg();
                 var status = error && error.status;
                 if (status === 401) {
-                    saveDraft(config, guidePinKeys);
+                    saveDraft(payload, guidePinKeys);
                 } else {
                     var detail = status === 400 ? await error.json().catch(function () { return null; }) : null;
                     toast((detail && detail.Error) || hostName + ' didn’t save the settings' + (status ? ' (status ' + status + ').' : '.'));
@@ -265,7 +262,6 @@
     };
 
     var lastConfig = null;
-    var lastServerGuidePins = [];
     var draftOffered = false;
 
     function clone(value) {
@@ -286,7 +282,7 @@
     }
     function saveDraft(config, guidePinKeys) {
         try { sessionStorage.setItem(draftKey, JSON.stringify({
-            savedAt: Date.now(), config: config, guidePinBase: lastServerGuidePins, guidePinKeys: guidePinKeys
+            savedAt: Date.now(), config: config, guidePinKeys: guidePinKeys
         })); } catch (e) { /* the banner still explains */ }
     }
     function clearDraft() {

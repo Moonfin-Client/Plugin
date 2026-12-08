@@ -86,6 +86,19 @@ func SaveProfile(env M, name string, incoming M, clientID string, keys ServerKey
 	return env
 }
 
+// SaveGuidePinsOnly prepares the global profile for a shortcut edit without merging other settings.
+func SaveGuidePinsOnly(env M, clientID string, now time.Time) M {
+	if env == nil {
+		env = M{"syncEnabled": true}
+	}
+	if _, ok := env["global"].(M); !ok {
+		env["global"] = M{}
+	}
+	preserveSavedFilters(env, savedGlobalFilters(env))
+	recordSave(env, clientID, now)
+	return env
+}
+
 // PersonalKeys are a user's own keys and hidden items rather than
 // preferences, so copying settings to someone else never moves them.
 var PersonalKeys = []string{"seerrApiKey", "mdblistApiKey", "tmdbApiKey", "hiddenContinueWatchingItems", "hiddenNextUpSeries"}
@@ -225,8 +238,9 @@ func pinnedStrings(value any) ([]any, bool) {
 
 func savedGlobalFilters(env M) []any {
 	if global, ok := env["global"].(M); ok {
-		if pins, valid := pinnedStrings(global["liveTvSavedFilters"]); valid {
-			return pins
+		switch raw := global["liveTvSavedFilters"].(type) {
+		case []any, []string:
+			return validGuidePins(raw)
 		}
 	}
 	return nil
@@ -242,10 +256,10 @@ func StoredSavedFilters(env M) []any {
 // An explicit admin Merge restores managed pins without making them personal.
 func MergeAdminSavedFilters(env M, raw any) {
 	selected, ok := pinnedStrings(raw)
-	excluded, exists := pinnedStrings(env["liveTvSavedFilterExclusions"])
-	if !ok || !exists {
+	if !ok || env["liveTvSavedFilterExclusions"] == nil {
 		return
 	}
+	excluded := validGuidePins(env["liveTvSavedFilterExclusions"])
 	env["liveTvSavedFilterExclusions"] = slices.DeleteFunc(excluded, func(pin any) bool {
 		return slices.Contains(selected, pin)
 	})
@@ -253,20 +267,38 @@ func MergeAdminSavedFilters(env M, raw any) {
 
 // AdminSavedFilters removes invalid or repeated keys from the global defaults.
 func AdminSavedFilters(raw any) []any {
-	list, _ := pinnedStrings(raw)
+	return validGuidePins(raw)
+}
+
+func validGuidePins(raw any) []any {
+	var list []any
+	switch value := raw.(type) {
+	case []any:
+		list = value
+	case []string:
+		for _, pin := range value {
+			list = append(list, pin)
+		}
+	}
 	pins := []any{}
-	for _, pin := range list {
-		if ValidSavedFilter(pin.(string)) && !slices.Contains(pins, pin) {
+	seen := map[string]bool{}
+	for _, raw := range list {
+		if pin, ok := raw.(string); ok && ValidSavedFilter(pin) && !seen[pin] {
 			pins = append(pins, pin)
+			seen[pin] = true
 		}
 	}
 	return pins
 }
 
+func ValidAdminPinCapacity(pins []any) bool {
+	return len(pins) <= maxSavedFilterKeys || len(AdminSavedFilters(pins)) <= maxSavedFilterKeys
+}
+
 // EffectiveSavedFilters resolves current admin defaults and each user's customizations.
 func EffectiveSavedFilters(env M, defaults any) []any {
 	pins := AdminSavedFilters(defaults)
-	excluded, _ := pinnedStrings(env["liveTvSavedFilterExclusions"])
+	excluded := validGuidePins(env["liveTvSavedFilterExclusions"])
 	pins = slices.DeleteFunc(pins, func(pin any) bool { return slices.Contains(excluded, pin) })
 	personal := savedGlobalFilters(env)
 	for _, pin := range personal {
@@ -305,10 +337,8 @@ func ApplySavedFilterChange(env M, change SavedFilterChange) error {
 	if personal == nil {
 		personal = []any{}
 	}
-	excluded, ok := pinnedStrings(env["liveTvSavedFilterExclusions"])
-	if !ok {
-		excluded = []any{}
-	}
+	excluded := validGuidePins(env["liveTvSavedFilterExclusions"])
+	previousTotal := len(personal) + len(excluded)
 	switch change.Action {
 	case "initializeIfAbsent":
 		for _, pin := range change.Filters {
@@ -333,8 +363,33 @@ func ApplySavedFilterChange(env M, change SavedFilterChange) error {
 			excluded = append(excluded, change.Filter)
 		}
 	}
-	if len(personal)+len(excluded) > maxSavedFilterKeys {
-		return ErrSavedFilterLimit
+	storedTotal := len(personal) + len(excluded)
+	switch change.Action {
+	case "initializeIfAbsent":
+		if len(personal) > maxSavedFilterKeys || len(excluded) > maxSavedFilterKeys {
+			return ErrSavedFilterLimit
+		}
+	default:
+		if storedTotal > maxSavedFilterKeys && storedTotal > previousTotal {
+			// Make room for the edit by removing only exclusions for former defaults.
+			active := make(map[string]bool, len(change.Defaults))
+			for _, pin := range change.Defaults {
+				if key, ok := pin.(string); ok {
+					active[key] = true
+				}
+			}
+			excess := storedTotal - max(maxSavedFilterKeys, previousTotal)
+			excluded = slices.DeleteFunc(excluded, func(pin any) bool {
+				if excess == 0 || active[pin.(string)] {
+					return false
+				}
+				excess--
+				return true
+			})
+			if excess > 0 {
+				return ErrSavedFilterLimit
+			}
+		}
 	}
 	global, ok := env["global"].(M)
 	if !ok {
@@ -362,13 +417,17 @@ func mergeProfile(existing, incoming M) {
 
 func finish(env M, clientID string, keys ServerKeys, now time.Time, stored map[string]*string) {
 	stripServerKeys(env, keys)
+	recordSave(env, clientID, now)
+	moveHidingToGlobal(env, stored)
+}
+
+func recordSave(env M, clientID string, now time.Time) {
 	if clientID == "" {
 		clientID = "unknown"
 	}
 	env["lastUpdated"] = now.UnixMilli()
 	env["lastUpdatedBy"] = clientID
 	env["schemaVersion"] = 2
-	moveHidingToGlobal(env, stored)
 }
 
 func stripServerKeys(env M, keys ServerKeys) {

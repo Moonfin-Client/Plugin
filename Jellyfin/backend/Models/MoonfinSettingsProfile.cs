@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using System.Xml.Serialization;
 
 namespace Moonfin.Server.Models;
 
@@ -1065,7 +1066,17 @@ public class MoonfinSettingsProfile
     public string? LiveTvCategoryDisplay { get; set; }
 
     [JsonPropertyName("liveTvSavedFilters")]
+    [XmlIgnore]
     public List<string>? LiveTvSavedFilters { get; set; }
+
+    // XmlSerializer initializes missing lists, but preserves an absent array as null.
+    [JsonIgnore]
+    [XmlArray("LiveTvSavedFilters")]
+    public string[]? LiveTvSavedFiltersXml
+    {
+        get => LiveTvSavedFilters?.ToArray();
+        set => LiveTvSavedFilters = value == null ? null : new List<string>(value);
+    }
 
     [JsonPropertyName("allGenresImageType")]
     public string? AllGenresImageType { get; set; }

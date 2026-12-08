@@ -114,11 +114,13 @@ func New(cfg Config) (*Companion, error) {
 	return c, nil
 }
 
+const plexGuideHost = "epg.provider.plex.tv"
+
 // LiveTvFreeGroups supplies the admin picker with the same Plex Cloud genre
 // labels Moonfin uses, without making its browser call Plex across origins.
 func (c *Companion) LiveTvFreeGroups(ctx context.Context, token string) ([]string, error) {
 	get := func(path string, target any) error {
-		status, body, err := c.get(ctx, "https://epg.provider.plex.tv"+path, token,
+		status, body, err := c.get(ctx, "https://"+plexGuideHost+path, token,
 			map[string]string{"X-Plex-Provider-Version": "7.2"})
 		if err != nil {
 			return err
@@ -128,10 +130,16 @@ func (c *Companion) LiveTvFreeGroups(ctx context.Context, token string) ([]strin
 		}
 		decoder := json.NewDecoder(bytes.NewReader(body))
 		decoder.UseNumber()
-		return decoder.Decode(target)
+		if err := decoder.Decode(target); err != nil {
+			return err
+		}
+		if _, err := decoder.Token(); err != io.EOF {
+			return errors.New("Plex guide response has trailing data")
+		}
+		return nil
 	}
 	var provider struct {
-		MediaProvider struct {
+		MediaProvider *struct {
 			Feature []struct {
 				Type              string `json:"type"`
 				GridChannelFilter []struct {
@@ -142,7 +150,7 @@ func (c *Companion) LiveTvFreeGroups(ctx context.Context, token string) ([]strin
 		} `json:"MediaProvider"`
 	}
 	var lineup struct {
-		MediaContainer struct {
+		MediaContainer *struct {
 			Channel []struct {
 				DRM  bool  `json:"drm"`
 				Keys []any `json:"genreRatingKeys"`
@@ -152,8 +160,14 @@ func (c *Companion) LiveTvFreeGroups(ctx context.Context, token string) ([]strin
 	if err := get("/", &provider); err != nil {
 		return nil, err
 	}
+	if provider.MediaProvider == nil {
+		return nil, errors.New("Plex guide response is missing its provider")
+	}
 	if err := get("/lineups/plex/channels", &lineup); err != nil {
 		return nil, err
+	}
+	if lineup.MediaContainer == nil {
+		return nil, errors.New("Plex guide response is missing its channel container")
 	}
 	used := map[string]bool{}
 	for _, channel := range lineup.MediaContainer.Channel {
@@ -206,6 +220,9 @@ func genreKey(key any) string {
 	}
 	digits := strings.TrimLeft(match[2]+match[3], "0")
 	if digits == "" {
+		if !isString {
+			return "0"
+		}
 		return match[1] + "0"
 	}
 	significant := strings.TrimRight(digits, "0")
@@ -556,7 +573,20 @@ func (c *Companion) do(ctx context.Context, method, rawURL, token string, header
 	if token != "" {
 		req.Header.Set("X-Plex-Token", token)
 	}
-	resp, err := c.http.Do(req)
+	client := c.http
+	if req.URL.Scheme == "https" && req.URL.Host == plexGuideHost {
+		guideClient := *client
+		guideClient.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+			if len(via) >= 10 || next.URL.Scheme != "https" || next.URL.User != nil ||
+				!strings.EqualFold(next.URL.Hostname(), plexGuideHost) ||
+				(next.URL.Port() != "" && next.URL.Port() != "443") {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		}
+		client = &guideClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return 0, nil, err
 	}

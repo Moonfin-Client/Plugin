@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml;
 
 namespace Moonfin.LiveTv;
 
@@ -22,9 +23,36 @@ internal static class GuidePinRules
             _ => false,
         };
 
-    // Only the global administrator list contributes managed guide shortcuts.
-    internal static List<string> AdminPins(List<string>? global) =>
-        global?.Where(ValidKey).Distinct().ToList() ?? new List<string>();
+    internal static List<string> ValidDistinctPins(List<string>? pins) =>
+        pins?.Where(ValidKey).Distinct().ToList() ?? new List<string>();
+
+    internal static void ValidateAdminPins(List<string>? pins, params List<string>?[] devicePins)
+    {
+        VerifyXmlPins(pins);
+        foreach (var profilePins in devicePins) VerifyXmlPins(profilePins);
+        if (pins == null) return;
+        if (pins.Any(pin => !ValidKey(pin)))
+            throw new ArgumentException("Use a group or category guide shortcut key of up to 1,024 characters.");
+        if (pins.Count > MaxStoredKeys && new HashSet<string>(pins, StringComparer.Ordinal).Count > MaxStoredKeys)
+            throw new ArgumentException("Configure at most 1,000 shared guide pins.");
+    }
+
+    private static void VerifyXmlPins(List<string>? pins)
+    {
+        if (pins == null) return;
+        foreach (var pin in pins)
+        {
+            if (pin == null) continue;
+            try
+            {
+                XmlConvert.VerifyXmlChars(pin);
+            }
+            catch (XmlException ex)
+            {
+                throw new ArgumentException("Guide shortcut keys contain a character the server cannot save.", ex);
+            }
+        }
+    }
 
     internal static List<string> EffectivePins(
         List<string> defaults, List<string>? exclusions, List<string>? personal)
@@ -43,8 +71,9 @@ internal static class GuidePinRules
         List<string>? personal, List<string>? exclusions)
     {
         if (action == "initializeIfAbsent" && personal != null) return null;
-        personal = personal?.ToList() ?? new List<string>();
-        exclusions = exclusions?.ToList() ?? new List<string>();
+        personal = ValidDistinctPins(personal);
+        exclusions = ValidDistinctPins(exclusions);
+        var previousTotal = personal.Count + exclusions.Count;
         if (action == "initializeIfAbsent")
         {
             foreach (var pin in filters!)
@@ -63,7 +92,25 @@ internal static class GuidePinRules
             personal.RemoveAll(pin => pin == filter);
             if (defaults?.Contains(filter!) == true && !exclusions.Contains(filter!)) exclusions.Add(filter!);
         }
-        if (personal.Count + exclusions.Count > MaxStoredKeys) throw new GuidePinLimitException();
+        var storedTotal = personal.Count + exclusions.Count;
+        if (action == "initializeIfAbsent")
+        {
+            if (personal.Count > MaxStoredKeys || exclusions.Count > MaxStoredKeys)
+                throw new GuidePinLimitException();
+        }
+        else if (storedTotal > MaxStoredKeys && storedTotal > previousTotal)
+        {
+            // Make room for the edit by removing only exclusions for former defaults.
+            var active = new HashSet<string>(defaults ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
+            var excess = storedTotal - Math.Max(MaxStoredKeys, previousTotal);
+            exclusions.RemoveAll(pin =>
+            {
+                if (excess == 0 || active.Contains(pin)) return false;
+                excess--;
+                return true;
+            });
+            if (excess > 0) throw new GuidePinLimitException();
+        }
         return (personal, exclusions);
     }
 }

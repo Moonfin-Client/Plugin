@@ -105,7 +105,10 @@ func (s *Server) handleIcon(w http.ResponseWriter, r *http.Request) {
 
 // Fields the page reads from the configuration that Moonbase keeps elsewhere
 // or works out, so a save never stores them.
-var derivedConfigKeys = []string{"Messages", "UploadedThemes", "HasServiceAccount", "PushEnabled"}
+var derivedConfigKeys = []string{
+	"Messages", "UploadedThemes", "HasServiceAccount", "PushEnabled",
+	"moonbaseDraftGuidePinKeys",
+}
 
 // secretConfigKeys never go back to the page. It gets secretMask in place of
 // a saved one, and a save that sends the mask back keeps the saved value.
@@ -118,6 +121,9 @@ func (s *Server) handleGetConfiguration(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		storageFailed(w, r, err)
 		return
+	}
+	for _, k := range derivedConfigKeys {
+		delete(out, k)
 	}
 	messages, err := s.loadMessages(r)
 	if err != nil {
@@ -161,12 +167,20 @@ func (s *Server) handlePostConfiguration(w http.ResponseWriter, r *http.Request)
 				writeError(w, http.StatusBadRequest, "Expected a list of saved Live TV filters")
 				return
 			}
-			for _, pin := range pins {
+			for index, pin := range pins {
 				key, ok := pin.(string)
-				if !ok || !settings.ValidSavedFilter(key) {
-					writeError(w, http.StatusBadRequest, fmt.Sprintf("Invalid guide shortcut %q. Use a group or category key of up to 1,024 bytes.", key))
+				if !ok {
+					writeError(w, http.StatusBadRequest, "Expected guide shortcut keys to be strings.")
 					return
 				}
+				if !settings.ValidSavedFilter(key) {
+					writeError(w, http.StatusBadRequest, fmt.Sprintf("Invalid guide shortcut at entry %d. Use a group or category key of up to 1,024 bytes.", index+1))
+					return
+				}
+			}
+			if !settings.ValidAdminPinCapacity(pins) {
+				writeError(w, http.StatusBadRequest, "Configure at most 1,000 shared guide pins.")
+				return
 			}
 		}
 		body["DefaultUserSettings"] = defaults
