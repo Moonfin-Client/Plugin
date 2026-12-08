@@ -528,12 +528,6 @@ public class MoonfinController : ControllerBase
             return BadRequest(new { error = "A valid userId is required" });
         }
 
-        if (request.ResetTailored && !request.Overwrite)
-        {
-            return BadRequest(new { error = "Only a full reset can reset tailored settings" });
-        }
-
-        var tailoredKept = new TailoredKeptCounter();
         var serverUserIds = request.UserIds == null ? GetAllServerUserIds() : null;
         int usersAffected;
         var orphansDeleted = 0;
@@ -550,13 +544,11 @@ public class MoonfinController : ControllerBase
                 config,
                 profiles,
                 targets,
-                deleteOrphans: request.UserIds == null,
-                resetTailored: request.ResetTailored,
-                tailoredKept: tailoredKept);
+                deleteOrphans: request.UserIds == null);
         }
         else
         {
-            usersAffected = await _settingsService.MergeDefaultsAsync(config, profiles, request.Keys, request.UserIds, tailoredKept);
+            usersAffected = await _settingsService.MergeDefaultsAsync(config, profiles, request.Keys, request.UserIds);
         }
 
         // Hidden libraries are part of the defaults as a whole, not a setting someone can pick.
@@ -578,7 +570,7 @@ public class MoonfinController : ControllerBase
             }
         }
 
-        return Ok(new { success = true, overwrite = request.Overwrite, usersAffected, orphansDeleted, liveRefreshDeliveries, tailoredKept = tailoredKept.Count });
+        return Ok(new { success = true, overwrite = request.Overwrite, usersAffected, orphansDeleted, liveRefreshDeliveries });
     }
 
     /// <summary>
@@ -664,22 +656,10 @@ public class MoonfinController : ControllerBase
             return BadRequest(new { error = "At least one setting is required" });
         }
 
-        var known = typeof(MoonfinSettingsProfile).GetProperties().ToDictionary(
-            p => p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? JsonNamingPolicy.CamelCase.ConvertName(p.Name),
-            p => p.Name,
-            StringComparer.OrdinalIgnoreCase);
-        var personal = new[] { "seerrApiKey", "mdblistApiKey", "tmdbApiKey", "hiddenContinueWatchingItems", "hiddenNextUpSeries" };
-        foreach (var key in set.Keys.Concat(unset))
+        var keyError = set.Keys.Concat(unset).Select(MoonfinSettingsService.UserSettingKeyError).FirstOrDefault(e => e != null);
+        if (keyError != null)
         {
-            if (!known.ContainsKey(key))
-            {
-                return BadRequest(new { error = "Unknown setting: " + key });
-            }
-
-            if (personal.Contains(key, StringComparer.OrdinalIgnoreCase))
-            {
-                return BadRequest(new { error = key + " belongs to the user and can't be changed here" });
-            }
+            return BadRequest(new { error = keyError });
         }
 
         // A key both set and unset has no single meaning.
@@ -1863,9 +1843,6 @@ public class MoonfinApplyDefaultsRequest
 
     /// <summary>The settings to push, by JSON key. Null means every set default.</summary>
     public List<string>? Keys { get; set; }
-
-    /// <summary>Makes a full reset drop the settings the admin tailored for someone too.</summary>
-    public bool ResetTailored { get; set; }
 }
 
 public class MoonfinUserSettingsRequest

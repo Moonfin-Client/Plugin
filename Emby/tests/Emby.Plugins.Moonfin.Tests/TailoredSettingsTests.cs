@@ -69,24 +69,6 @@ public sealed class TailoredSettingsTests : IDisposable
     }
 
     [Fact]
-    public async Task ResetKeepsTailoredByTheMergeRules()
-    {
-        var config = new PluginConfiguration
-        {
-            DefaultUserSettings = new MoonfinSettingsProfile { PosterSize = "large" },
-            DefaultDeviceSettings = new MoonfinDeviceDefaults { Desktop = new MoonfinSettingsProfile { PosterSize = "medium" } },
-        };
-        var gran = await SeedAsync();
-        await _service.SetUserSettingsAsync(gran, "global", new MoonfinSettingsProfile { PosterSize = "extraLarge" }, [], config);
-
-        await _service.ResetUsersToDefaultsAsync(config, ["global", "desktop"], [gran], deleteOrphans: false);
-
-        // The desktop default mustn't cover what's tailored for all devices.
-        Assert.Equal("extraLarge", Read(gran).Global!.PosterSize);
-        Assert.Null(Read(gran).Desktop?.PosterSize);
-    }
-
-    [Fact]
     public async Task ReviewCases()
     {
         var gran = await SeedAsync();
@@ -144,20 +126,12 @@ public sealed class TailoredSettingsTests : IDisposable
         Assert.Equal(["tv"], Read(gran).TailoredSettings!.Keys);
         await _service.SaveProfileAsync(gran, "mobile", new MoonfinSettingsProfile { PosterSize = "small" }, "app", notifySettingsChanged: false);
 
-        var kept = new TailoredKeptCounter();
-        await _service.MergeDefaultsAsync(Config(), ["global"], null, [gran], kept);
-        Assert.Equal(1, kept.Count);
+        await _service.MergeDefaultsAsync(Config(), ["global"], null, [gran]);
         Assert.Equal("extraLarge", Read(gran).Tv!.PosterSize);
         Assert.Equal("never", Read(gran).Tv!.ClockBehavior);
         Assert.Equal("large", Read(gran).Mobile!.PosterSize);
 
-        kept = new TailoredKeptCounter();
-        await _service.ResetUsersToDefaultsAsync(Config(), ["global"], [gran], deleteOrphans: false, tailoredKept: kept);
-        Assert.Equal(1, kept.Count);
-        Assert.Equal("extraLarge", Read(gran).Tv!.PosterSize);
-        Assert.NotNull(Read(gran).TailoredSettings);
-
-        await _service.ResetUsersToDefaultsAsync(Config(), ["global"], [gran], deleteOrphans: false, resetTailored: true);
+        await _service.ResetUsersToDefaultsAsync(Config(), ["global"], [gran], deleteOrphans: false);
         Assert.Null(Read(gran).Tv);
         Assert.Null(Read(gran).TailoredSettings);
     }
@@ -186,11 +160,18 @@ public sealed class TailoredSettingsTests : IDisposable
         Assert.Equal("small", Read(gran).Tv!.PosterSize);
         Assert.Null(Read(gran).TailoredSettings);
 
-        // Tailored for all devices, changed on TV: TV and the all-devices mark are the user's again,
-        // mobile keeps its own mark.
+        // Tailored for all devices, changed on TV: only TV is the user's again. Apply Defaults then
+        // reaches TV, while Global, mobile and a device that appears later keep the admin's value.
         await _service.SetUserSettingsAsync(gran, "global", new MoonfinSettingsProfile { PosterSize = "extraLarge" }, [], Config());
         await _service.SaveProfileAsync(gran, "tv", new MoonfinSettingsProfile { PosterSize = "medium" }, "moonfin-flutter", notifySettingsChanged: false);
-        Assert.Equal(["mobile"], Read(gran).TailoredSettings!.Keys);
+        Assert.Equal(["global", "mobile"], Read(gran).TailoredSettings!.Keys.OrderBy(k => k));
+        await _service.SaveProfileAsync(gran, "desktop", new MoonfinSettingsProfile { ClockBehavior = "always" }, "moonfin-flutter", notifySettingsChanged: false);
+        await _service.MergeDefaultsAsync(Config(), ["global"], null, [gran]);
+        var merged = Read(gran);
+        Assert.Equal("large", merged.Tv!.PosterSize);
+        Assert.Equal("extraLarge", merged.Global!.PosterSize);
+        Assert.Equal("extraLarge", merged.Mobile!.PosterSize);
+        Assert.Null(merged.Desktop!.PosterSize);
 
         // A value tailored for TV alone survives the user's Global change.
         await _service.SetUserSettingsAsync(gran, "global", new MoonfinSettingsProfile { PosterSize = "extraLarge" }, [], Config());

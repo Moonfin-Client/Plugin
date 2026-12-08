@@ -6170,7 +6170,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     var actionsState = {
         users: [],
         targets: [],
-        apply: { users: 'all', pickedUsers: [], off: {}, settings: 'all', pickedRows: null, mode: 'merge', resetTailored: false },
+        apply: { users: 'all', pickedUsers: [], off: {}, settings: 'all', pickedRows: null, mode: 'merge' },
         copy: { from: '', source: null, loading: false, to: [], off: {}, settings: 'all', pickedRows: null, mode: 'merge' }
     };
 
@@ -6289,7 +6289,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             ? escText(user.name.replace(/\s*\(.*$/, '').split(/[\s>]+/).filter(Boolean).slice(0, 2).map(function(word) { return word.charAt(0).toUpperCase(); }).join(''))
             : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12.75c1.63 0 3.07.39 4.24.9 1.08.48 1.76 1.56 1.76 2.73V18H6v-1.61c0-1.18.68-2.26 1.76-2.73 1.17-.52 2.61-.91 4.24-.91zM4 13c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm1.13 1.1c-.37-.06-.74-.1-1.13-.1-.99 0-1.93.21-2.78.58C.48 14.9 0 15.62 0 16.43V18h4.5v-1.61c0-.83.23-1.61.63-2.29zM20 13c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm4 3.43c0-.81-.48-1.53-1.22-1.85-.85-.37-1.79-.58-2.78-.58-.39 0-.76.04-1.13.1.4.68.63 1.46.63 2.29V18H24v-1.57zM12 6c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3z"/></svg>';
         view.querySelector('[data-scope-back]').hidden = !user;
-        renderUserExtras(view);
+        renderTailoredBadges(view);
         view.querySelector('#DefaultsProfileHint').textContent = user ? (defaultsState.active === 'global'
             ? 'A change here reaches every device ' + user.name + ' uses. A setting that differs between their devices shows as Not set.'
             : 'A change here reaches only ' + user.name + '\'s ' + label + ' devices.') +
@@ -6573,7 +6573,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         return collected;
     }
 
-    var USER_PERSONAL_KEYS = ['seerrApiKey', 'mdblistApiKey', 'tmdbApiKey', 'hiddenContinueWatchingItems', 'hiddenNextUpSeries'];
     // The server takes the home layout whole, so its keys are always saved together.
     var USER_LAYOUT_KEYS = ['homeSections', 'homeRowOrder'];
 
@@ -6585,82 +6584,30 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         note.classList.toggle('is-error', !ok);
     }
 
-    // Defaults the admin has set that this user's settings don't match, on any device they
-    // have. Saving a user never pushes the defaults, so the tip points at Apply Defaults.
-    function defaultGaps() {
-        var user = defaultsState.user;
-        var defaults = adminDefaults();
-        var gaps = [];
-        DEFAULTS_PROFILE_NAMES.forEach(function(name) {
-            if (name !== 'global' && !user.settings[name]) return;
-            // A device's unset defaults are held as nulls, which mustn't hide Global's.
-            var wanted = Object.assign({}, defaults.global);
-            if (name !== 'global') {
-                Object.keys(defaults[name] || {}).forEach(function(key) {
-                    if (isSetDefault(defaults[name][key])) wanted[key] = defaults[name][key];
-                });
-                // A device's home layout replaces Global's whole.
-                if (isSetDefault((defaults[name] || {}).homeSections) || isSetDefault((defaults[name] || {}).homeRowOrder)) {
-                    wanted.homeSections = defaults[name].homeSections;
-                    wanted.homeRowOrder = defaults[name].homeRowOrder;
-                }
-            }
-            var has = name === 'global' ? (user.settings.global || {}) : Object.assign({}, user.settings.global, user.settings[name]);
-            Object.keys(wanted || {}).forEach(function(key) {
-                if (USER_PERSONAL_KEYS.indexOf(key) !== -1 || !isSetDefault(wanted[key])) return;
-                if (tailoredKeys(name).indexOf(key) !== -1) return;
-                if (canonicalJson(wanted[key]) === canonicalJson(has[key])) return;
-                // All devices counts as having it when every device the user has agrees on it too.
-                if (name === 'global' && canonicalJson(wanted[key]) === canonicalJson(user.original.global[key])) return;
-                // What the form shows there is the user's own when it's set.
-                var shown = name === 'global' ? user.original.global[key] : (user.settings[name] || {})[key];
-                gaps.push({ profile: name, key: key, own: isSetDefault(shown) });
-            });
-        });
-        return gaps;
-    }
-
-    function unpushedDefaultLabels(view) {
-        var labels = [];
-        defaultGaps().forEach(function(gap) {
-            var label = settingFieldLabel(view, view.querySelector('#' + settingFieldId(gap.key)), gap.key);
-            if (labels.indexOf(label) === -1) labels.push(label);
-        });
-        return labels;
-    }
-
-    function renderUnpushedTip(view) {
-        var tip = view.querySelector('#DefaultsUserTip');
-        var labels = defaultsState.user ? unpushedDefaultLabels(view) : [];
-        tip.hidden = !labels.length;
-        if (!labels.length) return;
-        var shown = labels.slice(0, 3);
-        var more = labels.length - shown.length;
-        tip.querySelector('.moonfinScopeTipText').textContent = defaultsState.user.name + ' doesn\'t have ' +
-            (labels.length === 1 ? 'your default for ' : plural(labels.length, 'of your default') + ' yet: ') +
-            shown.join(', ') + (more > 0 ? ' and ' + more + ' more' : '') + (labels.length === 1 ? ' yet.' : '.') +
-            ' Defaults only reach people who already use Moonfin when you push them.';
-    }
-
-    // Tailored settings: what the admin gave this user that differs from everyone's
-    // default. Apply Defaults leaves them alone, and the user can still change them.
     // What Apply Defaults leaves alone on a profile, by the server's rule: its own tailored
-    // settings, those tailored for all devices, and the whole home layout.
+    // settings, those tailored for all devices where the device has no different value of
+    // its own, and the whole home layout.
     function tailoredKeys(name) {
-        var user = defaultsState.user;
-        var all = user && user.settings.tailoredSettings || {};
-        name = name || defaultsState.active;
-        var keys = (all[name] || []).concat(name === 'global' ? [] : all.global || []);
-        if (keys.indexOf('homeSections') !== -1 || keys.indexOf('homeRowOrder') !== -1) keys = keys.concat(['homeSections', 'homeRowOrder']);
+        var settings = defaultsState.user ? defaultsState.user.settings : {};
+        var all = settings.tailoredSettings || {};
+        var layer = settings[name] || {};
+        function own(key) {
+            return layer[key] != null && canonicalJson(layer[key]) !== canonicalJson((settings.global || {})[key]);
+        }
+        var ownLayout = USER_LAYOUT_KEYS.some(own);
+        var keys = (all[name] || []).concat(name === 'global' ? [] : (all.global || []).filter(function(key) {
+            return !own(key) && !(ownLayout && USER_LAYOUT_KEYS.indexOf(key) !== -1);
+        }));
+        if (keys.some(function(key) { return USER_LAYOUT_KEYS.indexOf(key) !== -1; })) keys = keys.concat(USER_LAYOUT_KEYS);
         return keys.filter(function(key, index) { return keys.indexOf(key) === index; });
     }
 
     function renderTailoredBadges(view) {
         Array.prototype.forEach.call(view.querySelectorAll('.moonfinTailoredBadge'), function(badge) {
-            badge.parentNode.classList.remove('is-tailored', 'is-theirs');
+            badge.parentNode.classList.remove('is-tailored');
             badge.remove();
         });
-        tailoredKeys().forEach(function(key) {
+        tailoredKeys(defaultsState.active).forEach(function(key) {
             var el = view.querySelector('#' + settingFieldId(key));
             var box = el && (el.closest('.inputContainer, .checkboxContainer, .selectContainer') || el.parentNode);
             if (!box || box.querySelector('.moonfinTailoredBadge')) return;
@@ -6671,39 +6618,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             box.classList.add('is-tailored');
             box.insertBefore(badge, box.firstChild);
         });
-        // The user's own value where it differs from your default: Apply Defaults replaces it.
-        (defaultsState.user ? defaultGaps() : []).forEach(function(gap) {
-            if (gap.profile !== defaultsState.active || !gap.own) return;
-            var el = view.querySelector('#' + settingFieldId(gap.key));
-            var box = el && (el.closest('.inputContainer, .checkboxContainer, .selectContainer') || el.parentNode);
-            if (!box || box.querySelector('.moonfinTailoredBadge')) return;
-            var badge = document.createElement('span');
-            badge.className = 'moonfinTailoredBadge moonfinTheirsBadge';
-            badge.title = defaultsState.user.name + ' has their own value here, not your default. Apply Defaults replaces it with your default.';
-            badge.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>Their choice';
-            box.classList.add('is-theirs');
-            box.insertBefore(badge, box.firstChild);
-        });
-    }
-
-    function renderUserExtras(view) {
-        renderUnpushedTip(view, view);
-        renderTailoredBadges(view, view);
-    }
-
-    // Opens Apply Defaults on the Actions tab with this user picked.
-    function pushDefaultsToUser(view) {
-        var user = defaultsState.user;
-        actionsState.apply.users = 'pick';
-        actionsState.apply.pickedUsers = [user.id];
-        actionsState.apply.settings = 'all';
-        actionsState.apply.mode = 'merge';
-        view.querySelector('.moonfinNavItem[data-tab="actions"]').click();
-        var section = view.querySelector('#ApplyDefaultsSection');
-        section.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        section.classList.remove('moonfinActionsFlash');
-        void section.offsetWidth;
-        section.classList.add('moonfinActionsFlash');
     }
 
     // A user's settings as the form edits them. All devices shows what Global and every
@@ -6744,7 +6658,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             var now = defaultsState.profiles[name], was = user.original[name];
             var edit = { profile: name, set: {}, unset: [] };
             function changed(key) {
-                if (USER_PERSONAL_KEYS.indexOf(key) !== -1) return false;
                 var before = isSetDefault(was[key]) ? canonicalJson(was[key]) : '';
                 return before !== (isSetDefault(now[key]) ? canonicalJson(now[key]) : '');
             }
@@ -6809,6 +6722,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         if (!edits.length) return showDefaultsUserNote(view, 'Nothing changed for ' + user.name + '.', true);
         var count = edits.reduce(function(sum, edit) { return sum + edit.unset.length + Object.keys(edit.set).length; }, 0);
         var settings = null;
+        var saved = [];
         loading.show();
         edits.reduce(function(chain, edit) {
             return chain.then(function() {
@@ -6816,7 +6730,10 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     method: 'POST',
                     headers: moonfinAuthHeaders(),
                     body: JSON.stringify({ userId: user.id, profile: edit.profile, set: edit.set, unset: edit.unset })
-                }).then(parseJsonResponse).then(function(payload) { settings = payload.settings; });
+                }).then(parseJsonResponse).then(function(payload) {
+                    settings = payload.settings;
+                    saved.push(edit.profile === 'global' ? 'All devices' : DEFAULTS_PROFILE_LABELS[edit.profile]);
+                });
             });
         }, Promise.resolve())
             .then(function() {
@@ -6828,7 +6745,10 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     (tailored ? ' ' + user.name + ' has ' + plural(tailored, 'tailored setting') + ' that Apply Defaults leaves alone.' : ''), true);
             })
             .catch(function(error) {
-                if (defaultsState.user === user) showDefaultsUserNote(view, error && error.message ? error.message : 'Request failed. Check the server log.', false);
+                if (defaultsState.user !== user) return;
+                // Saving again resends what already saved, which changes nothing.
+                showDefaultsUserNote(view, (saved.length ? 'Saved the ' + joinWithAnd(saved) + ' changes but not the rest. ' : '') +
+                    (error && error.message ? error.message : 'Request failed. Check the server log.'), false);
             })
             .finally(function() { loading.hide(); });
     }
@@ -6961,11 +6881,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         resetInput.disabled = pick;
         resetInput.closest('.moonfinModeCard').classList.toggle('is-disabled', pick);
         root.querySelector('.moonfinModeOnlyAll').hidden = !pick;
-        var resetTailored = root.querySelector('.moonfinResetTailored');
-        if (resetTailored) {
-            resetTailored.hidden = !destructive;
-            resetTailored.querySelector('input').checked = !!state.resetTailored;
-        }
 
         var names = joinWithAnd(on.map(function(entry) { return entry.label; }));
         var profileWord = on.length > 1 ? ' profiles' : ' profile';
@@ -6976,8 +6891,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             if (!on.length) { text = 'Pick at least one profile.'; ok = false; }
             else if (state.users === 'pick' && !state.pickedUsers.length) { text = 'Add at least one user.'; ok = false; }
             else if (pick && !summary.count) { text = 'Choose at least one setting.'; ok = false; }
-            else if (destructive) text = 'Erases the Moonfin settings of ' + who + ' and starts them over from the ' + names + ' defaults' +
-                (state.resetTailored ? ', tailored settings included.' : ', keeping their tailored settings.');
+            else if (destructive) text = 'Erases the Moonfin settings of ' + who + ' and starts them over from the ' + names + ' defaults, tailored settings included.';
             else text = 'Writes ' + plural(pick ? summary.count : rows.length, pick ? 'picked default' : 'default') + ' into the ' + names + profileWord + ' of ' + who + '.';
         } else {
             var from = state.from ? userName(state.from) : '';
@@ -7062,12 +6976,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         var keys = pickedKeys(view, 'apply');
         var who = state.users === 'all' ? 'every user' : joinWithAnd(state.pickedUsers.map(userName));
         var message = reset
-            ? 'Reset ' + who + ' to the defaults?\n\nThis permanently erases their current Moonfin settings, device profiles included, and replaces them with the ' + joinWithAnd(on.map(function(e) { return e.label; })) + ' defaults.' +
-                (state.resetTailored ? ' Tailored settings are reset too.' : ' Tailored settings are kept.')
+            ? 'Reset ' + who + ' to the defaults?\n\nThis permanently erases their current Moonfin settings, device profiles and tailored settings included, and replaces them with the ' + joinWithAnd(on.map(function(e) { return e.label; })) + ' defaults.'
             : 'Apply the defaults to ' + who + '?\n\nEach default you push replaces that user\'s own choice for that setting. Everything else they chose stays.';
         if (!window.confirm(message)) return;
-        // What the admin confirmed, even if the box changes while the save runs.
-        var resetTailored = reset && state.resetTailored;
         var userIds = state.users === 'all' ? null : state.pickedUsers.slice();
         var reload = false;
 
@@ -7082,7 +6993,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     headers: moonfinAuthHeaders(),
                     body: JSON.stringify({
                         overwrite: reset,
-                        resetTailored: resetTailored,
                         userIds: userIds,
                         profiles: on.map(function(entry) { return entry.name; }),
                         keys: keys
@@ -7092,10 +7002,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             .then(parseJsonResponse)
             .then(function(payload) {
                 var users = payload.usersAffected || 0;
-                showActionResult(view, 'apply', true, (reset
+                showActionResult(view, 'apply', true, reset
                     ? 'Reset ' + plural(users, 'user') + '.' + (payload.orphansDeleted ? ' Removed settings for ' + plural(payload.orphansDeleted, 'deleted user') + '.' : '')
-                    : 'Applied the defaults to ' + plural(users, 'user') + '.')
-                    + (payload.tailoredKept ? ' Kept ' + plural(payload.tailoredKept, 'tailored setting') + '.' : ''));
+                    : 'Applied the defaults to ' + plural(users, 'user') + '.');
                 reload = true;
             })
             .catch(function(error) {
@@ -7197,17 +7106,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 view.querySelector('#DefaultsUser').value = '';
                 editDefaultsFor(view, '');
             });
-            view.querySelector('[data-scope-push]').addEventListener('click', function() { pushDefaultsToUser(view); });
-            // Pickers fill in after the form does, so a user's untouched form is read again
-            // right before the first edit.
-            ['pointerdown', 'keydown'].forEach(function(type) {
-                view.querySelector('.moonfinTabPanel[data-tab="defaults"]').addEventListener(type, function(e) {
-                    if (!defaultsState.user || defaultsState.touched === defaultsState.generation || !e.target.closest('.defaultsSubtabPanel')) return;
-                    defaultsState.touched = defaultsState.generation;
-                    defaultsState.baseline = Object.assign({}, defaultsState.profiles[defaultsState.active]);
-                    collectDefaults(view, defaultsState.baseline);
-                }, true);
-            });
             // Keeps the set counts on the profile buttons in step with the form.
             view.querySelector('.moonfinTabPanel[data-tab="defaults"]').addEventListener('change', function() {
                 collectActiveDefaults(view);
@@ -7258,9 +7156,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     renderActionsCard(view, target.dataset.add);
                 } else if (target.id === 'CopyFromUser') {
                     loadCopySource(view, target.value);
-                } else if (target.id === 'ApplyResetTailored') {
-                    actionsState.apply.resetTailored = target.checked;
-                    renderActionsCard(view, 'apply');
                 } else if (target.name === 'ApplyMode' || target.name === 'CopyMode') {
                     actionsState[target.name === 'ApplyMode' ? 'apply' : 'copy'].mode = target.value;
                     renderActionsCard(view, target.name === 'ApplyMode' ? 'apply' : 'copy');

@@ -37,7 +37,6 @@ namespace Emby.Plugins.Moonfin.Api
         [JsonPropertyName("userIds")] public List<string>? UserIds { get; set; }
         [JsonPropertyName("profiles")] public List<string>? Profiles { get; set; }
         [JsonPropertyName("keys")] public List<string>? Keys { get; set; }
-        [JsonPropertyName("resetTailored")] public bool ResetTailored { get; set; }
     }
 
     internal class UserSettingsBody

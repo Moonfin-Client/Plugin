@@ -157,3 +157,22 @@ func TestCleanLeavesNonASCIIKeysAlone(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+// A device with its own value isn't covered by an all-devices mark, and the
+// home layout counts as one value.
+func TestEffectiveTailoredSkipsADevicesOwnValue(t *testing.T) {
+	env := decode(t, `{
+		"global": {"posterSize": "xl", "homeSections": ["a"], "homeRowOrder": ["a"]},
+		"tv": {"posterSize": "xl", "homeSections": ["b"], "homeRowOrder": ["a"]},
+		"mobile": {"posterSize": "small"}
+	}`)
+	for _, k := range []string{"posterSize", "homeSections", "homeRowOrder"} {
+		MarkTailored(env, "global", k, true)
+	}
+	if got := EffectiveTailored(env, "tv"); !reflect.DeepEqual(got, []string{"posterSize"}) {
+		t.Errorf("tv = %v, want only posterSize since its layout is its own", got)
+	}
+	if got := EffectiveTailored(env, "mobile"); !reflect.DeepEqual(got, []string{"homeSections", "homeRowOrder"}) {
+		t.Errorf("mobile = %v, want the layout it inherits", got)
+	}
+}

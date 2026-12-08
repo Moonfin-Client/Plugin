@@ -56,23 +56,33 @@ func MarkTailored(env M, profile, key string, on bool) {
 }
 
 // EffectiveTailored is what applying the defaults leaves alone in one
-// profile: its own tailored settings, those tailored for all devices, and the
-// whole home layout when any part of it is tailored, since it only moves as a
-// whole.
+// profile: its own tailored settings, those tailored for all devices where
+// the device has no value of its own that differs, and the whole home layout
+// when any part of it is tailored, since it only moves as a whole.
 func EffectiveTailored(env M, profile string) []string {
 	keys := Tailored(env, profile)
 	if profile != "global" {
+		layer, _ := env[profile].(M)
+		global, _ := env["global"].(M)
+		own := func(k string) bool { return layer[k] != nil && !SameValue(layer[k], global[k]) }
+		ownLayout := own("homeSections") || own("homeRowOrder")
 		for _, k := range Tailored(env, "global") {
-			if !slices.Contains(keys, k) {
+			if !slices.Contains(keys, k) && !own(k) && !(ownLayout && slices.Contains(layoutKeys, k)) {
 				keys = append(keys, k)
 			}
 		}
 	}
-	if slices.Contains(keys, "homeSections") || slices.Contains(keys, "homeRowOrder") {
-		for _, k := range []string{"homeSections", "homeRowOrder"} {
-			if !slices.Contains(keys, k) {
-				keys = append(keys, k)
-			}
+	return withLayout(keys)
+}
+
+// withLayout adds the rest of the home layout to keys that hold part of it.
+func withLayout(keys []string) []string {
+	if !slices.ContainsFunc(keys, func(k string) bool { return slices.Contains(layoutKeys, k) }) {
+		return keys
+	}
+	for _, k := range layoutKeys {
+		if !slices.Contains(keys, k) {
+			keys = append(keys, k)
 		}
 	}
 	return keys
@@ -98,24 +108,15 @@ func UserChanged(env M, profile string, incoming M) []string {
 }
 
 // TakeOver ends the tailoring of settings the user changed in an app: the
-// user's newer choice wins. On a device that includes a setting tailored for
-// all devices; the other devices keep their own marks. A change to Global also
-// drops the copies an All devices edit left in the device profiles (those
-// still equal Global's old value), which would otherwise keep beating it
-// there. A value tailored for one device alone stays.
+// user's newer choice wins. A device's new value differs from Global's, so a
+// setting tailored for all devices stops covering it there and stays on the
+// rest. A change to Global also drops the copies an All devices edit left in
+// the device profiles (those still equal Global's old value), which would
+// otherwise keep beating it there. A value tailored for one device alone stays.
 func TakeOver(env M, profile string, keys []string, globalBefore M) {
-	if slices.Contains(keys, "homeSections") || slices.Contains(keys, "homeRowOrder") {
-		keys = slices.Clone(keys)
-		for _, k := range []string{"homeSections", "homeRowOrder"} {
-			if !slices.Contains(keys, k) {
-				keys = append(keys, k)
-			}
-		}
-	}
-	for _, k := range keys {
+	for _, k := range withLayout(keys) {
 		MarkTailored(env, profile, k, false)
 		if profile != "global" {
-			MarkTailored(env, "global", k, false)
 			continue
 		}
 		for _, p := range Profiles[1:] {
