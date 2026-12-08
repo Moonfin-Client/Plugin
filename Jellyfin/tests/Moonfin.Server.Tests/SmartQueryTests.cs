@@ -116,6 +116,44 @@ public sealed class SmartQueryTests
     }
 
     [Fact]
+    public void HiddenTitlesDontCrowdOutOrSetTheBarForVisibleOnes()
+    {
+        static SmartHit Hit(string key, float score, string kind = SmartQuery.Episode) =>
+            new SmartHit(new SmartEntry { Key = key, Kind = kind }, score, score);
+
+        // Five hidden episodes outscore every visible title, and the last visible one is noise.
+        var ranked = Enumerable.Range(0, 5).Select(i => Hit("hidden" + i, 2f - i * 0.01f))
+            .Concat(new[] { Hit("movie", 1.2f, SmartQuery.Movie), Hit("show", 1.1f, SmartQuery.Series), Hit("noise", 0.5f, SmartQuery.Movie) })
+            .ToList();
+        var catalog = new List<SmartHit> { Hit("seerr", 1f, SmartQuery.Movie) };
+        var visited = new List<string>();
+        bool Visible(SmartEntry e)
+        {
+            visited.Add(e.Key);
+            return !e.Key.StartsWith("hidden", StringComparison.Ordinal);
+        }
+
+        var (library, seerr) = SmartSearchEngine.Cut(ranked, catalog, 5, Visible);
+        Assert.Equal("movie", library.First().Entry.Key);
+        Assert.DoesNotContain("show", visited);
+        Assert.Equal(new[] { "movie", "show" }, library.Select(h => h.Entry.Key));
+        Assert.Equal(new[] { "seerr" }, seerr.Select(h => h.Entry.Key));
+        Assert.DoesNotContain("noise", visited);
+
+        // With no check every title counts as visible, so the episodes fill every slot and push the Seerr hit under the bar.
+        var (all, allSeerr) = SmartSearchEngine.Cut(ranked, catalog, 5, null);
+        Assert.Equal(Enumerable.Range(0, 5).Select(i => "hidden" + i), all.Select(h => h.Entry.Key));
+        Assert.Empty(allSeerr);
+
+        // A user who can see none of the top matches costs a bounded number of checks, not one per title.
+        var buried = Enumerable.Range(0, SmartSearchEngine.MaxHiddenChecked + 100).Select(i => Hit("hidden" + i, 3f - i * 0.001f))
+            .Append(Hit("movie", 1f, SmartQuery.Movie)).ToList();
+        visited.Clear();
+        Assert.Empty(SmartSearchEngine.Cut(buried, new List<SmartHit>(), 120, Visible).Library);
+        Assert.Equal(SmartSearchEngine.MaxHiddenChecked, visited.Distinct().Count());
+    }
+
+    [Fact]
     public void FindsNamesWithATypo()
     {
         var people = People("Jim Carrey", "Tom Hanks", "Matt Damon");

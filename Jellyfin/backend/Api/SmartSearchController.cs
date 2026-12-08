@@ -1,5 +1,6 @@
 using System.Net.Mime;
 using System.Text.Json.Nodes;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Model.Tasks;
 using Microsoft.AspNetCore.Authorization;
@@ -95,15 +96,36 @@ public class SmartSearchController : ControllerBase
 
         var max = Math.Clamp(limit ?? 20, 1, MaxLimit);
         var started = DateTime.UtcNow;
-        var results = _service.Engine.Search(text, Candidates);
+        // People sit outside every library, so only the titles they're credited on are access checked.
+        // Each title is looked up once and kept as null when the user can't see it.
+        var resolved = new Dictionary<SmartEntry, BaseItem?>();
+        var results = _service.Engine.Search(text, Candidates, entry =>
+        {
+            if (entry.Kind == SmartQuery.Person)
+            {
+                return true;
+            }
+
+            if (!resolved.TryGetValue(entry, out var found))
+            {
+                found = _service.Resolve(entry);
+                if (found != null && !UserReflection.IsVisibleStandaloneTo(found, user))
+                {
+                    found = null;
+                }
+
+                resolved[entry] = found;
+            }
+
+            return found != null;
+        });
 
         var items = new List<object>();
         var shown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var hit in results.Library)
         {
-            var item = _service.Resolve(hit.Entry);
-            // People sit outside every library, so only the titles they're credited on are access checked.
-            if (item == null || (hit.Entry.Kind != SmartQuery.Person && !UserReflection.IsVisibleStandaloneTo(item, user)))
+            var item = resolved.TryGetValue(hit.Entry, out var seen) ? seen : _service.Resolve(hit.Entry);
+            if (item == null)
             {
                 continue;
             }

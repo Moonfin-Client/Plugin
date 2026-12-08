@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Emby.Plugins.Moonfin.Services;
 using MediaBrowser.Common;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Net;
 using MediaBrowser.Model.Services;
@@ -66,15 +67,28 @@ namespace Emby.Plugins.Moonfin.Api
 
             var max = Math.Clamp(request.Limit ?? 20, 1, MaxLimit);
             var started = DateTime.UtcNow;
-            var results = service.Engine.Search(text, Candidates);
+            // People sit outside every library, so only the titles they're credited on are access checked.
+            // Each title is looked up once and kept as null when the user can't see it.
+            var resolved = new Dictionary<SmartEntry, BaseItem?>();
+            var results = service.Engine.Search(text, Candidates, entry =>
+            {
+                if (entry.Kind == SmartQuery.Person) return true;
+                if (!resolved.TryGetValue(entry, out var found))
+                {
+                    found = service.Resolve(entry);
+                    if (found != null && !found.IsVisibleStandalone(user)) found = null;
+                    resolved[entry] = found;
+                }
+
+                return found != null;
+            });
 
             var items = new List<object>();
             var shown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var hit in results.Library)
             {
-                var item = service.Resolve(hit.Entry);
-                // People sit outside every library, so only the titles they're credited on are access checked.
-                if (item == null || (hit.Entry.Kind != SmartQuery.Person && !item.IsVisibleStandalone(user))) continue;
+                var item = resolved.TryGetValue(hit.Entry, out var seen) ? seen : service.Resolve(hit.Entry);
+                if (item == null) continue;
 
                 // The same show in two libraries would otherwise fill two cards with one title.
                 if (!shown.Add($"{hit.Entry.Kind}|{(item as Episode)?.SeriesName}|{item.ParentIndexNumber}|{item.IndexNumber}|{item.Name}|{item.ProductionYear}")) continue;
