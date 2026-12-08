@@ -1,13 +1,14 @@
 using System;
 using System.IO;
+using System.Linq;
 using Moonfin.SmartSearch;
 using Xunit;
 
 namespace Moonfin.Server.Tests;
 
 /// <summary>
-/// Smart search matches titles word by word too, so a short query with cut or singular words
-/// still finds the title, in whichever language the title is typed.
+/// Smart search matches a title's other names word by word too, so a short query with cut or
+/// singular words still finds the title by the name it has in another language.
 /// </summary>
 public sealed class SmartTitleMatchTests
 {
@@ -49,6 +50,29 @@ public sealed class SmartTitleMatchTests
     public void EachTitleWordMatchesOnce()
     {
         Assert.Equal(0f, Coverage("star star", "A Star Is Born"));
+    }
+
+    [Fact]
+    public void OnlyOtherNamesMatchWordByWord()
+    {
+        var index = new SmartIndex { Model = SmartModel.English.Id };
+        foreach (var titles in new[] { new[] { "Project Hail Mary", "Devoradores de Estrelas" }, new[] { "Dogville" }, new[] { "The God of High School", "God of High School" }, new[] { "Plain" } })
+        {
+            var entry = new SmartEntry { Key = titles[0], Kind = SmartQuery.Movie, Title = titles[0], Vector = new float[384] };
+            entry.SetMatchTitles(titles.Skip(1));
+            index.Entries.Add(entry);
+        }
+
+        float Boost(string text, string key)
+        {
+            var hits = index.Rank(new float[384], SmartQuery.Parse(text, new PeopleDirectory(), DateTime.Today), SmartModel.English, false);
+            return hits.Single(h => h.Entry.Key == key).Score - hits.Single(h => h.Entry.Key == "Plain").Score;
+        }
+
+        Assert.Equal(SmartIndex.ExactTitleBoost, Boost("devorador estrelas", "Project Hail Mary"), 3);
+        Assert.Equal(0f, Boost("dog", "Dogville"), 3);
+        Assert.Equal(0f, Boost("high school", "The God of High School"), 3);
+        Assert.Equal(SmartIndex.ExactTitleBoost, Boost("god of high school", "The God of High School"), 3);
     }
 
     [Fact]

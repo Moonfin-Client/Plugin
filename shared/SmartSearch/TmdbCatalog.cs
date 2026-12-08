@@ -148,10 +148,6 @@ public static class TmdbCatalog
             };
             var text = new System.Text.StringBuilder(SmartIndex.TitleText(name, year, isMovie ? "Movie" : "TV series", genres, details?.Keywords ?? Array.Empty<string>(), cast, title["overview"]?.ToString()));
             SmartIndex.AppendList(text, isMovie ? " Directed by " : " Created by ", directors, 2);
-            if (!string.IsNullOrEmpty(original) && !string.Equals(original, name, StringComparison.OrdinalIgnoreCase))
-            {
-                text.Append(" Original title: ").Append(original).Append('.');
-            }
             entries.Add((entry, text.ToString()));
         }
 
@@ -225,15 +221,17 @@ public static class TmdbCatalog
         var directors = movie
             ? ((body["credits"]?["crew"] as JsonArray) ?? new JsonArray()).Where(c => c?["job"]?.ToString() == "Director").Select(c => c?["name"]?.ToString() ?? string.Empty)
             : ((body["created_by"] as JsonArray) ?? new JsonArray()).Select(c => c?["name"]?.ToString() ?? string.Empty);
-        // Translations without a title of their own repeat the English one, so those are skipped.
-        var titles = ((body["translations"]?["translations"] as JsonArray) ?? new JsonArray())
+        // Translations without a title of their own repeat the English one, so those are skipped. A
+        // response without translations stays null, so the next build asks again.
+        var titles = (body["translations"]?["translations"] as JsonArray)?
             .Select(t => (movie ? t?["data"]?["title"] : t?["data"]?["name"])?.ToString() ?? string.Empty)
             .Where(t => t.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(MaxTranslatedTitles);
+            .Take(MaxTranslatedTitles)
+            .ToArray();
         return new TitleDetails
         {
-            Titles = titles.ToArray(),
+            Titles = titles,
             Keywords = keywords?.Select(k => k?["name"]?.ToString() ?? string.Empty).Where(k => k.Length > 0).Take(12).ToArray() ?? Array.Empty<string>(),
             Cast = cast?.Select(c => c?["name"]?.ToString() ?? string.Empty).Where(c => c.Length > 0).Take(5).ToArray() ?? Array.Empty<string>(),
             Directors = directors.Where(d => d.Length > 0).Distinct().Take(2).ToArray(),
@@ -321,8 +319,8 @@ public static class TmdbCatalog
             {
                 ["Keywords"] = JsonList(pair.Value.Keywords),
                 ["Cast"] = JsonList(pair.Value.Cast),
-                ["Directors"] = JsonList(pair.Value.Directors ?? Array.Empty<string>()),
-                ["Titles"] = JsonList(pair.Value.Titles ?? Array.Empty<string>()),
+                ["Directors"] = JsonList(pair.Value.Directors),
+                ["Titles"] = JsonList(pair.Value.Titles),
                 ["Released"] = pair.Value.Released,
             };
         }
@@ -334,7 +332,8 @@ public static class TmdbCatalog
     private static string[] Strings(JsonNode? node) =>
         (node as JsonArray)?.Select(v => (string?)v).Where(v => !string.IsNullOrEmpty(v)).Select(v => v!).ToArray() ?? Array.Empty<string>();
 
-    private static JsonArray JsonList(string[] values) => new JsonArray(values.Select(v => (JsonNode?)v).ToArray());
+    // Null stays null, so a title that couldn't be refetched is tried again next time.
+    private static JsonArray? JsonList(string[]? values) => values == null ? null : new JsonArray(values.Select(v => (JsonNode?)v).ToArray());
 
     private sealed class TitleDetails
     {

@@ -153,7 +153,7 @@ public sealed class SmartQuery
         "o", "os", "as", "um", "uma", "e", "de", "da", "do", "das", "dos", "em", "no", "na", "nos", "nas", "com", "por", "para",
         "el", "la", "los", "las", "y", "del", "en", "un", "una",
         "le", "les", "des", "du", "et",
-        "der", "die", "das", "und", "il", "lo", "gli", "di",
+        "der", "die", "und", "il", "lo", "gli", "di",
     };
 
     /// <summary>The words of an already normalized text, without articles and connectors.</summary>
@@ -174,15 +174,18 @@ public sealed class SmartQuery
             return 0f;
         }
 
-        var used = new bool[titleWords.Count];
+        // One bit per title word already matched, since this runs for every name on every search.
+        var used = 0UL;
         foreach (var q in queryWords)
         {
             var found = false;
-            for (var i = 0; i < titleWords.Count && !found; i++)
+            for (var i = 0; i < titleWords.Count && i < 64 && !found; i++)
             {
-                if (!used[i] && WordMatches(q, titleWords[i]))
+                var bit = 1UL << i;
+                if ((used & bit) == 0 && WordMatches(q, titleWords[i]))
                 {
-                    used[i] = found = true;
+                    used |= bit;
+                    found = true;
                 }
             }
 
@@ -196,9 +199,10 @@ public sealed class SmartQuery
     }
 
     private static bool WordMatches(string query, string title) =>
-        query == title
-        || (query.Length >= 3 && title.StartsWith(query, StringComparison.Ordinal))
-        || (title.Length >= 4 && query.Length - title.Length <= 3 && query.StartsWith(title, StringComparison.Ordinal));
+        query[0] == title[0]
+        && (query == title
+            || (query.Length >= 3 && title.StartsWith(query, StringComparison.Ordinal))
+            || (title.Length >= 4 && query.Length - title.Length <= 3 && query.StartsWith(title, StringComparison.Ordinal)));
 
     /// <summary>A name in the form the directory and queries compare.</summary>
     public static string NormalizeName(string name) => string.Join(" ", Words(name));

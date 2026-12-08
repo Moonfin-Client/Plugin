@@ -51,11 +51,28 @@ public sealed class SmartEntry
     /// <summary>The title in the form queries are compared in. Not saved, the engine fills it on load.</summary>
     public string MatchTitle { get; set; } = string.Empty;
 
-    /// <summary>The title and alternative titles normalized, without duplicates. Filled on load like MatchTitle.</summary>
-    public string[] MatchTitles { get; set; } = Array.Empty<string>();
+    /// <summary>
+    /// The title and other names normalized, without duplicates, each with the words a query is matched
+    /// against one by one. Filled on load like MatchTitle, and kept as one array so a search never sees
+    /// a name with another's words.
+    /// </summary>
+    public (string Title, string[] Words)[] MatchTitles { get; set; } = Array.Empty<(string, string[])>();
 
-    /// <summary>The significant words of each of MatchTitles, for matching queries word by word.</summary>
-    public string[][] MatchWords { get; set; } = Array.Empty<string[]>();
+    /// <summary>Fills MatchTitle and MatchTitles from the title and the other names it goes by.</summary>
+    internal void SetMatchTitles(IEnumerable<string> names)
+    {
+        MatchTitle = SmartQuery.NormalizeName(Title);
+        var own = SmartQuery.SignificantWords(MatchTitle);
+        // Its own title is already in the embedded text, so neither it nor names made only of its words
+        // ("God of High School" for "The God of High School") are matched word by word.
+        MatchTitles = new[] { MatchTitle }
+            .Concat(names.Select(SmartQuery.NormalizeName))
+            .Where(t => t.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .Select(t => (Title: t, Words: SmartQuery.SignificantWords(t)))
+            .Select(n => n.Words.All(own.Contains) ? (n.Title, Array.Empty<string>()) : n)
+            .ToArray();
+    }
 }
 
 public readonly struct SmartHit
@@ -92,7 +109,6 @@ public sealed class SmartIndex
     public const float EpisodePenalty = 0.15f;
     public const float ExactTitleBoost = 0.3f;
     public const float TitleInQueryBoost = 0.1f;
-    public const float TitleWordsBoost = 0.35f;
     public const int MaxVotes = 40000;
 
     /// <summary>The SmartModel id the vectors came from. Vectors of two models can't be compared.</summary>
@@ -307,16 +323,14 @@ public sealed class SmartIndex
 
     /// <summary>
     /// The boost for a query that names the entry by any of its titles: exactly, inside a longer
-    /// query, or word by word with words cut short ("devorador estrelas" for "Devoradores de
-    /// Estrelas"), which the embedding alone misses for short queries.
+    /// query, or by another name word by word with words cut short ("devorador estrelas" for
+    /// "Devoradores de Estrelas"), which the embedding alone misses for short queries.
     /// </summary>
     private static float TitleBoost(SmartEntry e, string queryText, IReadOnlyList<string> queryWords)
     {
-        var titles = e.MatchTitles.Length > 0 ? e.MatchTitles : e.MatchTitle.Length > 0 ? new[] { e.MatchTitle } : Array.Empty<string>();
         var best = 0f;
-        for (var i = 0; i < titles.Length; i++)
+        foreach (var (title, words) in e.MatchTitles)
         {
-            var title = titles[i];
             if (queryText.Length == title.Length + 2 && queryText.IndexOf(title, StringComparison.Ordinal) == 1)
             {
                 return ExactTitleBoost;
@@ -329,18 +343,15 @@ public sealed class SmartIndex
             }
 
             // Only titles of several words, since a lone word like "frozen" is usually just a word.
-            if (title.IndexOf(' ') > 0 && queryText.IndexOf(" " + title + " ", StringComparison.Ordinal) >= 0)
+            if (title.Length < queryText.Length - 2 && title.IndexOf(' ') > 0 && queryText.IndexOf(" " + title + " ", StringComparison.Ordinal) >= 0)
             {
                 best = Math.Max(best, TitleInQueryBoost);
             }
 
-            var words = i < e.MatchWords.Length ? e.MatchWords[i] : SmartQuery.SignificantWords(title);
-            var coverage = SmartQuery.TitleWordCoverage(queryWords, words);
-            // One word that covers only part of a title is too weak a signal to act on.
-            if (coverage > 0 && (queryWords.Count >= 2 || coverage >= 1f))
+            // One query word like "dog" would match every title that starts with it.
+            if (queryWords.Count >= 2)
             {
-                // Naming every word typed is the strong part; covering more of the title only adds to it.
-                best = Math.Max(best, TitleWordsBoost * (0.6f + 0.4f * coverage));
+                best = Math.Max(best, ExactTitleBoost * SmartQuery.TitleWordCoverage(queryWords, words));
             }
         }
 
