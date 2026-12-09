@@ -44,7 +44,8 @@ public sealed class RommFavorites
 
         // Keyed by the link's token too, so relinking to another RomM account never shows the
         // previous account's favorites.
-        var token = _source.Accounts?.TokenFor(userId);
+        var link = _source.Accounts?.LinkFor(userId);
+        var token = link?.Token;
         var now = _clock();
         if (_cache.TryGetValue(userId, out var cached) && cached.ExpiresUtc > now && cached.Token == token)
         {
@@ -54,9 +55,10 @@ public sealed class RommFavorites
         HashSet<int> ids;
         try
         {
-            // The captured link's own token: ForUser falls back to the admin's source once a link
-            // is gone, and an unlink mid-lookup must not show the admin's favorites as the user's.
-            var client = ClientFor(token);
+            // The captured link's own server and token: ForUser falls back to the admin's source
+            // once a link is gone, and an unlink mid-lookup must not show the admin's favorites as
+            // the user's. Its own server, so a server change mid-lookup can't carry the token off.
+            var client = ClientFor(link);
             if (client == null)
             {
                 return new HashSet<int>();
@@ -79,7 +81,7 @@ public sealed class RommFavorites
     /// </summary>
     public async Task SetAsync(Guid userId, int romId, bool favorite, CancellationToken cancellationToken)
     {
-        var client = ClientFor(_source.Accounts?.TokenFor(userId));
+        var client = ClientFor(_source.Accounts?.LinkFor(userId));
         if (client == null)
         {
             throw new RommFavoriteException(409, "notLinked");
@@ -105,13 +107,13 @@ public sealed class RommFavorites
         }
     }
 
-    // Built from a token read once, never through ForUser: an unlink landing between the check and
+    // Built from a link read once, never through ForUser: an unlink landing between the check and
     // the call would otherwise fall back to the admin's token and read or edit the admin's favorites.
-    private RommClient? ClientFor(string? token)
-    {
-        var settings = _source.Settings;
-        return token == null || settings == null ? null : _source.ClientFor(settings.BaseUrl, token);
-    }
+    // The link's own server goes with its token, so an admin's server change can't carry it off.
+    private RommClient? ClientFor((string BaseUrl, string Token)? link) =>
+        link is var (baseUrl, token) && !string.IsNullOrEmpty(baseUrl) && !string.IsNullOrEmpty(token)
+            ? _source.ClientFor(baseUrl, token)
+            : null;
 
     /// <summary>Drops a user's cached favorites after a change.</summary>
     public void Forget(Guid userId) => _cache.TryRemove(userId, out _);

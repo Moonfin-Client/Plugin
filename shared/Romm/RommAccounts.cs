@@ -79,6 +79,14 @@ public sealed class RommAccounts
     /// <summary>The user's token for the RomM server configured now, or null.</summary>
     public string? TokenFor(Guid userId) => LinkedAccount(userId, _settings())?.Token;
 
+    /// <summary>
+    /// The user's link for the RomM server configured now, as one pair: the server it was made on
+    /// and its token. A caller that reads them together can't send one server's token to another
+    /// when the admin changes servers mid-request.
+    /// </summary>
+    public (string BaseUrl, string Token)? LinkFor(Guid userId) =>
+        LinkedAccount(userId, _settings()) is { } account ? (account.BaseUrl, account.Token) : null;
+
     /// <summary>The user's link, after asking RomM whether a pending one was approved.</summary>
     public async Task<RommAccountStatus> StatusAsync(Guid userId, CancellationToken cancellationToken)
     {
