@@ -63,6 +63,7 @@ type Companion struct {
 	known     map[[32]byte]known
 	machineID string
 	owner     string
+	access    ownerAccess
 
 	party *partyState
 

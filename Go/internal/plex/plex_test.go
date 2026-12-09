@@ -21,6 +21,7 @@ type fakePlex struct {
 	// metadataCalls counts item lookups. Item 100 is a movie everyone can
 	// play, item 200 an episode only the owner can.
 	metadataCalls atomic.Int32
+	tvCalls       atomic.Int32
 }
 
 func newFakePlex(t *testing.T) *fakePlex {
@@ -78,6 +79,7 @@ func newFakePlex(t *testing.T) *fakePlex {
 		}
 	}))
 	f.tv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.tvCalls.Add(1)
 		token := r.Header.Get("X-Plex-Token")
 		switch {
 		case r.URL.Path == "/api/v2/user" && token == "owner":

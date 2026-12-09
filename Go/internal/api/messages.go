@@ -285,9 +285,10 @@ func (s *Server) handleDeleteMessage(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleBroadcast stores a popup message for everyone. The Jellyfin plugin
-// also pushes it live over the settings stream, which Silo can't carry, so
-// apps see it the next time they load messages.
+// handleBroadcast stores a popup message for everyone and, on a host with
+// push, sends it to their phones. The Jellyfin plugin also sends it live over
+// the settings stream, which Silo can't carry, so apps see it the next time
+// they load messages.
 func (s *Server) handleBroadcast(w http.ResponseWriter, r *http.Request) {
 	if !s.config(r.Context()).EnableSettingsSync {
 		writeError(w, http.StatusServiceUnavailable, "Settings sync is disabled")
@@ -301,9 +302,12 @@ func (s *Server) handleBroadcast(w http.ResponseWriter, r *http.Request) {
 	}
 	msg := serverMessage{Body: text, Delivery: "popup"}
 	msg.sanitize()
-	s.editMessages(w, r, func(list []serverMessage) ([]serverMessage, int, M) {
+	stored := s.editMessages(w, r, func(list []serverMessage) ([]serverMessage, int, M) {
 		msg.ID, msg.CreatedUtc = newMessageID(), time.Now().UTC()
 		msg.CreatedByUserID = strconv.Itoa(callerOf(r).UserID)
 		return append([]serverMessage{msg}, list...), http.StatusOK, M{"Success": true, "Deliveries": 0, "PushTargets": 0}
 	})
+	if stored && s.notify.on {
+		go s.pushServerMessage(context.WithoutCancel(r.Context()), msg)
+	}
 }

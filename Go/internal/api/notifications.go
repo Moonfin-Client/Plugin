@@ -283,7 +283,7 @@ type relayResult struct {
 
 const relayRetryDelay = 2 * time.Second
 
-var retryableRelayStatus = []string{"UNAVAILABLE", "INTERNAL", "network_error", "500", "502", "503", "504"}
+var retryableRelayStatus = []string{"UNAVAILABLE", "INTERNAL", "network_error", "relay unavailable", "500", "502", "503", "504"}
 
 // pushToUser sends a push to each of the account's phones through the relay,
 // forgets the devices the relay says are gone, and reports how each went.
@@ -406,10 +406,12 @@ func relayErrorStatus(err error) string {
 	switch {
 	case err == nil:
 		return "no answer"
-	case errors.As(err, &status):
-		return strconv.Itoa(int(status))
+	case !errors.As(err, &status):
+		return "network_error"
+	case status >= 500 || status == http.StatusTooManyRequests:
+		return "relay unavailable"
 	}
-	return "network_error"
+	return "relay status " + strconv.Itoa(int(status))
 }
 
 // sendRelay posts one push to the relay and returns what it says about each

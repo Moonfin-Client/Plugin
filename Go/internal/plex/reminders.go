@@ -127,8 +127,7 @@ func guidIDs(guids plexGUIDs) (tvdb, tmdb, imdb string) {
 
 // CanSee asks Plex for the item as the account: the owner with the owner's
 // token, and a member with the token the owner's share list holds for them,
-// so their library shares and restrictions apply. A member's token is only
-// used for this one request and never kept.
+// so their library shares and restrictions apply.
 func (c *Companion) CanSee(ctx context.Context, userID int, itemID string) (bool, error) {
 	token, err := c.tokenFor(ctx, userID)
 	if err != nil || token == "" {
@@ -175,22 +174,46 @@ func (c *Companion) tokenFor(ctx context.Context, userID int) (string, error) {
 	if token == "" {
 		return "", nil
 	}
-	ownerID, _, err := c.plexTVUser(ctx, token)
-	if err != nil {
-		return "", err
+	c.mu.Lock()
+	a := c.access
+	c.mu.Unlock()
+	if a.token != token || time.Now().After(a.until) {
+		ownerID, _, err := c.plexTVUser(ctx, token)
+		if err != nil {
+			return "", err
+		}
+		a = ownerAccess{token: token, ownerID: ownerID, until: time.Now().Add(ownerAccessTTL)}
 	}
-	if userID == ownerID {
+	if userID != a.ownerID && a.shares == nil {
+		shares, err := c.shareList(ctx, token)
+		if err != nil {
+			return "", err
+		}
+		a.shares = append([]share{}, shares...)
+	}
+	c.mu.Lock()
+	c.access = a
+	c.mu.Unlock()
+	if userID == a.ownerID {
 		return token, nil
 	}
-	shares, err := c.shareList(ctx, token)
-	if err != nil {
-		return "", err
-	}
-	i := slices.IndexFunc(shares, func(s share) bool { return s.UserID == userID })
+	i := slices.IndexFunc(a.shares, func(s share) bool { return s.UserID == userID })
 	if i < 0 {
 		return "", nil
 	}
-	return shares[i].AccessToken, nil
+	return a.shares[i].AccessToken, nil
+}
+
+// ownerAccessTTL is how long the owner's id and share list are reused, so
+// checking many accounts against many new items asks plex.tv once, not per
+// check. The share list holds members' tokens, so it's only kept in memory.
+const ownerAccessTTL = time.Minute
+
+type ownerAccess struct {
+	token   string
+	ownerID int
+	shares  []share // nil until a member is asked about
+	until   time.Time
 }
 
 type share struct {

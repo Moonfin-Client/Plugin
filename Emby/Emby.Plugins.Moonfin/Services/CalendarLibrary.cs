@@ -185,7 +185,9 @@ namespace Emby.Plugins.Moonfin.Services
                     if (user == null || !item.IsVisibleStandalone(user) || !_store.Remove(match.UserId, match.Reminder.Key!)) continue;
 
                     var message = CalendarReminders.Message(match.Reminder);
-                    var route = "/item/" + EmbyCalendarLibrary.IdOf(item);
+                    // Same id form as the other notifications, so a title that arrives as both a reminder and
+                    // new media is recognized as one.
+                    var route = "/item/" + item.Id.ToString("N");
                     _center.Send(match.UserId, new UserNotification(NotificationCategories.Calendar, message.Title, message.Body, route));
                     _logger.Info("{0}", "calendar: reminder " + match.Reminder.Key + " fired for user " + match.UserId);
                 }

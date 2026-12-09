@@ -17,7 +17,7 @@ import (
 // arrived a minute ago and an older movie three days ago, and a TV library
 // (2) where Breaking Bad S5E14 (200) arrived just now. Only the owner reads
 // the libraries this way.
-func reminderPlex(t *testing.T) *Companion {
+func reminderPlex(t *testing.T) (*Companion, *fakePlex) {
 	f := newFakePlex(t)
 	now := time.Now().Unix()
 	pms := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -42,12 +42,12 @@ func reminderPlex(t *testing.T) *Companion {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c
+	return c, f
 }
 
 func TestArrivalsAreReadAsTheOwner(t *testing.T) {
 	ctx := context.Background()
-	c := reminderPlex(t)
+	c, _ := reminderPlex(t)
 	if got, err := c.RecentArrivals(ctx, time.Now().Add(-24*time.Hour)); got != nil || err != nil {
 		t.Fatalf("before the owner signs in = %v %v", got, err)
 	}
@@ -74,7 +74,7 @@ func TestArrivalsAreReadAsTheOwner(t *testing.T) {
 // what's shared with them, read with the token the share list holds for them.
 func TestCanSeeAsksPlexAsTheAccount(t *testing.T) {
 	ctx := context.Background()
-	c := reminderPlex(t)
+	c, f := reminderPlex(t)
 	if ok, err := c.CanSee(ctx, 1, "200"); ok || err != nil {
 		t.Fatalf("before the owner signs in = %v %v", ok, err)
 	}
@@ -96,10 +96,31 @@ func TestCanSeeAsksPlexAsTheAccount(t *testing.T) {
 			t.Errorf("user %d item %s = %v %v", tc.user, tc.item, got, err)
 		}
 	}
+	// The owner's id and the share list are read once for all five checks.
+	if n := f.tvCalls.Load(); n != 2 {
+		t.Fatalf("plex.tv calls = %d, want 2", n)
+	}
+
+	c.mu.Lock()
+	c.access.until = time.Now().Add(-time.Second)
+	c.mu.Unlock()
+	if ok, err := c.CanSee(ctx, 42, "100"); !ok || err != nil {
+		t.Fatalf("after the minute = %v %v", ok, err)
+	}
+	if n := f.tvCalls.Load(); n != 4 {
+		t.Fatalf("plex.tv calls after the minute = %d, want 4", n)
+	}
+
+	if err := c.saveOwnerToken("someone-else"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := c.CanSee(ctx, 42, "100"); ok {
+		t.Fatal("a new owner token reused the old share list")
+	}
 }
 
 func TestPlexServesRemindersAndTheStream(t *testing.T) {
-	c := reminderPlex(t)
+	c, _ := reminderPlex(t)
 	var _ api.ReminderCatalog = c
 	if _, ping := send(c, withToken("GET", "/Moonfin/Ping", "owner", "")); ping["calendarReminders"] != true {
 		t.Fatalf("ping = %v", ping)

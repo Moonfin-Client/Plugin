@@ -272,11 +272,13 @@ func TestReminderRoutes(t *testing.T) {
 }
 
 // fakeRelay answers like the push relay: every token is delivered except
-// "gone", which FCM no longer knows.
+// "gone", which FCM no longer knows. Each status in fail answers one call
+// before any token is looked at.
 type fakeRelay struct {
 	*httptest.Server
 	mu    sync.Mutex
 	sends []map[string]any
+	fail  []int
 }
 
 func newFakeRelay(t *testing.T) *fakeRelay {
@@ -290,7 +292,15 @@ func newFakeRelay(t *testing.T) *fakeRelay {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		f.mu.Lock()
 		f.sends = append(f.sends, body)
+		status := 0
+		if len(f.fail) > 0 {
+			status, f.fail = f.fail[0], f.fail[1:]
+		}
 		f.mu.Unlock()
+		if status != 0 {
+			w.WriteHeader(status)
+			return
+		}
 		var results []map[string]any
 		for _, tok := range body["tokens"].([]any) {
 			results = append(results, map[string]any{"token": tok, "ok": tok != "gone", "dead": tok == "gone"})
@@ -299,6 +309,12 @@ func newFakeRelay(t *testing.T) *fakeRelay {
 	}))
 	t.Cleanup(f.Close)
 	return f
+}
+
+func (f *fakeRelay) sent() []map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.sends)
 }
 
 // A reminder fires once, for the account that set it, and only when they can
@@ -373,6 +389,62 @@ func TestTurningTheRelayOffStopsPush(t *testing.T) {
 	s.pushToUser(ctx, 3, pushMessage{Title: "Hi", Body: "there", Route: "/"})
 	if sends() != 1 {
 		t.Fatalf("relay off, pushes = %d", sends())
+	}
+}
+
+// A relay that's busy or down gets one more try. A refusal that won't change
+// doesn't.
+func TestABusyRelayIsTriedAgain(t *testing.T) {
+	ctx := context.Background()
+	relay := newFakeRelay(t)
+	s := reminderServer(store.NewMemKV(), &reminderCatalog{})
+	saveConfig(t, s, map[string]any{"PushRelayUrl": relay.URL, "PushRelayAppKey": "relay-key"})
+	call(t, s, userMain, "POST", "/Moonfin/Notifications/Register", `{"token":"phone","deviceId":"d1"}`, nil)
+	sends := func() int { return len(relay.sent()) }
+
+	relay.mu.Lock()
+	relay.fail = []int{http.StatusTooManyRequests}
+	relay.mu.Unlock()
+	if got := s.pushToUser(ctx, 3, pushMessage{Title: "Hi", Body: "there"}); len(got) != 1 || !got[0].OK || sends() != 2 {
+		t.Fatalf("after a 429 = %v, %d sends", got, sends())
+	}
+
+	relay.mu.Lock()
+	relay.fail = []int{http.StatusBadRequest}
+	relay.mu.Unlock()
+	if got := s.pushToUser(ctx, 3, pushMessage{Title: "Hi", Body: "there"}); len(got) != 1 || got[0].OK || got[0].Error != "relay status 400" || sends() != 3 {
+		t.Fatalf("after a 400 = %v, %d sends", got, sends())
+	}
+}
+
+// A broadcast reaches every phone, like the Jellyfin plugin's, but stays out of
+// the history since the messages window already has it.
+func TestABroadcastReachesThePhones(t *testing.T) {
+	relay := newFakeRelay(t)
+	s := reminderServer(store.NewMemKV(), &reminderCatalog{})
+	saveConfig(t, s, map[string]any{"PushRelayUrl": relay.URL, "PushRelayAppKey": "relay-key"})
+	call(t, s, userMain, "POST", "/Moonfin/Notifications/Register", `{"token":"phone","deviceId":"d1"}`, nil)
+	call(t, s, adminMain, "POST", "/Moonfin/Notifications/Register", `{"token":"tablet","deviceId":"d2"}`, nil)
+
+	if code, got := call(t, s, adminMain, "POST", "/Moonfin/Broadcast", `{"message":"Back up in ten minutes"}`, nil); code != 200 || got["Success"] != true {
+		t.Fatalf("broadcast = %d %v", code, got)
+	}
+	var sends []map[string]any
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if sends = relay.sent(); len(sends) == 2 {
+			break
+		}
+	}
+	if len(sends) != 2 {
+		t.Fatalf("pushes = %v", sends)
+	}
+	for _, p := range sends {
+		if p["title"] != "Message from your server" || p["body"] != "Back up in ten minutes" || p["route"] != "messages" {
+			t.Fatalf("push = %v", p)
+		}
+	}
+	if _, h := call(t, s, userMain, "GET", "/Moonfin/Notifications/History", "", nil); len(h["items"].([]any)) != 0 {
+		t.Fatalf("history = %v", h["items"])
 	}
 }
 
