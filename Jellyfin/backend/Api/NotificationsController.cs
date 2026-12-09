@@ -171,6 +171,25 @@ public class NotificationsController : ControllerBase
     }
 
     /// <summary>
+    /// The notifications admins can reword, with the built-in text and the placeholders each one
+    /// takes, for the admin page's editor.
+    /// </summary>
+    [HttpGet("Templates")]
+    [Authorize(Policy = "RequiresElevation")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public IActionResult GetTemplates()
+    {
+        return Ok(Moonfin.Notifications.NotificationTemplates.Defaults.Select(t => new
+        {
+            key = t.Key,
+            label = t.Label,
+            title = t.Title,
+            body = t.Body,
+            placeholders = t.Placeholders
+        }));
+    }
+
+    /// <summary>
     /// Returns the webhook URL and secret an admin should paste into Seerr's webhook agent.
     /// </summary>
     [HttpGet("WebhookInfo")]

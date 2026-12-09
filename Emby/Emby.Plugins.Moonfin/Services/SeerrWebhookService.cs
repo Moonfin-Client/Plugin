@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Logging;
+using Moonfin.Notifications;
 
 namespace Emby.Plugins.Moonfin.Services
 {
@@ -68,10 +70,10 @@ namespace Emby.Plugins.Moonfin.Services
                         HandlePending(payload, sessions);
                         break;
                     case "MEDIA_APPROVED":
-                        HandleRequesterDecision(payload, "MEDIA_APPROVED", "Request approved", "approved", sessions);
+                        HandleRequesterDecision(payload, "MEDIA_APPROVED", "requestApproved", sessions);
                         break;
                     case "MEDIA_DECLINED":
-                        HandleRequesterDecision(payload, "MEDIA_DECLINED", "Request declined", "declined", sessions);
+                        HandleRequesterDecision(payload, "MEDIA_DECLINED", "requestDeclined", sessions);
                         break;
                     case "MEDIA_AVAILABLE":
                         HandleAvailable(payload, sessions);
@@ -83,10 +85,10 @@ namespace Emby.Plugins.Moonfin.Services
                         HandleIssueComment(payload, sessions);
                         break;
                     case "ISSUE_RESOLVED":
-                        HandleIssueStatus(payload, "ISSUE_RESOLVED", "Issue resolved", "resolved", sessions);
+                        HandleIssueStatus(payload, "ISSUE_RESOLVED", "issueResolved", sessions);
                         break;
                     case "ISSUE_REOPENED":
-                        HandleIssueStatus(payload, "ISSUE_REOPENED", "Issue reopened", "reopened", sessions);
+                        HandleIssueStatus(payload, "ISSUE_REOPENED", "issueReopened", sessions);
                         break;
                 }
             }
@@ -100,8 +102,6 @@ namespace Emby.Plugins.Moonfin.Services
 
         private void HandlePending(JsonElement payload, IReadOnlyList<SeerrSession> sessions)
         {
-            var subject = GetString(payload, "subject") ?? "a title";
-            var requester = GetRequester(payload);
             var (tmdbId, _, mediaType) = GetMedia(payload);
             if (string.IsNullOrEmpty(tmdbId))
             {
@@ -110,8 +110,9 @@ namespace Emby.Plugins.Moonfin.Services
             }
 
             var route = $"/seerr/media/{tmdbId}?mediaType={NormalizeMediaType(mediaType)}";
-            var title = "New request";
-            var body = $"{requester ?? "Someone"} requested {subject}";
+            var values = SeerrValues(payload, GetString(payload, "subject") ?? "a title");
+            values["requester"] = GetRequester(payload) ?? "Someone";
+            var (title, body) = Compose("request", values);
 
             var requesterJellyfinId = GetRequesterJellyfinId(payload, sessions);
             var requestId = GetRequestId(payload);
@@ -154,15 +155,17 @@ namespace Emby.Plugins.Moonfin.Services
                 : $"/seerr/media/{tmdbId}?mediaType={NormalizeMediaType(mediaType)}";
 
             var season = GetSeason(payload);
-            var body = season.HasValue
-                ? $"Season {season.Value} of {subject} is now available"
-                : $"{subject} is now available";
+            var values = SeerrValues(payload, subject);
+            values["requester"] = GetRequester(payload);
+            values["season"] = season?.ToString(CultureInfo.InvariantCulture);
+            values["season_label"] = season.HasValue ? $"Season {season.Value}" : null;
+            var (title, body) = Compose("requestAvailable", values);
 
-            Deliver(targetUserId.Value, tmdbId ?? tvdbId ?? subject, "MEDIA_AVAILABLE", "Now available", body, route);
+            Deliver(targetUserId.Value, tmdbId ?? tvdbId ?? subject, "MEDIA_AVAILABLE", title, body, route);
         }
 
         // Approved/declined both notify the original requester, gated by their library-added pref.
-        private void HandleRequesterDecision(JsonElement payload, string notificationType, string title, string verb, IReadOnlyList<SeerrSession> sessions)
+        private void HandleRequesterDecision(JsonElement payload, string notificationType, string templateKey, IReadOnlyList<SeerrSession> sessions)
         {
             var subject = GetString(payload, "subject") ?? "Your request";
             var (tmdbId, tvdbId, mediaType) = GetMedia(payload);
@@ -187,7 +190,9 @@ namespace Emby.Plugins.Moonfin.Services
             }
 
             var route = $"/seerr/media/{tmdbId}?mediaType={NormalizeMediaType(mediaType)}";
-            var body = $"{subject} was {verb}";
+            var values = SeerrValues(payload, subject);
+            values["requester"] = GetRequester(payload);
+            var (title, body) = Compose(templateKey, values);
 
             Deliver(targetUserId.Value, tmdbId ?? tvdbId ?? subject, notificationType, title, body, route);
         }
@@ -196,14 +201,15 @@ namespace Emby.Plugins.Moonfin.Services
         private void HandleIssueCreated(JsonElement payload, IReadOnlyList<SeerrSession> sessions)
         {
             var subject = GetString(payload, "subject") ?? "a title";
-            var reporter = GetIssueReporterName(payload);
-            var body = $"{reporter ?? "Someone"} reported an issue with {subject}";
+            var values = IssueValues(payload, subject);
+            values["reporter"] ??= "Someone";
+            var (title, body) = Compose("issueCreated", values);
 
             NotifyIssueManagers(
                 GetIssueReporterJellyfinId(payload, sessions),
                 GetIssueId(payload) ?? subject,
                 "ISSUE_CREATED",
-                "New issue",
+                title,
                 body,
                 sessions);
         }
@@ -220,11 +226,11 @@ namespace Emby.Plugins.Moonfin.Services
             var commenter = GetCommenterName(payload);
             var commenterJellyfinId = MapSeerrUsername(commenter, sessions);
 
-            var title = "Issue comment";
             var message = GetCommentMessage(payload);
-            var body = string.IsNullOrWhiteSpace(message)
-                ? $"{commenter ?? "Someone"} commented on {subject}"
-                : $"{commenter ?? "Someone"} on {subject}: {Truncate(message!, 120)}";
+            var values = IssueValues(payload, subject);
+            values["commenter"] = commenter ?? "Someone";
+            values["comment"] = string.IsNullOrWhiteSpace(message) ? null : Truncate(message!, 120);
+            var (title, body) = Compose("issueComment", values);
 
             var commenterIsReporter = commenter != null &&
                 string.Equals(commenter, reporter, StringComparison.OrdinalIgnoreCase);
@@ -269,7 +275,7 @@ namespace Emby.Plugins.Moonfin.Services
         }
 
         // Resolved and reopened notify the reporter.
-        private void HandleIssueStatus(JsonElement payload, string notificationType, string title, string verb, IReadOnlyList<SeerrSession> sessions)
+        private void HandleIssueStatus(JsonElement payload, string notificationType, string templateKey, IReadOnlyList<SeerrSession> sessions)
         {
             var subject = GetString(payload, "subject") ?? "Your issue";
             var issueId = GetIssueId(payload);
@@ -287,8 +293,37 @@ namespace Emby.Plugins.Moonfin.Services
             if (!_store.GetPrefs(reporterJellyfinId.Value).NotifyOnIssues)
                 return;
 
-            var body = $"The issue with {subject} was {verb}";
+            var (title, body) = Compose(templateKey, IssueValues(payload, subject));
             Deliver(reporterJellyfinId.Value, issueId ?? subject, notificationType, title, body, IssuesRoute);
+        }
+
+        private static (string Title, string Body) Compose(string key, IReadOnlyDictionary<string, string?> values)
+        {
+            var custom = Plugin.Instance?.Configuration?.NotificationTemplates?
+                .FirstOrDefault(t => string.Equals(t.Key, key, StringComparison.Ordinal));
+            return NotificationTemplates.Render(key, values, custom?.Title, custom?.Body);
+        }
+
+        private static Dictionary<string, string?> SeerrValues(JsonElement payload, string subject)
+        {
+            var (_, _, mediaType) = GetMedia(payload);
+            return new Dictionary<string, string?>
+            {
+                ["subject"] = subject,
+                ["event"] = GetString(payload, "event"),
+                ["message"] = GetString(payload, "message"),
+                ["media_type"] = string.IsNullOrEmpty(mediaType) ? null : NormalizeMediaType(mediaType) == "tv" ? "series" : "movie"
+            };
+        }
+
+        private static Dictionary<string, string?> IssueValues(JsonElement payload, string subject)
+        {
+            var values = SeerrValues(payload, subject);
+            values["reporter"] = GetIssueReporterName(payload);
+            values["issue_type"] = payload.TryGetProperty("issue", out var issue) && issue.ValueKind == JsonValueKind.Object
+                ? GetString(issue, "issue_type")
+                : null;
+            return values;
         }
 
         private void Deliver(Guid userId, string mediaKey, string notificationType, string title, string body, string route, string? requestId = null)

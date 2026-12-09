@@ -32,6 +32,10 @@ namespace Emby.Plugins.Moonfin.Api
     [Authenticated]
     public class TestNotificationRequest : IReturn<object> { }
 
+    [Route("/Moonfin/Notifications/Templates", "GET")]
+    [Authenticated(Roles = "Admin")]
+    public class GetNotificationTemplatesRequest : IReturn<object> { }
+
     [Route("/Moonfin/Notifications/WebhookInfo", "GET")]
     [Authenticated(Roles = "Admin")]
     public class GetWebhookInfoRequest : IReturn<object> { }

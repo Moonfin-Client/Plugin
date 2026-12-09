@@ -71,6 +71,9 @@ namespace Emby.Plugins.Moonfin
         /// <summary>Optional override for the relay app key, for anyone running their own relay. When empty the key stamped into the build is used. Secret: never logged.</summary>
         public string? PushRelayAppKey { get; set; }
 
+        /// <summary>Admin wording for Seerr notifications, by template key. Blank fields keep the built-in text.</summary>
+        public List<NotificationTemplateOverride> NotificationTemplates { get; set; } = new List<NotificationTemplateOverride>();
+
         /// <summary>Effective relay app key: the admin override when set, otherwise whatever this build was stamped with. Returns null when neither is available, meaning the relay isn't usable.</summary>
         public string? GetRelayAppKey()
         {
@@ -362,6 +365,14 @@ namespace Emby.Plugins.Moonfin
 
             return value;
         }
+    }
+
+    /// <summary>An admin's own title and body for one kind of notification.</summary>
+    public class NotificationTemplateOverride
+    {
+        public string Key { get; set; } = string.Empty;
+        public string? Title { get; set; }
+        public string? Body { get; set; }
     }
 
     /// <summary>

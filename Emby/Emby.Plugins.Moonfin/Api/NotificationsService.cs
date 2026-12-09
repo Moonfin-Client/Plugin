@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -118,6 +119,18 @@ namespace Emby.Plugins.Moonfin.Api
                 devicesCount = devices.Count
             });
         }
+
+        // The route limits this to admins. Lists each notification admins can reword, with its
+        // built-in text and placeholders, for the admin page's editor.
+        public object Get(GetNotificationTemplatesRequest request) =>
+            Json(global::Moonfin.Notifications.NotificationTemplates.Defaults.Select(t => new
+            {
+                key = t.Key,
+                label = t.Label,
+                title = t.Title,
+                body = t.Body,
+                placeholders = t.Placeholders
+            }).ToList());
 
         // Admin-only (see route DTO). Returns everything an admin needs to paste Moonfin's
         // webhook into Seerr by hand when auto-provisioning can't run.

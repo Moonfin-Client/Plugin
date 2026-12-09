@@ -2324,6 +2324,18 @@
                                 over the pasted JSON above.
                             </div>
                         </div>
+                        <div class="inputContainer" id="NotificationWordingBlock">
+                            <label class="inputLabel inputLabelUnfocused">Notification Wording</label>
+                            <div class="fieldDescription" style="margin-bottom: 1em;">
+                                Reword any Seerr notification. Leave a field blank to keep the built-in text, shown grayed out.
+                                Placeholders in curly braces take a value, for example <code>{subject}</code>. Wrap optional text in
+                                double square brackets and it's left out when a value inside is empty, for example
+                                <code>[[{season_label} of ]]{subject}</code>. Text is the same for every user, in one language.
+                            </div>
+                            <div id="NotificationTemplateEditor">
+                                <div class="fieldDescription">Loading...</div>
+                            </div>
+                        </div>
                         <div style="background-color: rgba(0, 164, 220, 0.1); border: 1px solid rgba(0, 164, 220, 0.3); border-radius: 10px; padding: 1em 1.5em; margin: 1em 0;">
                             <strong>SSO Proxy:</strong> When Seerr is enabled, Moonfin provides single sign-on.
                             Users authenticate once with their Jellyfin credentials, and the session is stored server-side.
@@ -6790,7 +6802,7 @@
             // hides anything. A hidden parent counts as off and hides its own fields too, so a rule
             // has to come after the rule that hides its parent.
             var FIELD_DEPENDENCIES = [
-                { parent: 'SeerrEnabled', fields: ['SeerrUrl', 'SeerrDisplayName', 'SeerrWebhookBlock', 'DefaultShowSeerrButton', 'DefaultSeerrHeading', 'DefaultSeerrBlockNsfw', 'DefaultSeerrShowMissingCollectionItems', 'DefaultShowSeerrAvailabilityBadges', 'DefaultSeerrBadgeStyle', 'DefaultSeerrDiscoveryList', 'DefaultRadarrCalendarShowCinema', 'DefaultRadarrCalendarShowDigital', 'DefaultRadarrCalendarShowPhysical', 'DefaultRadarrCalendarShowDate', 'DefaultRadarrCalendarHideDownloaded', 'DefaultSonarrCalendarShowDate', 'DefaultSonarrCalendarShowEpisodeInfo', 'DefaultSonarrCalendarHideDownloaded', 'DefaultMergeRadarrSonarrCalendars', 'DefaultSeerrRowsSortBy', 'DefaultSeerrRowsSortOrder'] },
+                { parent: 'SeerrEnabled', fields: ['SeerrUrl', 'SeerrDisplayName', 'SeerrWebhookBlock', 'NotificationWordingBlock', 'DefaultShowSeerrButton', 'DefaultSeerrHeading', 'DefaultSeerrBlockNsfw', 'DefaultSeerrShowMissingCollectionItems', 'DefaultShowSeerrAvailabilityBadges', 'DefaultSeerrBadgeStyle', 'DefaultSeerrDiscoveryList', 'DefaultRadarrCalendarShowCinema', 'DefaultRadarrCalendarShowDigital', 'DefaultRadarrCalendarShowPhysical', 'DefaultRadarrCalendarShowDate', 'DefaultRadarrCalendarHideDownloaded', 'DefaultSonarrCalendarShowDate', 'DefaultSonarrCalendarShowEpisodeInfo', 'DefaultSonarrCalendarHideDownloaded', 'DefaultMergeRadarrSonarrCalendars', 'DefaultSeerrRowsSortBy', 'DefaultSeerrRowsSortOrder'] },
                 { parent: 'SeerrEnabled', off: ['true'], fields: ['DefaultSeerrOffNote'] },
                 { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'ArrInclude4kServers', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
                 { parent: 'StuckDownloadNotify', fields: ['StuckDownloadStalledHours'] },
@@ -12015,6 +12027,7 @@
                     document.querySelector('#PushRelayAppKey').value = config.PushRelayAppKey || '';
                     document.querySelector('#FcmServiceAccountJson').value = config.FcmServiceAccountJson || '';
                     document.querySelector('#FcmServiceAccountPath').value = config.FcmServiceAccountPath || '';
+                    loadNotificationTemplates(config.NotificationTemplates || []);
                     document.querySelector('#MdblistApiKey').value = config.MdblistApiKey || '';
                     document.querySelector('#TmdbApiKey').value = config.TmdbApiKey || '';
                     document.querySelector('#MdblistOfficialListsEnabled').checked = config.MdblistOfficialListsEnabled !== false;
@@ -12901,6 +12914,72 @@
 
 
 
+                // The wording editor is built from the server's own list, so new kinds of
+                // notification show up here without a page change.
+                var notificationTemplatesLoaded = false;
+
+                function loadNotificationTemplates(saved) {
+                    var host = document.querySelector('#NotificationTemplateEditor');
+                    if (!host) {
+                        return;
+                    }
+                    notificationTemplatesLoaded = false;
+                    ApiClient.ajax({
+                        type: 'GET',
+                        url: ApiClient.getUrl('Moonfin/Notifications/Templates'),
+                        dataType: 'json'
+                    }).then(function(templates) {
+                        host.innerHTML = '';
+                        (templates || []).forEach(function(t) {
+                            var mine = saved.filter(function(o) { return o.Key === t.key; })[0] || {};
+                            var block = document.createElement('div');
+                            block.setAttribute('data-template-key', t.key);
+                            block.style.margin = '0 0 1.4em';
+                            var heading = document.createElement('div');
+                            heading.className = 'inputLabel';
+                            heading.style.fontWeight = '600';
+                            heading.textContent = t.label;
+                            block.appendChild(heading);
+                            [['Title', t.title, mine.Title], ['Body', t.body, mine.Body]].forEach(function(field) {
+                                var input = document.createElement('input');
+                                input.type = 'text';
+                                input.className = 'emby-input moonfinTemplate' + field[0];
+                                input.setAttribute('aria-label', t.label + ' ' + field[0].toLowerCase());
+                                input.placeholder = field[1];
+                                input.value = field[2] || '';
+                                input.style.width = '100%';
+                                input.style.marginTop = '0.4em';
+                                block.appendChild(input);
+                            });
+                            var help = document.createElement('div');
+                            help.className = 'fieldDescription';
+                            help.textContent = 'Placeholders: ' + (t.placeholders || []).map(function(p) { return '{' + p + '}'; }).join(' ');
+                            block.appendChild(help);
+                            host.appendChild(block);
+                        });
+                        notificationTemplatesLoaded = true;
+                    }, function() {
+                        host.innerHTML = '<div class="fieldDescription">Couldn\'t load the notification list. Reload the page to try again.</div>';
+                    });
+                }
+
+                // Only non-blank overrides are kept. When the editor never loaded, the saved
+                // wording goes back untouched rather than being wiped.
+                function readNotificationTemplates(saved) {
+                    if (!notificationTemplatesLoaded) {
+                        return saved;
+                    }
+                    var result = [];
+                    document.querySelectorAll('#NotificationTemplateEditor [data-template-key]').forEach(function(block) {
+                        var title = block.querySelector('.moonfinTemplateTitle').value.trim();
+                        var body = block.querySelector('.moonfinTemplateBody').value.trim();
+                        if (title || body) {
+                            result.push({ Key: block.getAttribute('data-template-key'), Title: title || null, Body: body || null });
+                        }
+                    });
+                    return result;
+                }
+
                 function loadWebhookProvisioningStatus() {
                     var note = document.querySelector('#WebhookProvisioningStatus');
                     if (!note) {
@@ -12981,6 +13060,7 @@
                         config.PushRelayAppKey = document.querySelector('#PushRelayAppKey').value || null;
                         config.FcmServiceAccountJson = document.querySelector('#FcmServiceAccountJson').value || null;
                         config.FcmServiceAccountPath = document.querySelector('#FcmServiceAccountPath').value || null;
+                        config.NotificationTemplates = readNotificationTemplates(config.NotificationTemplates || []);
                         // Trim pasted keys so a stray trailing space doesn't break every API call.
                         config.MdblistApiKey = document.querySelector('#MdblistApiKey').value.trim() || null;
                         config.TmdbApiKey = document.querySelector('#TmdbApiKey').value.trim() || null;

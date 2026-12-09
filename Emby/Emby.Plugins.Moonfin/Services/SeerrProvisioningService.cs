@@ -35,6 +35,7 @@ namespace Emby.Plugins.Moonfin.Services
         // when absent), so the stored string is always valid JSON when our parser reads it.
         private const string PayloadTemplate = @"{
     ""notification_type"": ""{{notification_type}}"",
+    ""event"": ""{{event}}"",
     ""subject"": ""{{subject}}"",
     ""message"": ""{{message}}"",
     ""notifyuser_username"": ""{{notifyuser_username}}"",

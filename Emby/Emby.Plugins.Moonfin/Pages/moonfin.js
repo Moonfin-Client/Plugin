@@ -557,7 +557,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     // hides anything. A hidden parent counts as off and hides its own fields too, so a rule
     // has to come after the rule that hides its parent.
     var FIELD_DEPENDENCIES = [
-        { parent: 'SeerrEnabled', fields: ['SeerrUrl', 'SeerrDisplayName', 'SeerrWebhookBlock', 'DefaultShowSeerrButton', 'DefaultSeerrHeading', 'DefaultSeerrBlockNsfw', 'DefaultSeerrShowMissingCollectionItems', 'DefaultShowSeerrAvailabilityBadges', 'DefaultSeerrBadgeStyle', 'DefaultSeerrDiscoveryList', 'DefaultRadarrCalendarShowCinema', 'DefaultRadarrCalendarShowDigital', 'DefaultRadarrCalendarShowPhysical', 'DefaultRadarrCalendarShowDate', 'DefaultRadarrCalendarHideDownloaded', 'DefaultSonarrCalendarShowDate', 'DefaultSonarrCalendarShowEpisodeInfo', 'DefaultSonarrCalendarHideDownloaded', 'DefaultMergeRadarrSonarrCalendars', 'DefaultSeerrRowsSortBy', 'DefaultSeerrRowsSortOrder'] },
+        { parent: 'SeerrEnabled', fields: ['SeerrUrl', 'SeerrDisplayName', 'SeerrWebhookBlock', 'NotificationWordingBlock', 'DefaultShowSeerrButton', 'DefaultSeerrHeading', 'DefaultSeerrBlockNsfw', 'DefaultSeerrShowMissingCollectionItems', 'DefaultShowSeerrAvailabilityBadges', 'DefaultSeerrBadgeStyle', 'DefaultSeerrDiscoveryList', 'DefaultRadarrCalendarShowCinema', 'DefaultRadarrCalendarShowDigital', 'DefaultRadarrCalendarShowPhysical', 'DefaultRadarrCalendarShowDate', 'DefaultRadarrCalendarHideDownloaded', 'DefaultSonarrCalendarShowDate', 'DefaultSonarrCalendarShowEpisodeInfo', 'DefaultSonarrCalendarHideDownloaded', 'DefaultMergeRadarrSonarrCalendars', 'DefaultSeerrRowsSortBy', 'DefaultSeerrRowsSortOrder'] },
         { parent: 'SeerrEnabled', off: ['true'], fields: ['DefaultSeerrOffNote'] },
         { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'ArrInclude4kServers', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
         { parent: 'StuckDownloadNotify', fields: ['StuckDownloadStalledHours'] },
@@ -2861,6 +2861,64 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         });
     }
 
+    // The wording editor is built from the server's own list, so new kinds of notification show up
+    // here without a page change.
+    var notificationTemplatesLoaded = false;
+
+    function loadNotificationTemplates(view, saved) {
+        var host = view.querySelector('#NotificationTemplateEditor');
+        if (!host) return;
+        notificationTemplatesLoaded = false;
+        ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Moonfin/Notifications/Templates'), dataType: 'json' }).then(function (templates) {
+            host.innerHTML = '';
+            (templates || []).forEach(function (t) {
+                var mine = saved.filter(function (o) { return o.Key === t.key; })[0] || {};
+                var block = document.createElement('div');
+                block.setAttribute('data-template-key', t.key);
+                block.style.margin = '0 0 1.4em';
+                var heading = document.createElement('div');
+                heading.className = 'inputLabel';
+                heading.style.fontWeight = '600';
+                heading.textContent = t.label;
+                block.appendChild(heading);
+                [['Title', t.title, mine.Title], ['Body', t.body, mine.Body]].forEach(function (field) {
+                    var input = document.createElement('input');
+                    input.type = 'text';
+                    input.className = 'emby-input moonfinTemplate' + field[0];
+                    input.setAttribute('aria-label', t.label + ' ' + field[0].toLowerCase());
+                    input.placeholder = field[1];
+                    input.value = field[2] || '';
+                    input.style.width = '100%';
+                    input.style.marginTop = '0.4em';
+                    block.appendChild(input);
+                });
+                var help = document.createElement('div');
+                help.className = 'fieldDescription';
+                help.textContent = 'Placeholders: ' + (t.placeholders || []).map(function (p) { return '{' + p + '}'; }).join(' ');
+                block.appendChild(help);
+                host.appendChild(block);
+            });
+            notificationTemplatesLoaded = true;
+        }, function () {
+            host.innerHTML = '<div class="fieldDescription">Couldn\'t load the notification list. Reload the page to try again.</div>';
+        });
+    }
+
+    // Only non-blank overrides are kept. When the editor never loaded, the saved wording goes back
+    // untouched rather than being wiped.
+    function readNotificationTemplates(view, saved) {
+        if (!notificationTemplatesLoaded) return saved;
+        var result = [];
+        Array.prototype.forEach.call(view.querySelectorAll('#NotificationTemplateEditor [data-template-key]'), function (block) {
+            var title = block.querySelector('.moonfinTemplateTitle').value.trim();
+            var body = block.querySelector('.moonfinTemplateBody').value.trim();
+            if (title || body) {
+                result.push({ Key: block.getAttribute('data-template-key'), Title: title || null, Body: body || null });
+            }
+        });
+        return result;
+    }
+
     function loadWebhookProvisioningStatus(view) {
         var note = view.querySelector('#WebhookProvisioningStatus');
         note.textContent = '';
@@ -2940,6 +2998,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             setPosterBadgeRules(view, config.PosterBadgeRules, config.PosterBadgeDefaults);
             view.querySelector('#FcmServiceAccountJson').value = config.FcmServiceAccountJson || '';
             view.querySelector('#FcmServiceAccountPath').value = config.FcmServiceAccountPath || '';
+            loadNotificationTemplates(view, config.NotificationTemplates || []);
             view.querySelector('#PushRelayEnabled').checked = config.PushRelayEnabled !== false;
             view.querySelector('#PushRelayUrl').value = config.PushRelayUrl || '';
             view.querySelector('#PushRelayAppKey').value = config.PushRelayAppKey || '';
@@ -3380,6 +3439,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             config.PosterBadgeDefaults = getPosterBadgeDefaults();
             config.FcmServiceAccountJson = view.querySelector('#FcmServiceAccountJson').value || null;
             config.FcmServiceAccountPath = view.querySelector('#FcmServiceAccountPath').value || null;
+            config.NotificationTemplates = readNotificationTemplates(view, config.NotificationTemplates || []);
             config.PushRelayEnabled = view.querySelector('#PushRelayEnabled').checked;
             config.PushRelayUrl = (view.querySelector('#PushRelayUrl').value || '').trim()
                 || 'https://push.moonfin.io/send';

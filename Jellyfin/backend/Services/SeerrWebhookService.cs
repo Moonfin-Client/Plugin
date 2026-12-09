@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text.Json;
 using Jellyfin.Data.Enums;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Entities;
 using Microsoft.Extensions.Logging;
+using Moonfin.Notifications;
 
 namespace Moonfin.Server.Services;
 
@@ -65,10 +67,10 @@ public class SeerrWebhookService
                     await HandlePendingAsync(payload);
                     break;
                 case "MEDIA_APPROVED":
-                    await HandleRequesterDecisionAsync(payload, "MEDIA_APPROVED", "Request approved", "approved");
+                    await HandleRequesterDecisionAsync(payload, "MEDIA_APPROVED", "requestApproved");
                     break;
                 case "MEDIA_DECLINED":
-                    await HandleRequesterDecisionAsync(payload, "MEDIA_DECLINED", "Request declined", "declined");
+                    await HandleRequesterDecisionAsync(payload, "MEDIA_DECLINED", "requestDeclined");
                     break;
                 case "MEDIA_AVAILABLE":
                     await HandleAvailableAsync(payload);
@@ -80,10 +82,10 @@ public class SeerrWebhookService
                     await HandleIssueCommentAsync(payload);
                     break;
                 case "ISSUE_RESOLVED":
-                    await HandleIssueStatusAsync(payload, "ISSUE_RESOLVED", "Issue resolved", "resolved");
+                    await HandleIssueStatusAsync(payload, "ISSUE_RESOLVED", "issueResolved");
                     break;
                 case "ISSUE_REOPENED":
-                    await HandleIssueStatusAsync(payload, "ISSUE_REOPENED", "Issue reopened", "reopened");
+                    await HandleIssueStatusAsync(payload, "ISSUE_REOPENED", "issueReopened");
                     break;
                 default:
                     _logger.LogDebug("Ignoring Seerr webhook type {Type}", notificationType);
@@ -98,8 +100,6 @@ public class SeerrWebhookService
 
     private Task HandlePendingAsync(JsonElement payload)
     {
-        var subject = GetString(payload, "subject") ?? "a title";
-        var requester = GetRequester(payload);
         var (tmdbId, _, mediaType) = GetMedia(payload);
         if (string.IsNullOrEmpty(tmdbId))
         {
@@ -108,8 +108,9 @@ public class SeerrWebhookService
         }
 
         var route = $"/seerr/media/{tmdbId}?mediaType={NormalizeMediaType(mediaType)}";
-        var title = "New request";
-        var body = $"{requester ?? "Someone"} requested {subject}";
+        var values = SeerrValues(payload, GetString(payload, "subject") ?? "a title");
+        values["requester"] = GetRequester(payload) ?? "Someone";
+        var (title, body) = Compose("request", values);
 
         var requesterJellyfinId = GetRequesterJellyfinId(payload);
         var requestId = GetRequestId(payload);
@@ -156,16 +157,18 @@ public class SeerrWebhookService
             : $"/seerr/media/{tmdbId}?mediaType={NormalizeMediaType(mediaType)}";
 
         var season = GetSeason(payload);
-        var body = season.HasValue
-            ? $"Season {season.Value} of {subject} is now available"
-            : $"{subject} is now available";
+        var values = SeerrValues(payload, subject);
+        values["requester"] = GetRequester(payload);
+        values["season"] = season?.ToString(CultureInfo.InvariantCulture);
+        values["season_label"] = season.HasValue ? $"Season {season.Value}" : null;
+        var (title, body) = Compose("requestAvailable", values);
 
-        Deliver(targetUserId.Value, tmdbId ?? tvdbId ?? subject, "MEDIA_AVAILABLE", "Now available", body, route);
+        Deliver(targetUserId.Value, tmdbId ?? tvdbId ?? subject, "MEDIA_AVAILABLE", title, body, route);
         return Task.CompletedTask;
     }
 
     // Approved/declined both notify the original requester, gated by their library-added pref.
-    private Task HandleRequesterDecisionAsync(JsonElement payload, string notificationType, string title, string verb)
+    private Task HandleRequesterDecisionAsync(JsonElement payload, string notificationType, string templateKey)
     {
         var subject = GetString(payload, "subject") ?? "Your request";
         var (tmdbId, tvdbId, mediaType) = GetMedia(payload);
@@ -190,7 +193,9 @@ public class SeerrWebhookService
         }
 
         var route = $"/seerr/media/{tmdbId}?mediaType={NormalizeMediaType(mediaType)}";
-        var body = $"{subject} was {verb}";
+        var values = SeerrValues(payload, subject);
+        values["requester"] = GetRequester(payload);
+        var (title, body) = Compose(templateKey, values);
 
         Deliver(targetUserId.Value, tmdbId ?? tvdbId ?? subject, notificationType, title, body, route);
         return Task.CompletedTask;
@@ -200,14 +205,15 @@ public class SeerrWebhookService
     private Task HandleIssueCreatedAsync(JsonElement payload)
     {
         var subject = GetString(payload, "subject") ?? "a title";
-        var reporter = GetIssueReporterName(payload);
-        var body = $"{reporter ?? "Someone"} reported an issue with {subject}";
+        var values = IssueValues(payload, subject);
+        values["reporter"] ??= "Someone";
+        var (title, body) = Compose("issueCreated", values);
 
         NotifyIssueManagers(
             GetIssueReporterJellyfinId(payload),
             GetIssueId(payload) ?? subject,
             "ISSUE_CREATED",
-            "New issue",
+            title,
             body);
 
         return Task.CompletedTask;
@@ -225,11 +231,11 @@ public class SeerrWebhookService
         var commenter = GetCommenterName(payload);
         var commenterJellyfinId = _sessionService.GetJellyfinUserForSeerrUsername(commenter);
 
-        var title = "Issue comment";
         var message = GetCommentMessage(payload);
-        var body = string.IsNullOrWhiteSpace(message)
-            ? $"{commenter ?? "Someone"} commented on {subject}"
-            : $"{commenter ?? "Someone"} on {subject}: {Truncate(message, 120)}";
+        var values = IssueValues(payload, subject);
+        values["commenter"] = commenter ?? "Someone";
+        values["comment"] = string.IsNullOrWhiteSpace(message) ? null : Truncate(message, 120);
+        var (title, body) = Compose("issueComment", values);
 
         var commenterIsReporter = commenter != null &&
             string.Equals(commenter, reporter, StringComparison.OrdinalIgnoreCase);
@@ -285,7 +291,7 @@ public class SeerrWebhookService
     }
 
     // Resolved and reopened notify the reporter.
-    private Task HandleIssueStatusAsync(JsonElement payload, string notificationType, string title, string verb)
+    private Task HandleIssueStatusAsync(JsonElement payload, string notificationType, string templateKey)
     {
         var subject = GetString(payload, "subject") ?? "Your issue";
         var issueId = GetIssueId(payload);
@@ -309,9 +315,38 @@ public class SeerrWebhookService
             return Task.CompletedTask;
         }
 
-        var body = $"The issue with {subject} was {verb}";
+        var (title, body) = Compose(templateKey, IssueValues(payload, subject));
         Deliver(reporterJellyfinId.Value, issueId ?? subject, notificationType, title, body, IssuesRoute);
         return Task.CompletedTask;
+    }
+
+    private static (string Title, string Body) Compose(string key, IReadOnlyDictionary<string, string?> values)
+    {
+        var custom = MoonfinPlugin.Instance?.Configuration?.NotificationTemplates?
+            .FirstOrDefault(t => string.Equals(t.Key, key, StringComparison.Ordinal));
+        return NotificationTemplates.Render(key, values, custom?.Title, custom?.Body);
+    }
+
+    private static Dictionary<string, string?> SeerrValues(JsonElement payload, string subject)
+    {
+        var (_, _, mediaType) = GetMedia(payload);
+        return new Dictionary<string, string?>
+        {
+            ["subject"] = subject,
+            ["event"] = GetString(payload, "event"),
+            ["message"] = GetString(payload, "message"),
+            ["media_type"] = string.IsNullOrEmpty(mediaType) ? null : NormalizeMediaType(mediaType) == "tv" ? "series" : "movie"
+        };
+    }
+
+    private static Dictionary<string, string?> IssueValues(JsonElement payload, string subject)
+    {
+        var values = SeerrValues(payload, subject);
+        values["reporter"] = GetIssueReporterName(payload);
+        values["issue_type"] = payload.TryGetProperty("issue", out var issue) && issue.ValueKind == JsonValueKind.Object
+            ? GetString(issue, "issue_type")
+            : null;
+        return values;
     }
 
     private void Deliver(Guid userId, string mediaKey, string notificationType, string title, string body, string route, string? requestId = null)

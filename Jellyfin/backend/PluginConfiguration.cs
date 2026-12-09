@@ -364,6 +364,9 @@ public class PluginConfiguration : BasePluginConfiguration, IGamesConfig
     /// </summary>
     public string? PushRelayAppKey { get; set; }
 
+    /// <summary>Admin wording for Seerr notifications, by template key. Blank fields keep the built-in text.</summary>
+    public List<NotificationTemplateOverride> NotificationTemplates { get; set; } = new();
+
     /// <summary>
     /// Effective relay app key: the admin override when set, otherwise whatever this build was
     /// stamped with. Returns null when neither is available, meaning the relay isn't usable.
@@ -606,6 +609,16 @@ public class PluginConfiguration : BasePluginConfiguration, IGamesConfig
 
         return value;
     }
+}
+
+/// <summary>An admin's own title and body for one kind of notification.</summary>
+public class NotificationTemplateOverride
+{
+    public string Key { get; set; } = string.Empty;
+
+    public string? Title { get; set; }
+
+    public string? Body { get; set; }
 }
 
 /// <summary>

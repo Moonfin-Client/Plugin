@@ -2562,6 +2562,18 @@
                                 </button>
                             </div>
                         </div>
+                        <div class="inputContainer" id="NotificationWordingBlock">
+                            <label class="inputLabel inputLabelUnfocused">Notification Wording</label>
+                            <div class="fieldDescription" style="margin-bottom: 1em;">
+                                Reword any Seerr notification. Leave a field blank to keep the built-in text, shown grayed out.
+                                Placeholders in curly braces take a value, for example <code>{subject}</code>. Wrap optional text in
+                                double square brackets and it's left out when a value inside is empty, for example
+                                <code>[[{season_label} of ]]{subject}</code>. Text is the same for every user, in one language.
+                            </div>
+                            <div id="NotificationTemplateEditor">
+                                <div class="fieldDescription">Loading...</div>
+                            </div>
+                        </div>
                         <div style="background-color: rgba(0, 164, 220, 0.1); border: 1px solid rgba(0, 164, 220, 0.3); border-radius: 10px; padding: 1em 1.5em; margin: 1em 0;">
                             <strong>SSO Proxy:</strong> When Seerr is enabled, Moonfin provides single sign-on.
                             Users authenticate once with their Emby credentials, and the session is stored server-side.
