@@ -460,7 +460,8 @@ const (
 	rommMaxAge     = 5 * time.Minute
 	rommRetryAfter = 30 * time.Second
 	rommFirstWait  = 10 * time.Second
-	rommLoadLimit  = 2 * time.Minute
+	rommLoadLimit  = 15 * time.Minute // a 72,000-game library is ~145 pages; each request has its own limit
+	rommCallLimit  = 2 * time.Minute
 )
 
 // gamesHTTP has no overall timeout, since it streams whole ROMs. Each JSON
@@ -601,6 +602,9 @@ var errNotRomm = errors.New("that address answered, but not like a RomM server")
 // rommGet reads one JSON answer. RomM takes its token only as a bearer
 // header, never in the URL.
 func rommGet(ctx context.Context, set rommSettings, pathAndQuery string, authorize bool, out any) error {
+	// Bounds the body too, so a RomM that stalls mid-answer can't hold a long load.
+	ctx, cancel := context.WithTimeout(ctx, rommCallLimit)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, set.url+pathAndQuery, nil)
 	if err != nil {
 		return err
