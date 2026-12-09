@@ -35,7 +35,7 @@
                 'Defaults for Users',
                 'Notification Wording'
             ],
-            hiddenFields: ['DefaultWatchPartyService', 'DefaultShowFriendsButton', 'DefaultWatchPartyChatOverlay', 'DefaultWatchPartyAlerts', 'DefaultShowLiveTvButton', 'DefaultLiveTvChannelSortBy', 'DefaultEpgMobileView', 'DefaultSeerrOffNote',
+            hiddenFields: ['DefaultKidsModeShowIds', 'DefaultKidsModeMovieIds', 'DefaultKidsModeGameIds', 'DefaultKidsModeGrownUps', 'DefaultWatchPartyService', 'DefaultShowFriendsButton', 'DefaultWatchPartyChatOverlay', 'DefaultWatchPartyAlerts', 'DefaultShowLiveTvButton', 'DefaultLiveTvChannelSortBy', 'DefaultEpgMobileView', 'DefaultSeerrOffNote',
                 'DefaultShowCalendarButton', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll'],
             unsupported: {
                 'IMDb Charts': 'Not supported on Silo yet. These settings do nothing on Silo for now.',
@@ -59,7 +59,7 @@
             sessionEnded: 'You’re signed out of Moonbase. Sign in again with your Plex account. Changes you tried to save are kept and come back when you do.',
             signInUrl: 'admin/signin',
             hidden: ['Active Downloads', 'Live TV Recordings', 'Studio Logos', 'Stuck downloads'],
-            hiddenFields: ['DefaultWatchPartyService', 'DefaultShowFriendsButton', 'EnableSocketRelay', 'FcmServiceAccountJson', 'FcmServiceAccountPath', 'DefaultDetailsBackdropShuffle', 'DefaultDetailsBackdropIntervalMs', 'ArrInclude4kServers', 'SmartSearchEpisodes',
+            hiddenFields: ['DefaultKidsModeShowIds', 'DefaultKidsModeMovieIds', 'DefaultWatchPartyService', 'DefaultShowFriendsButton', 'EnableSocketRelay', 'FcmServiceAccountJson', 'FcmServiceAccountPath', 'DefaultDetailsBackdropShuffle', 'DefaultDetailsBackdropIntervalMs', 'ArrInclude4kServers', 'SmartSearchEpisodes',
                 'DefaultNotifyOnRecordings'],
             unsupported: {
                 'Connecting to this server': 'Moonbase for Plex serves Moonfin Web at /Moonfin/Web/ on its own port, 32500 by default. With Default Server URL empty, the app offers the Plex address Moonbase uses.',

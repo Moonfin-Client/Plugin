@@ -555,6 +555,20 @@ public class MoonfinSettingsProfile
     [JsonPropertyName("recommendationsApplyParentalRatingCap")]
     public bool? RecommendationsApplyParentalRatingCap { get; set; }
 
+    // What Kids Mode's My Shows, My Movies and My Games offer. Admins pick them, and the apps only read them.
+    [JsonPropertyName("kidsModeShowIds")]
+    public List<string>? KidsModeShowIds { get; set; }
+
+    [JsonPropertyName("kidsModeMovieIds")]
+    public List<string>? KidsModeMovieIds { get; set; }
+
+    [JsonPropertyName("kidsModeGameIds")]
+    public List<string>? KidsModeGameIds { get; set; }
+
+    // Who a child in Kids Mode can ask to leave it, each with what the child calls them.
+    [JsonPropertyName("kidsModeGrownUps")]
+    public List<Moonfin.Notifications.KidsGrownUp>? KidsModeGrownUps { get; set; }
+
     // Screensaver. The admin config page already reads and writes screensaverMode, so
     // without this property the admin's choice was discarded on every save.
 

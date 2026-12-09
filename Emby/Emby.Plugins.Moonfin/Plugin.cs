@@ -66,6 +66,7 @@ namespace Emby.Plugins.Moonfin
         public FcmSender? FcmSender { get; private set; }
         public PushDeliveryService? PushDelivery { get; private set; }
         public NotificationCenter? Notifications { get; private set; }
+        public global::Moonfin.Notifications.KidsAskStore KidsAsks { get; } = new global::Moonfin.Notifications.KidsAskStore();
         public SeerrWebhookService? SeerrWebhook { get; private set; }
         public SeerrProvisioningService? SeerrProvisioning { get; private set; }
         public AnimeMarkerDiagnosticLog? AnimeMarkerDiagnostics { get; private set; }

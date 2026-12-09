@@ -31,6 +31,7 @@ public static class NotificationCategories
     public const string RecordingFailed = "recordingFailed";
     public const string Test = "test";
     public const string QuietSummary = "quietSummary";
+    public const string KidsAsk = "kidsAsk";
 
     // The app creates these channels. "seerr_notifications" is the manifest default, so an older
     // app that lacks a channel still shows the push there.
@@ -39,7 +40,7 @@ public static class NotificationCategories
     /// <summary>The Android notification channel a category is posted to.</summary>
     public static string ChannelFor(string? category) => category switch
     {
-        Request or RequestFailed or RequestAutoApproved => "moonfin_requests",
+        Request or RequestFailed or RequestAutoApproved or KidsAsk => "moonfin_requests",
         RequestApproved or RequestDeclined or RequestAvailable or StuckDownload => "moonfin_request_updates",
         IssueCreated or IssueComment or IssueResolved or IssueReopened => "moonfin_issues",
         NewMedia or NewMediaSummary => "moonfin_new_media",

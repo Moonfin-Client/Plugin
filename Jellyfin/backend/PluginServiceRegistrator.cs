@@ -42,6 +42,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<RelaySender>();
         serviceCollection.AddSingleton<PushDeliveryService>();
         serviceCollection.AddSingleton<NotificationCenter>();
+        serviceCollection.AddSingleton<Moonfin.Notifications.KidsAskStore>();
         serviceCollection.AddSingleton<SeerrWebhookService>();
         serviceCollection.AddSingleton<SeerrProvisioningService>();
         serviceCollection.AddSingleton<MdbListCacheService>();

@@ -39,6 +39,7 @@ const (
 	catMessage             = "message"
 	catTest                = "test"
 	catQuietSummary        = "quietSummary"
+	catKidsAsk             = "kidsAsk"
 )
 
 // channelFor is the Android channel a category is posted to. The app creates
@@ -46,7 +47,7 @@ const (
 // still shows the push there.
 func channelFor(category string) string {
 	switch category {
-	case catRequest, catRequestFailed, catRequestAutoApproved:
+	case catRequest, catRequestFailed, catRequestAutoApproved, catKidsAsk:
 		return "moonfin_requests"
 	case catRequestApproved, catRequestDeclined, catRequestAvailable:
 		return "moonfin_request_updates"
@@ -571,6 +572,9 @@ func (s *Server) notifyCenterRoutes() {
 	m.HandleFunc("POST /Moonfin/Notifications/History/Read", s.user(s.handleReadHistory))
 	m.HandleFunc("DELETE /Moonfin/Notifications/History", s.user(s.handleClearHistory))
 	m.HandleFunc("GET /Moonfin/Notifications/Templates", s.admin(s.handleNotifyTemplates))
+	m.HandleFunc("POST /Moonfin/Notifications/KidsAsk", s.user(s.handleOpenKidsAsk))
+	m.HandleFunc("GET /Moonfin/Notifications/KidsAsk/{id}", s.user(s.handleGetKidsAsk))
+	m.HandleFunc("POST /Moonfin/Notifications/KidsAsk/{id}", s.user(s.handleAnswerKidsAsk))
 	go s.releaseHeldLoop()
 }
 

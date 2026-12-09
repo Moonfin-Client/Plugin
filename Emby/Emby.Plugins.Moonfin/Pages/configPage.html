@@ -2932,6 +2932,33 @@
                                 </select>
                                 <div class="fieldDescription">Filter recommendations to not exceed the current item's age rating.</div>
                             </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultKidsModeShowSearch">Kids Mode Shows</label>
+                                <input type="search" id="DefaultKidsModeShowSearch" class="homeCustomListInput" placeholder="Search shows" autocomplete="off" aria-controls="DefaultKidsModeShowIds" />
+                                <div id="DefaultKidsModeShowIds" style="max-height:280px;overflow-y:auto;border:1px solid rgba(128,128,128,0.2);border-radius:4px;padding:4px;margin-top:6px;"></div>
+                                <div class="fieldDescription" id="DefaultKidsModeShowCount" aria-live="polite"></div>
+                                <div class="fieldDescription">The shows a child sees on My Shows in Kids Mode, the most watched first. With none picked, it shows every show their account can see.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultKidsModeMovieSearch">Kids Mode Movies</label>
+                                <input type="search" id="DefaultKidsModeMovieSearch" class="homeCustomListInput" placeholder="Search movies" autocomplete="off" aria-controls="DefaultKidsModeMovieIds" />
+                                <div id="DefaultKidsModeMovieIds" style="max-height:280px;overflow-y:auto;border:1px solid rgba(128,128,128,0.2);border-radius:4px;padding:4px;margin-top:6px;"></div>
+                                <div class="fieldDescription" id="DefaultKidsModeMovieCount" aria-live="polite"></div>
+                                <div class="fieldDescription">The movies a child sees on My Movies in Kids Mode, the most watched first. With none picked, it shows every movie their account can see.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultKidsModeGameSearch">Kids Mode Games</label>
+                                <input type="search" id="DefaultKidsModeGameSearch" class="homeCustomListInput" placeholder="Search games" autocomplete="off" aria-controls="DefaultKidsModeGameIds" />
+                                <div id="DefaultKidsModeGameIds" style="max-height:280px;overflow-y:auto;border:1px solid rgba(128,128,128,0.2);border-radius:4px;padding:4px;margin-top:6px;"></div>
+                                <div class="fieldDescription" id="DefaultKidsModeGameCount" aria-live="polite"></div>
+                                <div class="fieldDescription">The games a child sees on My Games in Kids Mode. With none picked, it shows every game in the game libraries they can open. A child with no game library never sees My Games.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultKidsModeGrownUps">Kids Mode Grown-ups</label>
+                                <div id="DefaultKidsModeGrownUps" style="max-height:280px;overflow-y:auto;border:1px solid rgba(128,128,128,0.2);border-radius:4px;padding:4px;margin-top:6px;"></div>
+                                <datalist id="KidsGrownUpTitles"><option value="Mom"><option value="Dad"><option value="Grandma"><option value="Grandpa"><option value="Granny"><option value="Papa"><option value="Aunt"><option value="Uncle"><option value="Tia"><option value="Tio"></datalist>
+                                <div class="fieldDescription">Who a child in Kids Mode can ask to leave it. Each one gets an Approve or Deny notification, and the child sees their titles, like Ask Mom or Dad.</div>
+                            </div>
                         </div>
 
                         <div class="defaultsSubtabPanel" data-subtab="general">

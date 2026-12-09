@@ -106,6 +106,7 @@ type Server struct {
 
 	notify      notifier
 	center      notifyCenter
+	kidsAsks    kidsAskStore
 	webhook     seerrProvisioner
 	remindersMu sync.Mutex
 	anime       *animeMarkers

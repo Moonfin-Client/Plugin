@@ -765,6 +765,169 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         });
     }
 
+    // The pickers behind Kids Mode's My Shows, My Movies and My Games. Each fetch resolves to rows of id, name, meta and poster, and a null poster leaves the art out.
+    var KIDS_PICKERS = [
+        { key: 'kidsModeShowIds', id: 'DefaultKidsModeShow', noun: 'show', row: 'kidsShowRow', cb: 'adminKidsShowCb', fetch: function () { return kidsItemRows('Series'); } },
+        { key: 'kidsModeMovieIds', id: 'DefaultKidsModeMovie', noun: 'movie', row: 'kidsMovieRow', cb: 'adminKidsMovieCb', fetch: function () { return kidsItemRows('Movie'); } },
+        { key: 'kidsModeGameIds', id: 'DefaultKidsModeGame', noun: 'game', row: 'kidsGameRow', cb: 'adminKidsGameCb', fetch: kidsGameRows }
+    ];
+
+    function filterKidsPicker(view, p) {
+        var list = view.querySelector('#' + p.id + 'Ids');
+        var term = (view.querySelector('#' + p.id + 'Search').value || '').trim().toLowerCase();
+        var rows = list.querySelectorAll('.' + p.row);
+        var visible = Array.prototype.filter.call(rows, function (row) {
+            var match = !term || row.dataset.name.indexOf(term) !== -1;
+            row.style.display = match ? 'flex' : 'none';
+            return match;
+        });
+        var all = list.querySelector('.kidsSelectAllCb');
+        if (all) {
+            all.disabled = !visible.length;
+            all.checked = visible.length > 0 && visible.every(function (row) { return row.querySelector('.' + p.cb).checked; });
+        }
+        var picked = list.querySelectorAll('.' + p.cb + ':checked').length;
+        view.querySelector('#' + p.id + 'Count').textContent = rows.length
+            ? (picked ? plural(picked, p.noun) + ' picked.' : noKidsPickText(p.noun))
+            : '';
+    }
+
+    // An empty pick only means everything at the bottom of the chain. Anywhere else it follows the next layer up.
+    function noKidsPickText(noun) {
+        if (defaultsState.active !== 'global') return 'None picked here, so it follows ' + (defaultsState.user ? 'All devices' : 'Global') + '.';
+        return defaultsState.user ? 'None picked here, so it follows the defaults for everyone.' : 'None picked, so every ' + noun + ' counts.';
+    }
+
+    function kidsItemRows(type) {
+        var serverUrl = ApiClient.serverAddress ? ApiClient.serverAddress() : '';
+        var userId = ApiClient.getCurrentUserId();
+        return ApiClient.getItems(userId, {
+            includeItemTypes: type,
+            sortBy: 'SortName',
+            sortOrder: 'Ascending',
+            recursive: true,
+            fields: 'ProductionYear,OfficialRating',
+            imageTypeLimit: 1,
+            enableImageTypes: 'Primary'
+        }).then(function (result) {
+            return (result.Items || []).map(function (item) {
+                return {
+                    id: item.Id,
+                    name: item.Name,
+                    meta: [item.ProductionYear, item.OfficialRating].filter(Boolean).join(', '),
+                    poster: item.ImageTags && item.ImageTags.Primary
+                        ? serverUrl + '/Items/' + item.Id + '/Images/Primary?maxWidth=40&quality=80&tag=' + item.ImageTags.Primary
+                        : ''
+                };
+            });
+        });
+    }
+
+    // Every game in every game library, by title. A library that fails to answer just adds none.
+    function kidsGameRows() {
+        var serverUrl = ApiClient.serverAddress ? ApiClient.serverAddress() : '';
+        function getJson(path) {
+            return fetch(serverUrl + path, { headers: moonfinAuthHeaders() }).then(function (r) {
+                if (!r.ok) throw new Error(r.status);
+                return r.json();
+            });
+        }
+        return getJson('/Moonfin/Games/Libraries').then(function (libraries) {
+            return Promise.all((libraries || []).map(function (library) {
+                return getJson('/Moonfin/Games/' + encodeURIComponent(library.id) + '/Games').catch(function () { return []; });
+            }));
+        }).then(function (lists) {
+            var seen = {};
+            return [].concat.apply([], lists).filter(function (game) {
+                return !seen[game.id] && (seen[game.id] = true);
+            }).sort(function (a, b) {
+                return (a.title || '').localeCompare(b.title || '');
+            }).map(function (game) {
+                return { id: game.id, name: game.title, meta: game.system, poster: null };
+            });
+        });
+    }
+
+    // Every row the admin can see, the picked ones first, so a long library still opens on the pick.
+    function loadKidsPicker(view, p, selectedIds) {
+        var list = view.querySelector('#' + p.id + 'Ids');
+        var search = view.querySelector('#' + p.id + 'Search');
+        if (!list) return;
+        if (search.dataset.bound !== 'true') {
+            search.dataset.bound = 'true';
+            search.addEventListener('input', function () { filterKidsPicker(view, p); });
+            search.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
+            list.addEventListener('change', function (e) {
+                if (e.target.classList.contains('kidsSelectAllCb')) {
+                    Array.prototype.forEach.call(list.querySelectorAll('.' + p.row), function (row) {
+                        if (row.style.display !== 'none') row.querySelector('.' + p.cb).checked = e.target.checked;
+                    });
+                }
+                filterKidsPicker(view, p);
+            });
+        }
+        list.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Loading...</div>';
+        filterKidsPicker(view, p);
+        var generation = defaultsState.generation;
+        p.fetch().catch(function () { return []; }).then(function (rows) {
+            if (generation !== defaultsState.generation) return;
+            var picked = Object.create(null);
+            selectedIds.forEach(function (id) { picked[id] = true; });
+            rows.sort(function (a, b) { return !!picked[b.id] - !!picked[a.id]; });
+            if (rows.length === 0) {
+                list.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">No ' + p.noun + 's found.</div>';
+                return;
+            }
+            list.innerHTML = '<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:4px;cursor:pointer;font-size:0.9em;border-bottom:1px solid rgba(128,128,128,0.2);">' +
+                '<input type="checkbox" class="kidsSelectAllCb" style="accent-color:#00a4dc;width:16px;height:16px;">Select all</label>' +
+                rows.map(function (row) {
+                    var isChecked = !!picked[row.id];
+                    var art = row.poster == null ? ''
+                        : row.poster ? '<img loading="lazy" alt="" src="' + row.poster + '" style="width:32px;height:48px;border-radius:3px;object-fit:cover;">'
+                        : '<div style="width:32px;height:48px;border-radius:3px;background:rgba(128,128,128,0.08);"></div>';
+                    return '<label class="' + p.row + '" data-name="' + esc((row.name || '').toLowerCase()) + '" style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:4px;cursor:pointer;">' +
+                        '<input type="checkbox" class="' + p.cb + '" data-id="' + esc(row.id) + '"' + (isChecked ? ' checked' : '') + ' style="accent-color:#00a4dc;width:16px;height:16px;">' + art +
+                        '<div style="flex:1;min-width:0;"><div style="font-size:0.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(row.name || 'Untitled') + '</div>' +
+                        '<div style="font-size:0.78em;color:rgba(128,128,128,0.8);">' + esc(row.meta) + '</div></div></label>';
+                }).join('');
+            filterKidsPicker(view, p);
+            defaultsPickerLoaded(view);
+        });
+    }
+
+    // Every user but the child being edited, with a title the child knows them by. Typing a title picks the row.
+    function loadKidsGrownUps(view, picked) {
+        var picker = view.querySelector('#DefaultKidsModeGrownUps');
+        if (!picker || !ApiClient.getUsers) return;
+        if (picker.dataset.bound !== 'true') {
+            picker.dataset.bound = 'true';
+            picker.addEventListener('input', function (e) {
+                var row = e.target.classList.contains('kidsGrownUpTitle') && e.target.closest('.kidsGrownUpRow');
+                if (row && e.target.value.trim()) row.querySelector('.adminKidsGrownUpCb').checked = true;
+            });
+        }
+        picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Loading...</div>';
+        var generation = defaultsState.generation;
+        var child = defaultsState.user && defaultsState.user.id;
+        ApiClient.getUsers().then(function (users) {
+            if (generation !== defaultsState.generation) return;
+            users = (users || []).filter(function (u) { return u.Id !== child; });
+            if (users.length === 0) {
+                picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">No other users.</div>';
+                return;
+            }
+            picker.innerHTML = users.map(function (user) {
+                var mine = picked.filter(function (g) { return g.userId === user.Id; })[0];
+                return '<div class="kidsGrownUpRow" data-id="' + esc(user.Id) + '" data-name="' + esc(user.Name || '') + '" style="display:flex;align-items:center;gap:8px;padding:6px 8px;">' +
+                    '<input type="checkbox" class="adminKidsGrownUpCb" aria-label="' + esc(user.Name || 'User') + '"' + (mine ? ' checked' : '') + ' style="accent-color:#00a4dc;width:16px;height:16px;">' +
+                    '<div style="flex:1;min-width:0;font-size:0.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(user.Name || 'User') + '</div>' +
+                    '<input type="text" class="homeCustomListInput kidsGrownUpTitle" list="KidsGrownUpTitles" maxlength="40" placeholder="Title, like Mom" aria-label="Title for ' + esc(user.Name || 'User') + '" value="' + esc(mine ? mine.title : '') + '" style="width:12em;">' +
+                    '</div>';
+            }).join('');
+            defaultsPickerLoaded(view);
+        });
+    }
+
     function loadAdminLibraryPicker(view, selectedIds) {
         var picker = view.querySelector('#DefaultLibraryPicker');
         if (!picker) return;
@@ -3389,6 +3552,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
         loadAdminLibraryPicker(view, defaults.mediaBarLibraryIds || []);
         loadAdminCollectionPicker(view, defaults.mediaBarCollectionIds || []);
+        KIDS_PICKERS.forEach(function (p) { loadKidsPicker(view, p, defaults[p.key] || []); });
+        loadKidsGrownUps(view, defaults.kidsModeGrownUps || []);
         applyFieldDependencies(view);
         afterDefaultsPopulated(view, defaults);
     }
@@ -3670,6 +3835,19 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.replaceSkipOutroWithNextUp = getNullableBoolSelect(view, '#DefaultReplaceSkipOutroWithNextUp');
         d.cinemaModeEpisodesEnabled = getNullableBoolSelect(view, '#DefaultCinemaModeEpisodesEnabled');
 
+        if (view.querySelector('#DefaultKidsModeGrownUps .adminKidsGrownUpCb')) {
+            var grownUps = Array.prototype.filter.call(view.querySelectorAll('#DefaultKidsModeGrownUps .kidsGrownUpRow'), function (row) {
+                return row.querySelector('.adminKidsGrownUpCb').checked;
+            }).map(function (row) {
+                return { userId: row.dataset.id, title: row.querySelector('.kidsGrownUpTitle').value.trim() || row.dataset.name };
+            });
+            d.kidsModeGrownUps = grownUps.length > 0 ? grownUps : null;
+        }
+        KIDS_PICKERS.forEach(function (p) {
+            if (!view.querySelector('#' + p.id + 'Ids .' + p.cb)) return;
+            var ids = Array.prototype.slice.call(view.querySelectorAll('#' + p.id + 'Ids .' + p.cb + ':checked')).map(function (cb) { return cb.dataset.id; });
+            d[p.key] = ids.length > 0 ? ids : null;
+        });
         if (view.querySelector('#DefaultCollectionPicker .adminCollectionCb')) {
             var collectionIds = Array.prototype.slice.call(view.querySelectorAll('#DefaultCollectionPicker .adminCollectionCb:checked')).map(function (cb) { return cb.dataset.id; });
             d.mediaBarCollectionIds = collectionIds.length > 0 ? collectionIds : null;
