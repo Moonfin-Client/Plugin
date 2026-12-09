@@ -2434,6 +2434,10 @@
                             <svg class="moonfinNavIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5S10.5 3.17 10.5 4v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>
                             <span class="moonfinNavText"><span class="moonfinNavLabel">Messages</span><span class="moonfinNavSub">News for your users</span></span>
                         </button>
+                        <button type="button" class="moonfinNavItem" data-tab="notifications">
+                            <svg class="moonfinNavIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.58 4.08L6.15 2.65C3.75 4.48 2.17 7.3 2.03 10.5h2c.15-2.65 1.51-4.97 3.55-6.42zm12.39 6.42h2c-.15-3.2-1.73-6.02-4.12-7.85l-1.42 1.43c2.02 1.45 3.39 3.77 3.54 6.42zM18 11c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2v-5zm-6 11c.14 0 .27-.01.4-.04.65-.14 1.18-.58 1.44-1.18.1-.24.15-.5.15-.78h-4c.01 1.1.9 2 2.01 2z"/></svg>
+                            <span class="moonfinNavText"><span class="moonfinNavLabel">Notifications</span><span class="moonfinNavSub">Push, defaults &amp; wording</span></span>
+                        </button>
                         <button type="button" class="moonfinNavItem" data-tab="accounts">
                             <svg class="moonfinNavIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
                             <span class="moonfinNavText"><span class="moonfinNavLabel">Accounts</span><span class="moonfinNavSub">Server PINs</span></span>
@@ -2560,18 +2564,6 @@
                                 <button is="emby-button" type="button" id="ReprovisionWebhookBtn" class="raised" style="margin-top: 8px;">
                                     Re-provision webhook
                                 </button>
-                            </div>
-                        </div>
-                        <div class="inputContainer" id="NotificationWordingBlock">
-                            <label class="inputLabel inputLabelUnfocused">Notification Wording</label>
-                            <div class="fieldDescription" style="margin-bottom: 1em;">
-                                Reword any Seerr notification. Leave a field blank to keep the built-in text, shown grayed out.
-                                Placeholders in curly braces take a value, for example <code>{subject}</code>. Wrap optional text in
-                                double square brackets and it's left out when a value inside is empty, for example
-                                <code>[[{season_label} of ]]{subject}</code>. Text is the same for every user, in one language.
-                            </div>
-                            <div id="NotificationTemplateEditor">
-                                <div class="fieldDescription">Loading...</div>
                             </div>
                         </div>
                         <div style="background-color: rgba(0, 164, 220, 0.1); border: 1px solid rgba(0, 164, 220, 0.3); border-radius: 10px; padding: 1em 1.5em; margin: 1em 0;">
@@ -2729,52 +2721,6 @@
                             <input type="number" id="StudioLogosMaxAgeDays" is="emby-input" min="1" max="365" step="1" />
                             <div class="fieldDescription">
                                 Logos older than this are re-fetched (default 30).
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="verticalSection">
-                        <h3 class="sectionTitle">Push Notifications (Optional)</h3>
-                        <div class="inputContainer">
-                            <label class="inputLabel inputLabelUnfocused" for="FcmServiceAccountJson">Firebase Service Account JSON</label>
-                            <textarea id="FcmServiceAccountJson" is="emby-textarea" rows="4" placeholder="Paste the full service-account JSON to send push directly via FCM"></textarea>
-                            <div class="fieldDescription">
-                                Optional. Paste a Firebase service-account JSON to send Seerr push notifications directly
-                                through FCM from this server. Leave empty to use the hosted Moonfin push relay instead.
-                                Secret: never logged.
-                            </div>
-                        </div>
-                        <div class="inputContainer">
-                            <label class="inputLabel inputLabelUnfocused" for="FcmServiceAccountPath">Service Account File Path (Optional)</label>
-                            <input type="text" id="FcmServiceAccountPath" is="emby-input" placeholder="/path/to/service-account.json" />
-                            <div class="fieldDescription">
-                                Optional path to a service-account JSON file on the server. When both this and the JSON above
-                                are set, the file path wins.
-                            </div>
-                        </div>
-                        <div class="checkboxContainer checkboxContainer-withDescription">
-                            <label class="emby-checkbox-label">
-                                <input type="checkbox" id="PushRelayEnabled" is="emby-checkbox" />
-                                <span>Send push notifications through the hosted Moonfin relay</span>
-                            </label>
-                            <div class="fieldDescription">
-                                Turning this off stops the push notifications that go through the relay.
-                            </div>
-                        </div>
-                        <div class="inputContainer">
-                            <label class="inputLabel inputLabelUnfocused" for="PushRelayUrl">Push Relay URL (Optional)</label>
-                            <input type="text" id="PushRelayUrl" is="emby-input" placeholder="https://push.moonfin.io/send" />
-                            <div class="fieldDescription">
-                                Where push notifications are forwarded when no service account is set. Leave blank to use the
-                                hosted Moonfin relay.
-                            </div>
-                        </div>
-                        <div class="inputContainer">
-                            <label class="inputLabel inputLabelUnfocused" for="PushRelayAppKey">Push Relay Key (Optional)</label>
-                            <input type="text" id="PushRelayAppKey" is="emby-input" placeholder="Leave blank to use the built-in key" />
-                            <div class="fieldDescription">
-                                Overrides the key this build ships with, for anyone running their own relay.
-                                Secret: never logged.
                             </div>
                         </div>
                     </div>
@@ -6276,6 +6222,132 @@
                         <div id="MessagesList" style="max-height:340px;overflow-y:auto;border:1px solid rgba(128,128,128,0.3);border-radius:4px;padding:6px;"></div>
                     </div>
 
+                    </section>
+                    <section class="moonfinTabPanel" data-tab="notifications">
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle">Push Delivery</h3>
+                        <div class="fieldDescription" style="margin-bottom: 1em;">
+                            Push is how phones hear about things while Moonfin is closed. Open apps get everything over
+                            their live connection, with or without push. None of this needs Seerr.
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="FcmServiceAccountJson">Firebase Service Account JSON</label>
+                            <textarea id="FcmServiceAccountJson" is="emby-textarea" rows="4" placeholder="Paste the full service-account JSON to send push directly via FCM"></textarea>
+                            <div class="fieldDescription">
+                                Only needed to send push without the hosted relay. Paste a Firebase service-account JSON and
+                                this server sends push straight through FCM. Secret: never logged.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="FcmServiceAccountPath">Service Account File Path (Optional)</label>
+                            <input type="text" id="FcmServiceAccountPath" is="emby-input" placeholder="/path/to/service-account.json" />
+                            <div class="fieldDescription">
+                                Optional path to a service-account JSON file on the server. When both this and the JSON above
+                                are set, the file path wins.
+                            </div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input type="checkbox" id="PushRelayEnabled" is="emby-checkbox" />
+                                <span>Send push notifications through the hosted Moonfin relay</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Turning this off stops the push notifications that go through the relay.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="PushRelayUrl">Push Relay URL (Optional)</label>
+                            <input type="text" id="PushRelayUrl" is="emby-input" placeholder="https://push.moonfin.io/send" />
+                            <div class="fieldDescription">
+                                Where push notifications are forwarded when no service account is set. Leave blank to use the
+                                hosted Moonfin relay.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="PushRelayAppKey">Push Relay Key (Optional)</label>
+                            <input type="text" id="PushRelayAppKey" is="emby-input" placeholder="Leave blank to use the built-in key" />
+                            <div class="fieldDescription">
+                                Overrides the key this build ships with, for anyone running their own relay.
+                                Secret: never logged.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle">Defaults for Users</h3>
+                        <div class="fieldDescription" style="margin-bottom: 1em;">
+                            What each switch starts at for users who haven't changed it in the app. A user's own choice
+                            always wins. Older apps save every switch at once when the user changes any of them, so from
+                            then on those users keep their own choices.
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="DefaultNotifyOnNewMedia">New Media</label>
+                            <select id="DefaultNotifyOnNewMedia" is="emby-select">
+                                <option value="">Not set (built-in: Off)</option>
+                                <option value="true">On</option>
+                                <option value="false">Off</option>
+                            </select>
+                            <div class="fieldDescription">A notification when a movie or episode the user can see lands in the library.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="DefaultNewMediaScope">New Episodes</label>
+                            <select id="DefaultNewMediaScope" is="emby-select">
+                                <option value="">Not set (built-in: All shows)</option>
+                                <option value="all">All shows</option>
+                                <option value="watching">Only shows the user watches</option>
+                            </select>
+                            <div class="fieldDescription">A show counts as watched once the user has played or started an episode of it, or favorited it. Movies aren't affected.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="DefaultNotifyOnRecordings">Live TV Recordings</label>
+                            <select id="DefaultNotifyOnRecordings" is="emby-select">
+                                <option value="">Not set (built-in: On)</option>
+                                <option value="true">On</option>
+                                <option value="false">Off</option>
+                            </select>
+                            <div class="fieldDescription">Tells whoever scheduled a recording when it finishes, or when it came out short. Needs incomplete recording detection on the Live TV tab.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="DefaultNotifyOnLibraryAdded">Request Updates</label>
+                            <select id="DefaultNotifyOnLibraryAdded" is="emby-select">
+                                <option value="">Not set (built-in: On)</option>
+                                <option value="true">On</option>
+                                <option value="false">Off</option>
+                            </select>
+                            <div class="fieldDescription">Seerr: approved, declined, now available and stuck downloads, sent to whoever made the request.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="DefaultNotifyOnNewRequests">New Requests</label>
+                            <select id="DefaultNotifyOnNewRequests" is="emby-select">
+                                <option value="">Not set (built-in: On)</option>
+                                <option value="true">On</option>
+                                <option value="false">Off</option>
+                            </select>
+                            <div class="fieldDescription">Seerr: new, auto-approved and failed requests, sent to users who can manage requests.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="DefaultNotifyOnIssues">Issues</label>
+                            <select id="DefaultNotifyOnIssues" is="emby-select">
+                                <option value="">Not set (built-in: On)</option>
+                                <option value="true">On</option>
+                                <option value="false">Off</option>
+                            </select>
+                            <div class="fieldDescription">Seerr: new issues for users who can manage them, and replies and status changes for whoever reported one.</div>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle">Notification Wording</h3>
+                        <div class="fieldDescription" style="margin-bottom: 1em;">
+                            Reword any notification. Leave a field blank to keep the built-in text, shown grayed out.
+                            Placeholders in curly braces take a value, for example <code>{subject}</code>. Wrap optional text in
+                            double square brackets and it's left out when a value inside is empty, for example
+                            <code>[[Season {season} of ]]{subject}</code>. Text is the same for every user, in one language.
+                        </div>
+                        <div id="NotificationTemplateEditor">
+                            <div class="fieldDescription">Loading...</div>
+                        </div>
+                    </div>
                     </section>
                     <section class="moonfinTabPanel" data-tab="accounts">
                     <div class="verticalSection">

@@ -36,6 +36,7 @@ func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 		"calendarReminders":        s.remindersOn(),
 		"arrQueueAvailable":        arrQueueOn(cfg),
 		"pushSupported":            s.pushKey(cfg) != "",
+		"notificationCenter":       s.notify.on,
 		"defaultSettings":          pingDefaults(cfg, r.URL.Query().Get("profile")),
 	})
 }

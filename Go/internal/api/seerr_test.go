@@ -106,9 +106,10 @@ func (f *fakeSeerr) serve(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusForbidden, M{"message": "Access denied."})
 			return
 		}
-		u := seerrUser{ID: 9, DisplayName: "local"}
-		f.open(w, u, "sess-local")
-		writeJSON(w, http.StatusOK, u)
+		f.open(w, seerrUser{ID: 9, DisplayName: "local", Permissions: 2}, "sess-local")
+		// Seerr loads only the id, email and plexId for a local sign-in, so
+		// its answer has no name or permissions.
+		writeJSON(w, http.StatusOK, M{"id": 9, "displayName": "a@b.c", "permissions": 0})
 	case "POST /api/v1/auth/logout":
 		if c, err := r.Cookie("connect.sid"); err == nil && f.csrfOK(r) {
 			f.mu.Lock()
@@ -375,7 +376,8 @@ func TestSeerrLocalSignInWorksOnAnyHostAndPlexOnlyOnPlex(t *testing.T) {
 	if code, got := call(t, s, userMain, "POST", "/Moonfin/Seerr/Login", `{"authType":"local","username":"a@b.c","password":"nope"}`, nil); code != 401 || got["success"] != false {
 		t.Fatalf("wrong password = %d %v", code, got)
 	}
-	if code, got := call(t, s, userMain, "POST", "/Moonfin/Seerr/Login", `{"authType":"local","username":"a@b.c","password":"pw"}`, nil); code != 200 || got["seerrUserId"] != float64(9) {
+	if code, got := call(t, s, userMain, "POST", "/Moonfin/Seerr/Login", `{"authType":"local","username":"a@b.c","password":"pw"}`, nil); code != 200 ||
+		got["seerrUserId"] != float64(9) || got["displayName"] != "local" || got["permissions"] != float64(2) {
 		t.Fatalf("local sign-in = %d %v", code, got)
 	}
 	if code, _ := call(t, s, userMain, "DELETE", "/Moonfin/Seerr/Logout", "", nil); code != 200 {

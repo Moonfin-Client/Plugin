@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -17,6 +18,8 @@ namespace Emby.Plugins.Moonfin.Services
     /// </summary>
     public class RelaySender
     {
+        private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
+
         private readonly ILogger _logger;
 
         public RelaySender(ILogger logger)
@@ -25,43 +28,72 @@ namespace Emby.Plugins.Moonfin.Services
         }
 
         /// <summary>
-        /// Posts the given tokens and payload to the relay. Returns the tokens the relay flagged as
-        /// dead. Fails safe: any non-200 response or exception returns no dead tokens so nothing is
-        /// pruned on a transient error.
+        /// Posts the tokens and message to the relay and reports each token. A failed call, or a token
+        /// FCM couldn't take for a passing reason, is tried once more. A token is only reported dead
+        /// when the relay says FCM no longer knows it, so nothing is pruned on a transient error.
         /// </summary>
-        public async Task<IReadOnlyList<PushResult>> SendAsync(
+        public async Task<IReadOnlyList<PushTokenResult>> SendAsync(
             IReadOnlyList<string> tokens,
-            string title,
-            string body,
-            string route,
-            IReadOnlyDictionary<string, string>? data = null,
-            string? apnsCategory = null,
-            bool dataOnly = false,
+            PushMessage message,
+            bool iosRequest,
             CancellationToken cancellationToken = default)
         {
-            var empty = Array.Empty<PushResult>();
-
-            if (tokens.Count == 0) return empty;
+            if (tokens.Count == 0)
+                return Array.Empty<PushTokenResult>();
 
             var config = Plugin.Instance?.Configuration;
             var relayUrl = config?.PushRelayUrl;
             var appKey = config?.GetRelayAppKey();
             if (config?.PushRelayEnabled != true || string.IsNullOrWhiteSpace(relayUrl) || string.IsNullOrWhiteSpace(appKey))
-                return empty;
+                return tokens.Select(t => new PushTokenResult(t, false, false, "relay off")).ToList();
+
+            var results = new Dictionary<string, PushTokenResult>(StringComparer.Ordinal);
+            var pending = tokens.ToList();
+            for (var attempt = 0; attempt < 2 && pending.Count > 0; attempt++)
+            {
+                if (attempt > 0)
+                    await Task.Delay(RetryDelay, cancellationToken).ConfigureAwait(false);
+
+                foreach (var result in await PostAsync(relayUrl!, appKey!, pending, message, iosRequest, cancellationToken).ConfigureAwait(false))
+                    results[result.Token] = result;
+
+                pending = pending.Where(t => results.TryGetValue(t, out var r) && r.Retryable).ToList();
+            }
+
+            return tokens.Select(t => results.TryGetValue(t, out var r) ? r : new PushTokenResult(t, false, false, "no answer")).ToList();
+        }
+
+        private async Task<IReadOnlyList<PushTokenResult>> PostAsync(
+            string relayUrl,
+            string appKey,
+            IReadOnlyList<string> tokens,
+            PushMessage message,
+            bool iosRequest,
+            CancellationToken cancellationToken)
+        {
+            var data = new Dictionary<string, string> { ["category"] = message.Category };
+            if (iosRequest && message.RequestId != null)
+            {
+                data["requestId"] = message.RequestId;
+                data["kind"] = "request";
+            }
 
             var payload = new Dictionary<string, object>
             {
                 ["tokens"] = tokens,
-                ["title"] = title,
-                ["body"] = body,
-                ["route"] = route
+                ["title"] = message.Title,
+                ["body"] = message.Body,
+                ["route"] = message.Route,
+                ["data"] = data,
+                ["channelId"] = message.Channel,
+                ["threadId"] = message.Category
             };
-            if (data != null)
-                payload["data"] = data;
-            if (!string.IsNullOrEmpty(apnsCategory))
-                payload["apnsCategory"] = apnsCategory!;
-            if (dataOnly)
-                payload["dataOnly"] = true;
+            if (iosRequest)
+                payload["apnsCategory"] = "seerr_request";
+            if (!string.IsNullOrEmpty(message.Tag))
+                payload["collapseKey"] = message.Tag!;
+            if (!string.IsNullOrEmpty(message.Image))
+                payload["image"] = message.Image!;
 
             try
             {
@@ -75,67 +107,57 @@ namespace Emby.Plugins.Moonfin.Services
                 using var response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
-                    _logger.Warn("Push relay returned status " + (int)response.StatusCode);
-                    return empty;
+                    var status = (int)response.StatusCode;
+                    _logger.Warn("Push relay returned status " + status);
+                    var error = status >= 500 || status == 429 ? "relay unavailable" : "relay status " + status;
+                    return tokens.Select(t => new PushTokenResult(t, false, false, error)).ToList();
                 }
 
                 var responseBody = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                return ParseDeadTokens(responseBody);
+                return ParseResults(responseBody);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!(ex is OperationCanceledException) || !cancellationToken.IsCancellationRequested)
             {
                 _logger.Warn("Push relay request failed: " + ex.Message);
-                return empty;
+                return tokens.Select(t => new PushTokenResult(t, false, false, "network_error")).ToList();
             }
         }
 
-        // Reads results[].token where dead == true. Malformed bodies prune nothing.
-        private static IReadOnlyList<PushResult> ParseDeadTokens(string responseBody)
+        // Reads results[] as token, ok, dead and status. Malformed bodies report nothing, so nothing is pruned.
+        private static IReadOnlyList<PushTokenResult> ParseResults(string responseBody)
         {
-            var dead = new List<PushResult>();
-            if (string.IsNullOrWhiteSpace(responseBody)) return dead;
+            var results = new List<PushTokenResult>();
+            if (string.IsNullOrWhiteSpace(responseBody)) return results;
 
             try
             {
                 using var doc = JsonDocument.Parse(responseBody);
-                if (!doc.RootElement.TryGetProperty("results", out var results) ||
-                    results.ValueKind != JsonValueKind.Array)
-                    return dead;
+                if (!doc.RootElement.TryGetProperty("results", out var entries) ||
+                    entries.ValueKind != JsonValueKind.Array)
+                    return results;
 
-                foreach (var entry in results.EnumerateArray())
+                foreach (var entry in entries.EnumerateArray())
                 {
-                    if (entry.ValueKind != JsonValueKind.Object) continue;
-
-                    if (!entry.TryGetProperty("dead", out var deadProp) ||
-                        deadProp.ValueKind != JsonValueKind.True)
+                    if (entry.ValueKind != JsonValueKind.Object ||
+                        !entry.TryGetProperty("token", out var tokenProp) ||
+                        tokenProp.ValueKind != JsonValueKind.String ||
+                        string.IsNullOrEmpty(tokenProp.GetString()))
                         continue;
 
-                    if (entry.TryGetProperty("token", out var tokenProp) &&
-                        tokenProp.ValueKind == JsonValueKind.String)
-                    {
-                        var token = tokenProp.GetString();
-                        if (!string.IsNullOrEmpty(token))
-                            dead.Add(new PushResult(token));
-                    }
+                    var ok = entry.TryGetProperty("ok", out var okProp) && okProp.ValueKind == JsonValueKind.True;
+                    var dead = entry.TryGetProperty("dead", out var deadProp) && deadProp.ValueKind == JsonValueKind.True;
+                    var status = entry.TryGetProperty("status", out var statusProp) && statusProp.ValueKind == JsonValueKind.String
+                        ? statusProp.GetString()
+                        : null;
+                    results.Add(new PushTokenResult(tokenProp.GetString()!, ok, dead, ok ? null : status));
                 }
             }
             catch
             {
-                // Non-JSON or unexpected shape. Prune nothing.
+                // Not JSON or not the expected shape, so nothing is reported.
             }
 
-            return dead;
+            return results;
         }
-    }
-
-    /// <summary>A relay result for a single token that should be pruned.</summary>
-    public sealed class PushResult
-    {
-        public PushResult(string token)
-        {
-            Token = token;
-        }
-
-        public string Token { get; }
     }
 }

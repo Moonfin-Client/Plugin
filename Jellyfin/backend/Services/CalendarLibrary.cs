@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Jellyfin.Data.Enums;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
@@ -113,23 +112,20 @@ public sealed class CalendarReminderNotifier : IHostedService
 {
     private readonly ILibraryManager _libraryManager;
     private readonly CalendarReminderStore _store;
-    private readonly MoonfinSettingsService _settings;
-    private readonly PushDeliveryService _push;
+    private readonly NotificationCenter _center;
     private readonly IServiceProvider _services;
     private readonly ILogger<CalendarReminderNotifier> _logger;
 
     public CalendarReminderNotifier(
         ILibraryManager libraryManager,
         CalendarReminderStore store,
-        MoonfinSettingsService settings,
-        PushDeliveryService push,
+        NotificationCenter center,
         IServiceProvider services,
         ILogger<CalendarReminderNotifier> logger)
     {
         _libraryManager = libraryManager;
         _store = store;
-        _settings = settings;
-        _push = push;
+        _center = center;
         _services = services;
         _logger = logger;
     }
@@ -180,8 +176,7 @@ public sealed class CalendarReminderNotifier : IHostedService
 
                 var (title, body) = CalendarReminders.Message(reminder);
                 var route = "/item/" + item.Id.ToString("N");
-                _settings.NotifyUser(userId, JsonSerializer.Serialize(new { type = "seerrNotification", title, body, route }));
-                _push.QueueToUser(userId, title, body, route);
+                _center.Send(userId, new UserNotification(Moonfin.Notifications.NotificationCategories.Calendar, title, body, route));
                 _logger.LogInformation("calendar: reminder {Key} fired for user {UserId}", reminder.Key, userId);
             }
         }

@@ -25,13 +25,13 @@ public sealed class NewRequestRecipientsTests
         Guid? requester = null) =>
         SeerrWebhookService.NewRequestRecipients(
             sessions,
-            wantsNewRequests ?? (_ => new NotificationPrefs().NotifyOnNewRequests),
+            wantsNewRequests ?? (_ => EffectiveNotificationPrefs.Resolve(new NotificationPrefs(), null).NotifyOnNewRequests),
             requester).ToList();
 
     [Fact]
     public void NewRequestsAreOnWhenNothingIsSaved()
     {
-        Assert.True(new NotificationPrefs().NotifyOnNewRequests);
+        Assert.True(EffectiveNotificationPrefs.Resolve(new NotificationPrefs(), null).NotifyOnNewRequests);
     }
 
     [Fact]

@@ -30,7 +30,10 @@
                 'Watch Parties',
                 'Live rooms',
                 'PINs',
-                'Studio Logos'
+                'Studio Logos',
+                'Push Delivery',
+                'Defaults for Users',
+                'Notification Wording'
             ],
             hiddenFields: ['DefaultWatchPartyService', 'DefaultShowFriendsButton', 'DefaultWatchPartyChatOverlay', 'DefaultWatchPartyAlerts', 'DefaultShowLiveTvButton', 'DefaultLiveTvChannelSortBy', 'DefaultEpgMobileView', 'DefaultSeerrOffNote',
                 'DefaultShowCalendarButton', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll'],
@@ -56,7 +59,8 @@
             sessionEnded: 'You’re signed out of Moonbase. Sign in again with your Plex account. Changes you tried to save are kept and come back when you do.',
             signInUrl: 'admin/signin',
             hidden: ['Active Downloads', 'Live TV Recordings', 'Studio Logos', 'Stuck downloads'],
-            hiddenFields: ['DefaultWatchPartyService', 'DefaultShowFriendsButton', 'EnableSocketRelay', 'SeerrWebhookBlock', 'NotificationWordingBlock', 'FcmServiceAccountJson', 'FcmServiceAccountPath', 'PublicServerUrl', 'DefaultDetailsBackdropShuffle', 'DefaultDetailsBackdropIntervalMs', 'ArrInclude4kServers', 'SmartSearchEpisodes'],
+            hiddenFields: ['DefaultWatchPartyService', 'DefaultShowFriendsButton', 'EnableSocketRelay', 'FcmServiceAccountJson', 'FcmServiceAccountPath', 'DefaultDetailsBackdropShuffle', 'DefaultDetailsBackdropIntervalMs', 'ArrInclude4kServers', 'SmartSearchEpisodes',
+                'DefaultNotifyOnRecordings'],
             unsupported: {
                 'Connecting to this server': 'Moonbase for Plex serves Moonfin Web at /Moonfin/Web/ on its own port, 32500 by default. With Default Server URL empty, the app offers the Plex address Moonbase uses.',
                 'Seerr Integration': 'Moonfin apps sign each person in to Seerr with their own Plex account, so Seerr has to use Plex sign-in and know them as a user of this server.',
@@ -66,10 +70,12 @@
                 'Uploaded Themes': 'Moonbase for Plex keeps up to 5 themes. Apps pick up a new or changed theme the next time they sign in.',
                 'Web Plugin Status': 'Plex Web can’t load Moonfin add-ons, so this doesn’t apply on Plex.',
                 'Smart Search': 'The index rebuilds a minute after Moonbase starts and every night at 3:00.',
+                'Defaults for Users': 'Moonbase for Plex doesn’t send Live TV recording notifications, so that switch is left out.',
                 'Calendar': 'Moonbase for Plex reads the calendar straight from Sonarr and Radarr, so set their addresses and API keys below. A reminder goes off within a few minutes of its episode or movie arriving in a library.'
             },
             // Replaces the page's description of a switch, by the switch's id.
             fieldNotes: {
+                PublicServerUrl: 'The address Seerr reaches Moonbase at to send request and issue notifications, such as http://192.168.1.20:32500. Leave it empty and Moonbase registers the address you opened this page at.',
                 RecommendationsProviderEnabled: 'Ranks the similar titles Moonfin apps show, using each person’s own Plex libraries. Plex Web and other Plex apps keep Plex’s own similar titles. With this off, Moonfin apps work out similar titles on their own.'
             },
             arr: true,
@@ -780,7 +786,8 @@
         });
         Object.keys(host.fieldNotes || {}).forEach(function (id) {
             var box = document.getElementById(id);
-            var note = box && box.closest('.checkboxContainer').querySelector('.fieldDescription');
+            var container = box && box.closest('.checkboxContainer, .inputContainer');
+            var note = container && container.querySelector('.fieldDescription');
             if (note) note.textContent = host.fieldNotes[id];
         });
         upgrade(document);

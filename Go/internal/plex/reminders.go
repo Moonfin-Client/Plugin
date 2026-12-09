@@ -22,6 +22,9 @@ type arrivedItem struct {
 	RatingKey            string    `json:"ratingKey"`
 	AddedAt              int64     `json:"addedAt"`
 	GrandparentRatingKey string    `json:"grandparentRatingKey"`
+	GrandparentTitle     string    `json:"grandparentTitle"`
+	Title                string    `json:"title"`
+	Year                 int       `json:"year"`
 	ParentIndex          *int      `json:"parentIndex"`
 	Index                *int      `json:"index"`
 	GUID                 plexGUIDs `json:"Guid"`
@@ -50,9 +53,10 @@ func (c *Companion) RecentArrivals(ctx context.Context, since time.Time) ([]api.
 			return nil, err
 		}
 		for _, it := range items {
-			a := api.Arrival{ItemID: it.RatingKey}
+			a := api.Arrival{ItemID: it.RatingKey, Title: it.Title, Year: it.Year, LibraryID: s.Key}
 			if itemType == "4" {
 				a.IsEpisode, a.Season, a.Episode = true, it.ParentIndex, it.Index
+				a.SeriesID, a.SeriesTitle = it.GrandparentRatingKey, it.GrandparentTitle
 				shows[it.GrandparentRatingKey] = append(shows[it.GrandparentRatingKey], len(out))
 			} else {
 				a.TvdbID, a.TmdbID, a.ImdbID = guidIDs(it.GUID)
@@ -126,30 +130,67 @@ func guidIDs(guids plexGUIDs) (tvdb, tmdb, imdb string) {
 // so their library shares and restrictions apply. A member's token is only
 // used for this one request and never kept.
 func (c *Companion) CanSee(ctx context.Context, userID int, itemID string) (bool, error) {
-	token := c.ownerToken()
-	if token == "" {
-		return false, nil
-	}
-	ownerID, _, err := c.plexTVUser(ctx, token)
-	if err != nil {
+	token, err := c.tokenFor(ctx, userID)
+	if err != nil || token == "" {
 		return false, err
-	}
-	if userID != ownerID {
-		shares, err := c.shareList(ctx, token)
-		if err != nil {
-			return false, err
-		}
-		i := slices.IndexFunc(shares, func(s share) bool { return s.UserID == userID })
-		if i < 0 || shares[i].AccessToken == "" {
-			return false, nil
-		}
-		token = shares[i].AccessToken
 	}
 	status, _, err := c.get(ctx, c.cfg.PMS+"/library/metadata/"+url.PathEscape(itemID), token)
 	if err != nil {
 		return false, err
 	}
 	return status == http.StatusOK, nil
+}
+
+// Watching is whether the account has played any of the show, read as them so
+// it's their own watch state. Plex has no favorites to count.
+func (c *Companion) Watching(ctx context.Context, userID int, seriesID string) (bool, error) {
+	token, err := c.tokenFor(ctx, userID)
+	if err != nil || token == "" {
+		return false, err
+	}
+	var v struct {
+		MediaContainer struct {
+			Metadata []struct {
+				ViewedLeafCount int   `json:"viewedLeafCount"`
+				LastViewedAt    int64 `json:"lastViewedAt"`
+			} `json:"Metadata"`
+		} `json:"MediaContainer"`
+	}
+	if err := c.getJSON(ctx, c.cfg.PMS+"/library/metadata/"+url.PathEscape(seriesID), token, &v); err != nil {
+		return false, err
+	}
+	for _, m := range v.MediaContainer.Metadata {
+		if m.ViewedLeafCount > 0 || m.LastViewedAt > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// tokenFor is the token that reads the server as the account: the owner's
+// own, or the one the owner's share list holds for a member. "" means the
+// account can't read it, or the owner hasn't signed in to the admin page yet.
+func (c *Companion) tokenFor(ctx context.Context, userID int) (string, error) {
+	token := c.ownerToken()
+	if token == "" {
+		return "", nil
+	}
+	ownerID, _, err := c.plexTVUser(ctx, token)
+	if err != nil {
+		return "", err
+	}
+	if userID == ownerID {
+		return token, nil
+	}
+	shares, err := c.shareList(ctx, token)
+	if err != nil {
+		return "", err
+	}
+	i := slices.IndexFunc(shares, func(s share) bool { return s.UserID == userID })
+	if i < 0 {
+		return "", nil
+	}
+	return shares[i].AccessToken, nil
 }
 
 type share struct {

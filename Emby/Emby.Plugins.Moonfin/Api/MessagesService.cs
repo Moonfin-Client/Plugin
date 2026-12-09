@@ -2,9 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Emby.Plugins.Moonfin.Services;
 using MediaBrowser.Common;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Net;
+using MediaBrowser.Model.Querying;
 using MediaBrowser.Model.Services;
+using Moonfin.Notifications;
 
 namespace Emby.Plugins.Moonfin.Api
 {
@@ -162,26 +166,28 @@ namespace Emby.Plugins.Moonfin.Api
         /// </summary>
         private static void SendPush(ServerMessage message)
         {
-            // Admin-only messages get no push, since the notification store does not know who
-            // is an admin. Admins still see them next time they open the app.
-            if (message.Audience == ServerMessage.AudienceAdmins) return;
-
             var store = Plugin.Instance?.NotificationStore;
-            var pushDelivery = Plugin.Instance?.PushDelivery;
-            if (store == null || pushDelivery == null) return;
+            var center = Plugin.Instance?.Notifications;
+            if (store == null || center == null) return;
 
             var title = message.Title.Length > 0 ? message.Title : "Message from your server";
-
-            foreach (var userId in store.GetUsersWithDevices())
+            IEnumerable<Guid> targets = message.Audience switch
             {
-                if (message.Audience == ServerMessage.AudienceUsers &&
-                    !message.TargetUserIds.Any(id =>
-                        Guid.TryParse(id, out var target) && target == userId))
-                {
-                    continue;
-                }
+                ServerMessage.AudienceAdmins => (PluginServices.UserManager?.GetUserList(new UserQuery()) ?? Array.Empty<User>())
+                    .Where(u => u.Policy?.IsAdministrator == true)
+                    .Select(u => u.Id),
+                ServerMessage.AudienceUsers => message.TargetUserIds
+                    .Select(id => Guid.TryParse(id, out var target) ? target : Guid.Empty)
+                    .Where(id => id != Guid.Empty),
+                _ => store.GetUsersWithDevices()
+            };
 
-                pushDelivery.QueueToUser(userId, title, message.Body, route: "messages");
+            // The messages window already shows it in the app, so this only reaches phones.
+            foreach (var userId in targets.Distinct())
+            {
+                center.Send(userId, new UserNotification(
+                    NotificationCategories.Message, title, message.Body, "messages",
+                    DedupeKey: message.Id, InApp: false, KeepInHistory: false));
             }
         }
     }

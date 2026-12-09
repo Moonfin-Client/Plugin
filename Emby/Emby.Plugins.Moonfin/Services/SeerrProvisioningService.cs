@@ -23,9 +23,10 @@ namespace Emby.Plugins.Moonfin.Services
         private const int AdminBit = 2;
         private const int OwnerSeerrUserId = 1;
 
-        // MEDIA_PENDING (2) | MEDIA_APPROVED (4) | MEDIA_AVAILABLE (8) | MEDIA_DECLINED (64) |
-        // ISSUE_CREATED (256) | ISSUE_COMMENT (512) | ISSUE_RESOLVED (1024) | ISSUE_REOPENED (2048).
-        public const int TargetTypes = 3918;
+        // MEDIA_PENDING (2) | MEDIA_APPROVED (4) | MEDIA_AVAILABLE (8) | MEDIA_FAILED (16) |
+        // MEDIA_DECLINED (64) | MEDIA_AUTO_APPROVED (128) | ISSUE_CREATED (256) | ISSUE_COMMENT (512) |
+        // ISSUE_RESOLVED (1024) | ISSUE_REOPENED (2048).
+        public const int TargetTypes = 4062;
 
         private const string WebhookPath = "/Moonfin/Seerr/Webhook";
         private const string SettingsPath = "settings/notifications/webhook";
@@ -38,6 +39,7 @@ namespace Emby.Plugins.Moonfin.Services
     ""event"": ""{{event}}"",
     ""subject"": ""{{subject}}"",
     ""message"": ""{{message}}"",
+    ""image"": ""{{image}}"",
     ""notifyuser_username"": ""{{notifyuser_username}}"",
     ""{{media}}"": {
         ""media_type"": ""{{media_type}}"",

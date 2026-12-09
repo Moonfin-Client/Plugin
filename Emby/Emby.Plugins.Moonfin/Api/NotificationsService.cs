@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Emby.Plugins.Moonfin.Services;
 using MediaBrowser.Common;
@@ -37,32 +38,91 @@ namespace Emby.Plugins.Moonfin.Api
         private object Json(object? body) => MoonfinJson.Result(Request, ResultFactory, body);
         private object Json(int statusCode, object? body) { Request.Response.StatusCode = statusCode; return Json(body); }
 
+        /// <summary>The caller's notification choices with the admin and built-in defaults filled in.</summary>
         public object Get(GetNotificationPrefsRequest request)
         {
             var userId = AuthHelpers.GetCurrentUserId(Request, _authContext);
             if (userId == null) return Json(401, new { error = "User not authenticated" });
 
-            var prefs = Store.GetPrefs(userId.Value);
+            var prefs = Store.GetEffectivePrefs(userId.Value);
             return Json(new
             {
                 notifyOnNewRequests = prefs.NotifyOnNewRequests,
                 notifyOnLibraryAdded = prefs.NotifyOnLibraryAdded,
                 notifyOnIssues = prefs.NotifyOnIssues,
-                notifyOnNewMedia = prefs.NotifyOnNewMedia
+                notifyOnNewMedia = prefs.NotifyOnNewMedia,
+                notifyOnRecordings = prefs.NotifyOnRecordings,
+                newMediaScope = prefs.NewMediaScope,
+                newMediaLibraryIds = prefs.NewMediaLibraryIds,
+                quietHoursEnabled = prefs.QuietHoursEnabled,
+                quietHoursStart = prefs.QuietHoursStart,
+                quietHoursEnd = prefs.QuietHoursEnd
             });
         }
 
+        /// <summary>
+        /// Saves the caller's notification choices. Only the fields sent change, so the ones the
+        /// user never touched keep following the admin defaults.
+        /// </summary>
         public async Task<object> Post(SaveNotificationPrefsRequest request)
         {
             var userId = AuthHelpers.GetCurrentUserId(Request, _authContext);
             if (userId == null) return Json(401, new { error = "User not authenticated" });
 
-            var body = await MoonfinJson.ReadBodyAsync<NotificationPrefsBody>(request.RequestStream).ConfigureAwait(false)
-                ?? new NotificationPrefsBody();
+            var body = await MoonfinJson.ReadBodyAsync<NotificationPrefsUpdate>(request.RequestStream).ConfigureAwait(false);
+            if (body == null) return Json(400, new { error = "Invalid body" });
+            if (body.Validate() is { } error) return Json(400, new { error });
 
-            Store.SavePrefs(userId.Value, body.NotifyOnNewRequests, body.NotifyOnLibraryAdded, body.NotifyOnIssues, body.NotifyOnNewMedia);
+            Store.SavePrefs(userId.Value, body);
             return Json(new { success = true });
         }
+
+        /// <summary>The caller's recent notifications, newest first.</summary>
+        public object Get(GetNotificationHistoryRequest request)
+        {
+            var userId = AuthHelpers.GetCurrentUserId(Request, _authContext);
+            if (userId == null) return Json(401, new { error = "User not authenticated" });
+
+            var history = Store.GetHistory(userId.Value);
+            var take = Math.Clamp(request.Limit ?? NotificationHistory.MaxItems, 1, NotificationHistory.MaxItems);
+            return Json(new
+            {
+                items = history.Items.Take(take),
+                unreadCount = history.UnreadCount,
+                lastReadUtc = history.LastReadUtc
+            });
+        }
+
+        public object Post(MarkNotificationHistoryReadRequest request)
+        {
+            var userId = AuthHelpers.GetCurrentUserId(Request, _authContext);
+            if (userId == null) return Json(401, new { error = "User not authenticated" });
+
+            Store.MarkHistoryRead(userId.Value, DateTime.UtcNow);
+            return Json(new { success = true });
+        }
+
+        public object Delete(ClearNotificationHistoryRequest request)
+        {
+            var userId = AuthHelpers.GetCurrentUserId(Request, _authContext);
+            if (userId == null) return Json(401, new { error = "User not authenticated" });
+
+            Store.ClearHistory(userId.Value);
+            return Json(new { success = true });
+        }
+
+        // The route limits this to admins. Lists each notification admins can reword, with its
+        // built-in text and placeholders, for the admin page's editor.
+        public object Get(GetNotificationTemplatesRequest request) =>
+            Json(global::Moonfin.Notifications.NotificationTemplates.Defaults.Select(t => new
+            {
+                key = t.Key,
+                category = t.Category,
+                label = t.Label,
+                title = t.Title,
+                body = t.Body,
+                placeholders = t.Placeholders
+            }).ToList());
 
         public async Task<object> Post(RegisterDeviceRequest request)
         {
@@ -89,48 +149,37 @@ namespace Emby.Plugins.Moonfin.Api
             return Json(new { success = true });
         }
 
-        public object Post(TestNotificationRequest request)
+        /// <summary>
+        /// Sends the caller a test notification in the app and to every phone, and reports how each
+        /// phone took it.
+        /// </summary>
+        public async Task<object> Post(TestNotificationRequest request)
         {
             var userId = AuthHelpers.GetCurrentUserId(Request, _authContext);
             if (userId == null) return Json(401, new { error = "User not authenticated" });
 
+            var center = Plugin.Instance?.Notifications;
+            if (center == null) return Json(503, new { error = "Notifications not available" });
+
             var pushEnabled = Plugin.Instance?.Configuration?.PushEnabled == true;
-            var devices = Store.GetUserDevices(userId.Value);
-
-            var title = "Moonfin Push Test";
-            var body = "Notifications are working properly!";
-            var route = "";
-
-            var json = JsonSerializer.Serialize(new
-            {
-                type = "seerrNotification",
-                title,
-                body,
-                route
-            });
-
-            Plugin.Instance?.SettingsService?.NotifyUser(userId.Value, json);
-            Plugin.Instance?.PushDelivery?.QueueToUser(userId.Value, title, body, route);
+            var devicesCount = Store.GetUserDevices(userId.Value).Count;
+            var outcomes = await center.SendTestAsync(userId.Value, CancellationToken.None).ConfigureAwait(false);
 
             return Json(new
             {
                 success = true,
                 pushEnabled,
-                devicesCount = devices.Count
+                devicesCount,
+                devices = outcomes.Select(o => new
+                {
+                    platform = o.Platform,
+                    deviceId = o.DeviceId,
+                    ok = o.Ok,
+                    dead = o.Dead,
+                    error = o.Error
+                }).ToList()
             });
         }
-
-        // The route limits this to admins. Lists each notification admins can reword, with its
-        // built-in text and placeholders, for the admin page's editor.
-        public object Get(GetNotificationTemplatesRequest request) =>
-            Json(global::Moonfin.Notifications.NotificationTemplates.Defaults.Select(t => new
-            {
-                key = t.Key,
-                label = t.Label,
-                title = t.Title,
-                body = t.Body,
-                placeholders = t.Placeholders
-            }).ToList());
 
         // Admin-only (see route DTO). Returns everything an admin needs to paste Moonfin's
         // webhook into Seerr by hand when auto-provisioning can't run.
@@ -166,7 +215,7 @@ namespace Emby.Plugins.Moonfin.Api
                 url,
                 secret,
                 header = WebhookSecretHeader,
-                types = "MEDIA_PENDING,MEDIA_APPROVED,MEDIA_AVAILABLE,MEDIA_DECLINED,ISSUE_CREATED,ISSUE_COMMENT,ISSUE_RESOLVED,ISSUE_REOPENED",
+                types = "MEDIA_PENDING,MEDIA_APPROVED,MEDIA_AVAILABLE,MEDIA_DECLINED,MEDIA_FAILED,MEDIA_AUTO_APPROVED,ISSUE_CREATED,ISSUE_COMMENT,ISSUE_RESOLVED,ISSUE_REOPENED",
                 status,
                 message,
                 likelyUnreachable = provisioning?.LastResolvedUrlLikelyUnreachable ?? false,

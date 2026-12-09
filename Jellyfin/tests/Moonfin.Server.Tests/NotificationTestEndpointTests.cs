@@ -24,7 +24,10 @@ public sealed class NotificationTestEndpointTests
             new RelaySender(http, NullLogger<RelaySender>.Instance),
             NullLogger<PushDeliveryService>.Instance);
 
-        return new NotificationsController(store, null!, null!, pushDelivery, _settings)
+        var center = new NotificationCenter(
+            store, _settings, pushDelivery, new NoUsers(), NullLogger<NotificationCenter>.Instance);
+
+        return new NotificationsController(store, null!, null!, center)
         {
             ControllerContext = new ControllerContext
             {
@@ -36,28 +39,35 @@ public sealed class NotificationTestEndpointTests
         };
     }
 
-    [Fact]
-    public void SendTestNotification_UnauthorizedWhenNoClaims()
+    private sealed class NoUsers : IUserDirectory
     {
-        Assert.IsType<UnauthorizedObjectResult>(CreateController().SendTestNotification());
+        public IReadOnlyList<DirectoryUser> Users() => Array.Empty<DirectoryUser>();
     }
 
     [Fact]
-    public void SendTestNotification_SendsInAppNotificationAndReturnsSuccess()
+    public async Task SendTestNotification_UnauthorizedWhenNoClaims()
+    {
+        Assert.IsType<UnauthorizedObjectResult>(await CreateController().SendTestNotification());
+    }
+
+    [Fact]
+    public async Task SendTestNotification_SendsInAppNotificationAndReturnsSuccess()
     {
         var userId = Guid.NewGuid();
         var channel = _settings.RegisterSseChannel(userId);
 
-        var result = CreateController(new Claim("Jellyfin-UserId", userId.ToString())).SendTestNotification();
+        var result = await CreateController(new Claim("Jellyfin-UserId", userId.ToString())).SendTestNotification();
 
         var ok = Assert.IsType<OkObjectResult>(result);
         using var response = JsonDocument.Parse(JsonSerializer.Serialize(ok.Value));
         Assert.True(response.RootElement.GetProperty("success").GetBoolean());
         Assert.Equal(0, response.RootElement.GetProperty("devicesCount").GetInt32());
+        Assert.Equal(0, response.RootElement.GetProperty("devices").GetArrayLength());
 
         Assert.True(channel.Reader.TryRead(out var eventJson));
         using var evt = JsonDocument.Parse(eventJson!);
         Assert.Equal("Moonfin Push Test", evt.RootElement.GetProperty("title").GetString());
         Assert.Equal("", evt.RootElement.GetProperty("route").GetString());
+        Assert.Equal("test", evt.RootElement.GetProperty("category").GetString());
     }
 }

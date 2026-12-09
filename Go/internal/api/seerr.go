@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -209,7 +210,13 @@ func (s *Server) handleSeerrLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Couldn't save the Seerr sign-in.")
 		return
 	}
+	// Seerr answers a local sign-in with only part of the account, so it's
+	// asked who signed in for the name and permissions webhooks go by.
+	s.seerrSessionDead(ctx, cfg.SeerrURL, caller, session)
 	slog.InfoContext(ctx, "Seerr session created", "user", caller.UserID, "seerrUser", user.ID)
+	if s.notify.on && session.isSeerrAdmin() {
+		go s.ensureSeerrWebhook(context.WithoutCancel(ctx), requestBaseOf(r), false)
+	}
 	writeJSON(w, http.StatusOK, M{
 		"success": true, "seerrUserId": session.SeerrUserID, "displayName": session.DisplayName,
 		"avatar": session.Avatar, "permissions": session.Permissions,
@@ -328,6 +335,8 @@ func (s *Server) seerrSessionDead(ctx context.Context, base string, id Identity,
 	var me seerrUser
 	if json.Unmarshal(body, &me) == nil && me.ID != 0 {
 		session.Permissions = me.Permissions
+		session.DisplayName = cmp.Or(me.DisplayName, session.DisplayName)
+		session.Avatar = cmp.Or(me.Avatar, session.Avatar)
 	}
 	rotateSeerrCookie(session, resp)
 	session.LastValidated = time.Now().UnixMilli()

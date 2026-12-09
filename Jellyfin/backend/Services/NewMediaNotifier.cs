@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
-using System.Reflection;
-using System.Text.Json;
+using Jellyfin.Data.Enums;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
@@ -14,8 +13,9 @@ namespace Moonfin.Server.Services;
 /// Notifies opted-in users (SSE + push) when new media lands in the library, so closed apps
 /// hear about additions that aren't Seerr requests. Additions are coalesced per movie /
 /// series with a quiet-period flush so a season drop or import burst produces one
-/// notification instead of dozens, and large flushes collapse to a single summary so a
-/// full library scan can't fire hundreds of pushes.
+/// notification instead of dozens. Each user only hears about what they can see, in the
+/// libraries they picked, and, if they asked, only shows they're watching. When more than a few
+/// things reach one user in a flush they get a single summary instead.
 /// </summary>
 public class NewMediaNotifier : IHostedService, IDisposable
 {
@@ -34,36 +34,8 @@ public class NewMediaNotifier : IHostedService, IDisposable
 
     private static readonly TimeSpan FlushScanInterval = TimeSpan.FromSeconds(15);
 
-    // The user manager and the user entity have moved between Jellyfin versions, so
-    // they are resolved by name to keep one DLL working across them.
-    private static readonly Type? _userManagerType =
-        Type.GetType("MediaBrowser.Controller.Library.IUserManager, MediaBrowser.Controller");
-    private static readonly MethodInfo? _userManagerGetUserById =
-        _userManagerType?.GetMethod("GetUserById", [typeof(Guid)]);
-    // IsVisible grew a skipAllowedTagsCheck parameter in Jellyfin 10.11, so the lookup
-    // takes any overload whose extra parameters are booleans and fills them with false.
-    private static readonly MethodInfo? _baseItemIsVisible = typeof(BaseItem)
-        .GetMethods(BindingFlags.Public | BindingFlags.Instance)
-        .Where(m =>
-        {
-            if (m.Name != "IsVisible")
-            {
-                return false;
-            }
-
-            var parameters = m.GetParameters();
-            return parameters.Length >= 1 && parameters.Skip(1).All(p => p.ParameterType == typeof(bool));
-        })
-        .OrderBy(m => m.GetParameters().Length)
-        .FirstOrDefault();
-    private static readonly Type? _baseItemIsVisibleUserType =
-        _baseItemIsVisible?.GetParameters()[0].ParameterType;
-    private static readonly int _baseItemIsVisibleParamCount = _baseItemIsVisible?.GetParameters().Length ?? 0;
-
     private readonly ILibraryManager _libraryManager;
-    private readonly MoonfinSettingsService _settingsService;
-    private readonly NotificationStore _store;
-    private readonly PushDeliveryService _pushDelivery;
+    private readonly NotificationCenter _center;
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<NewMediaNotifier> _logger;
 
@@ -73,16 +45,12 @@ public class NewMediaNotifier : IHostedService, IDisposable
 
     public NewMediaNotifier(
         ILibraryManager libraryManager,
-        MoonfinSettingsService settingsService,
-        NotificationStore store,
-        PushDeliveryService pushDelivery,
+        NotificationCenter center,
         IServiceProvider serviceProvider,
         ILogger<NewMediaNotifier> logger)
     {
         _libraryManager = libraryManager;
-        _settingsService = settingsService;
-        _store = store;
-        _pushDelivery = pushDelivery;
+        _center = center;
         _serviceProvider = serviceProvider;
         _logger = logger;
     }
@@ -134,10 +102,12 @@ public class NewMediaNotifier : IHostedService, IDisposable
                         (_, g) => g.Touch(now));
                     break;
 
-                case Episode episode when episode.SeriesId != Guid.Empty:
+                // A new episode's SeriesId is still empty when ItemAdded fires on 10.11, so the
+                // series is found through its parent folders instead.
+                case Episode episode when episode.Series is { } series:
                     _pending.AddOrUpdate(
-                        episode.SeriesId,
-                        _ => PendingGroup.ForSeries(episode, now),
+                        series.Id,
+                        _ => PendingGroup.ForSeries(episode, series, now),
                         (_, g) => g.Touch(now));
                     break;
             }
@@ -158,6 +128,7 @@ public class NewMediaNotifier : IHostedService, IDisposable
         try
         {
             var now = DateTimeOffset.UtcNow;
+            var flushKey = now.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
             var due = new List<PendingGroup>();
             foreach (var pair in _pending)
             {
@@ -176,9 +147,12 @@ public class NewMediaNotifier : IHostedService, IDisposable
                 return;
             }
 
-            // The one line that says the notifier ran and whether anyone asked for it,
-            // since every way this can end quietly happens after this point.
-            var recipients = _store.GetUsersWantingNewMedia().ToList();
+            // Logged before any of the quiet exits below, so the log always shows the notifier
+            // ran and whether anyone opted in.
+            var recipients = _center.CandidateUsers()
+                .Select(id => (Id: id, Prefs: _center.PrefsOf(id)))
+                .Where(r => r.Prefs.NotifyOnNewMedia)
+                .ToList();
             _logger.LogInformation(
                 "newMedia: {Groups} groups ready for {Users} opted in users",
                 due.Count, recipients.Count);
@@ -187,38 +161,51 @@ public class NewMediaNotifier : IHostedService, IDisposable
                 return;
             }
 
-            if (due.Count > MaxGroupsPerFlush)
+            if (!Helpers.UserReflection.CanResolveUsers(_serviceProvider))
             {
-                var total = due.Sum(g => g.Count);
-                var title = "New in library";
-                var body = $"{total} new items were added to the library";
-                foreach (var userId in recipients)
-                {
-                    // No per-item visibility on the collapsed summary: it names nothing.
-                    DeliverToUser(userId, title, body, route: "");
-                }
-
-                _logger.LogInformation(
-                    "newMedia: collapsed {Groups} groups ({Items} items) into a summary for {Users} users",
-                    due.Count, total, recipients.Count);
+                _logger.LogWarning("newMedia: no user manager, so nobody can be checked for access to new items");
                 return;
             }
 
-            // Resolve each recipient once instead of per group, since the lookup
-            // goes through the user manager every time.
-            var resolved = recipients.Select(id => (Id: id, User: ResolveUser(id))).ToList();
-
             foreach (var group in due)
             {
-                var (title, body, route) = group.Compose();
-                foreach (var (id, user) in resolved)
-                {
-                    if (!IsVisibleToUser(group.Item, user))
-                    {
-                        continue;
-                    }
+                group.LibraryIds = LibrariesOf(group.Item);
+            }
 
-                    DeliverToUser(id, title, body, route);
+            foreach (var (id, prefs) in recipients)
+            {
+                var user = ResolveUser(id);
+                if (user == null)
+                {
+                    continue;
+                }
+
+                var wanted = due
+                    .Where(g => prefs.WantsLibrary(g.LibraryIds) &&
+                        IsVisibleToUser(g.Item, user) &&
+                        (g.Kind == "movie" || !prefs.WantsOnlyWatchedShows || IsWatching(user, g.RouteId)))
+                    .ToList();
+                if (wanted.Count == 0)
+                {
+                    continue;
+                }
+
+                if (wanted.Count > MaxGroupsPerFlush)
+                {
+                    var total = wanted.Sum(g => g.Count);
+                    var (category, title, body) = NotificationCenter.Compose(
+                        "newMediaSummary",
+                        new Dictionary<string, string?> { ["count"] = total.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+                    // Keyed by flush, so a second summary a few seconds later isn't dropped as a repeat.
+                    _center.Send(id, new UserNotification(
+                        category, title, body, string.Empty, DedupeKey: flushKey));
+                    continue;
+                }
+
+                foreach (var group in wanted)
+                {
+                    var (category, title, body, route) = group.Compose();
+                    _center.Send(id, new UserNotification(category, title, body, route));
                 }
             }
         }
@@ -228,92 +215,83 @@ public class NewMediaNotifier : IHostedService, IDisposable
         }
     }
 
-    private void DeliverToUser(Guid userId, string title, string body, string route)
+    private IReadOnlyList<Guid> LibrariesOf(BaseItem? item)
     {
-        // Same event shape as Seerr notifications so the client banner path
-        // and notification tap routing need zero changes.
-        var json = JsonSerializer.Serialize(new
+        if (item == null)
         {
-            type = "seerrNotification",
-            title,
-            body,
-            route
-        });
-
-        _settingsService.NotifyUser(userId, json);
-        _pushDelivery.QueueToUser(userId, title, body, route);
-    }
-
-    // True when the host exposes everything needed to ask whether an item is
-    // visible to a user. When it doesn't, visibility checks are skipped.
-    private static bool CanCheckVisibility =>
-        _userManagerType != null &&
-        _userManagerGetUserById != null &&
-        _baseItemIsVisible != null &&
-        _baseItemIsVisibleUserType != null;
-
-    private object? ResolveUser(Guid userId)
-    {
-        if (!CanCheckVisibility)
-        {
-            return null;
+            return Array.Empty<Guid>();
         }
 
         try
         {
-            var userManager = _serviceProvider.GetService(_userManagerType!);
-            if (userManager == null)
-            {
-                _logger.LogWarning("newMedia: no user manager, skipping the visibility check");
-                return null;
-            }
-
-            return _userManagerGetUserById!.Invoke(userManager, [userId]);
+            return _libraryManager.GetCollectionFolders(item).Select(f => f.Id).ToList();
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "newMedia: could not resolve user {UserId}", userId);
+            _logger.LogDebug(ex, "newMedia: couldn't read the libraries of {ItemId}", item.Id);
+            return Array.Empty<Guid>();
+        }
+    }
+
+    // A show counts as watched when the user has favorited it, played any episode of it, or has
+    // one in progress. When the check can't be made it fails open.
+    private bool IsWatching(object user, Guid seriesId)
+    {
+        try
+        {
+            return HasAny(user, new InternalItemsQuery { ItemIds = new[] { seriesId }, IsFavorite = true }) ||
+                HasAny(user, new InternalItemsQuery
+                {
+                    AncestorIds = new[] { seriesId },
+                    IncludeItemTypes = new[] { BaseItemKind.Episode },
+                    IsPlayed = true,
+                    Recursive = true
+                }) ||
+                HasAny(user, new InternalItemsQuery
+                {
+                    AncestorIds = new[] { seriesId },
+                    IncludeItemTypes = new[] { BaseItemKind.Episode },
+                    IsResumable = true,
+                    Recursive = true
+                });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "newMedia: couldn't tell whether a user watches series {SeriesId}", seriesId);
+            return true;
+        }
+    }
+
+    private bool HasAny(object user, InternalItemsQuery query)
+    {
+        query.Limit = 1;
+        query.EnableTotalRecordCount = false;
+        if (!Helpers.UserReflection.ApplyUser(query, user))
+        {
+            throw new InvalidOperationException("This server version won't take a user on an item query");
+        }
+
+        return _libraryManager.GetItemsResult(query).Items.Count > 0;
+    }
+
+    private object? ResolveUser(Guid userId)
+    {
+        try
+        {
+            return Helpers.UserReflection.ResolveUser(_serviceProvider, userId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "newMedia: couldn't resolve user {UserId}", userId);
             return null;
         }
     }
 
-    // Fails open whenever the check can't be made, so a host or a user we can't
-    // read still gets notifications rather than losing every one of them.
-    private static bool IsVisibleToUser(BaseItem? item, object? user)
-    {
-        if (item == null || !CanCheckVisibility || user == null)
-        {
-            return true;
-        }
-
-        if (!_baseItemIsVisibleUserType!.IsInstanceOfType(user))
-        {
-            return true;
-        }
-
-        try
-        {
-            return _baseItemIsVisible!.Invoke(item, BuildIsVisibleArgs(user)) is true;
-        }
-        catch
-        {
-            return true;
-        }
-    }
-
-    // False for every trailing boolean (skipAllowedTagsCheck today), so no check
-    // inside IsVisible is skipped.
-    private static object?[] BuildIsVisibleArgs(object user)
-    {
-        var args = new object?[_baseItemIsVisibleParamCount];
-        args[0] = user;
-        for (var i = 1; i < args.Length; i++)
-        {
-            args[i] = false;
-        }
-
-        return args;
-    }
+    // IsVisible only checks ratings and tags, so this asks IsVisibleStandalone, which also checks
+    // library access. It fails closed: a user we can't check hears nothing rather than seeing
+    // titles from a library they can't open.
+    private static bool IsVisibleToUser(BaseItem? item, object user) =>
+        item != null && Helpers.UserReflection.IsVisibleStandaloneTo(item, user);
 
     private sealed class PendingGroup
     {
@@ -323,6 +301,7 @@ public class NewMediaNotifier : IHostedService, IDisposable
         public required Guid RouteId { get; init; }
         public BaseItem? Item { get; init; }
         public int Count { get; private set; } = 1;
+        public IReadOnlyList<Guid> LibraryIds { get; set; } = Array.Empty<Guid>();
         public DateTimeOffset FirstSeen { get; private set; }
         public DateTimeOffset LastSeen { get; private set; }
 
@@ -337,11 +316,11 @@ public class NewMediaNotifier : IHostedService, IDisposable
             LastSeen = now
         };
 
-        public static PendingGroup ForSeries(Episode episode, DateTimeOffset now) => new()
+        public static PendingGroup ForSeries(Episode episode, Series series, DateTimeOffset now) => new()
         {
             Kind = "series",
-            Name = episode.SeriesName ?? "Unknown",
-            RouteId = episode.SeriesId,
+            Name = series.Name ?? "Unknown",
+            RouteId = series.Id,
             Item = episode,
             FirstSeen = now,
             LastSeen = now
@@ -354,20 +333,26 @@ public class NewMediaNotifier : IHostedService, IDisposable
             return this;
         }
 
-        public (string Title, string Body, string Route) Compose()
+        public (string Category, string Title, string Body, string Route) Compose()
         {
             // "N" format matches the routes SeerrWebhookService emits.
             var route = $"/item/{RouteId.ToString("N")}";
-            if (Kind == "movie")
-            {
-                var year = Year.HasValue ? $" ({Year})" : string.Empty;
-                return ("New in library", $"{Name}{year} was added", route);
-            }
-
-            var body = Count == 1
-                ? $"{Name}: 1 new episode"
-                : $"{Name}: {Count} new episodes";
-            return ("New in library", body, route);
+            var count = Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var year = Year?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var (category, title, body) = Kind == "movie"
+                ? NotificationCenter.Compose("newMovie", new Dictionary<string, string?>
+                {
+                    ["title"] = Name,
+                    // Unmatched movies keep "(2024)" in their name.
+                    ["year"] = year != null && Name.EndsWith($"({year})", StringComparison.Ordinal) ? null : year
+                })
+                : NotificationCenter.Compose("newEpisodes", new Dictionary<string, string?>
+                {
+                    ["series"] = Name,
+                    ["count"] = count,
+                    ["episodes"] = Count == 1 ? "1 new episode" : $"{count} new episodes"
+                });
+            return (category, title, body, route);
         }
     }
 }

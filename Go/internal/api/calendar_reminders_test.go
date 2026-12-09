@@ -362,7 +362,7 @@ func TestTurningTheRelayOffStopsPush(t *testing.T) {
 	if _, ping := call(t, s, userMain, "GET", "/Moonfin/Ping", "", nil); ping["pushSupported"] != true {
 		t.Fatalf("relay on, ping = %v", ping)
 	}
-	s.pushToUser(ctx, 3, "Hi", "there", "/")
+	s.pushToUser(ctx, 3, pushMessage{Title: "Hi", Body: "there", Route: "/"})
 	if sends() != 1 {
 		t.Fatalf("relay on, pushes = %d", sends())
 	}
@@ -370,7 +370,7 @@ func TestTurningTheRelayOffStopsPush(t *testing.T) {
 	if _, ping := call(t, s, userMain, "GET", "/Moonfin/Ping", "", nil); ping["pushSupported"] != false {
 		t.Fatalf("relay off, ping = %v", ping)
 	}
-	s.pushToUser(ctx, 3, "Hi", "there", "/")
+	s.pushToUser(ctx, 3, pushMessage{Title: "Hi", Body: "there", Route: "/"})
 	if sends() != 1 {
 		t.Fatalf("relay off, pushes = %d", sends())
 	}

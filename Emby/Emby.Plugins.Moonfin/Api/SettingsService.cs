@@ -121,6 +121,9 @@ namespace Emby.Plugins.Moonfin.Api
                 arrQueueAvailable = seerrEnabled && !string.IsNullOrEmpty(config?.GetEffectiveSeerrUrl()),
                 // Older plugins leave this out, which the app reads as true.
                 pushSupported = config?.PushEnabled ?? false,
+                // Tells the app this server has notification history, quiet hours, recording
+                // notifications, the new media filters, and prefs saves that only change the fields sent.
+                notificationCenter = true,
                 defaultSettings = MoonfinSettingsService.AdminDefaultsFor(request.Profile, config)
             });
         }
@@ -543,11 +546,12 @@ namespace Emby.Plugins.Moonfin.Api
             // Also save it, so users who were not connected still find it in the app. Older
             // clients keep reading the "adminMessage" event above and ignore this.
             var config = Plugin.Instance?.Configuration;
+            var broadcastId = Guid.NewGuid().ToString("N");
             if (Plugin.Instance != null && config != null)
             {
                 var stored = new ServerMessage
                 {
-                    Id = Guid.NewGuid().ToString("N"),
+                    Id = broadcastId,
                     Body = message,
                     Color = ServerMessage.ColorWhite,
                     Delivery = ServerMessage.DeliveryPopup,
@@ -569,12 +573,14 @@ namespace Emby.Plugins.Moonfin.Api
             // on tap.
             var pushTargets = 0;
             var store = Plugin.Instance?.NotificationStore;
-            var pushDelivery = Plugin.Instance?.PushDelivery;
-            if (store != null && pushDelivery != null)
+            var center = Plugin.Instance?.Notifications;
+            if (store != null && center != null)
             {
                 foreach (var userId in store.GetUsersWithDevices())
                 {
-                    pushDelivery.QueueToUser(userId, "Message from your server", message, route: "messages");
+                    center.Send(userId, new UserNotification(
+                        global::Moonfin.Notifications.NotificationCategories.Message, "Message from your server", message, "messages",
+                        DedupeKey: broadcastId, InApp: false, KeepInHistory: false));
                     pushTargets++;
                 }
             }

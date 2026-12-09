@@ -16,16 +16,19 @@ public class MoonfinMessagesController : ControllerBase
 {
     private readonly MoonfinSettingsService _settingsService;
     private readonly NotificationStore _notificationStore;
-    private readonly PushDeliveryService _pushDelivery;
+    private readonly NotificationCenter _center;
+    private readonly IUserDirectory _users;
 
     public MoonfinMessagesController(
         MoonfinSettingsService settingsService,
         NotificationStore notificationStore,
-        PushDeliveryService pushDelivery)
+        NotificationCenter center,
+        IUserDirectory users)
     {
         _settingsService = settingsService;
         _notificationStore = notificationStore;
-        _pushDelivery = pushDelivery;
+        _center = center;
+        _users = users;
     }
 
     /// <summary>
@@ -221,26 +224,22 @@ public class MoonfinMessagesController : ControllerBase
     /// </summary>
     private void SendPush(ServerMessage message)
     {
-        // Admin-only messages get no push: we cannot tell who is an admin without the user
-        // manager, and admins still see them next time they open the app.
-        if (message.Audience == ServerMessage.AudienceAdmins)
-        {
-            return;
-        }
-
         var title = message.Title.Length > 0 ? message.Title : "Message from your server";
-        var body = message.Body;
-
-        foreach (var userId in _notificationStore.GetUsersWithDevices())
+        IEnumerable<Guid> targets = message.Audience switch
         {
-            if (message.Audience == ServerMessage.AudienceUsers &&
-                !message.TargetUserIds.Any(id =>
-                    Guid.TryParse(id, out var target) && target == userId))
-            {
-                continue;
-            }
+            ServerMessage.AudienceAdmins => _users.Users().Where(u => u.IsAdministrator).Select(u => u.Id),
+            ServerMessage.AudienceUsers => message.TargetUserIds
+                .Select(id => Guid.TryParse(id, out var target) ? target : Guid.Empty)
+                .Where(id => id != Guid.Empty),
+            _ => _notificationStore.GetUsersWithDevices()
+        };
 
-            _pushDelivery.QueueToUser(userId, title, body, route: "messages");
+        // The messages window already shows it in the app, so this only reaches phones.
+        foreach (var userId in targets.Distinct())
+        {
+            _center.Send(userId, new UserNotification(
+                Moonfin.Notifications.NotificationCategories.Message, title, message.Body, "messages",
+                DedupeKey: message.Id, InApp: false, KeepInHistory: false));
         }
     }
 }

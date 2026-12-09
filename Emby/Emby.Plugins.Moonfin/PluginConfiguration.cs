@@ -62,6 +62,16 @@ namespace Emby.Plugins.Moonfin
                 .FirstOrDefault(a => a.Key == "MoonfinRelayAppKey")?.Value
             ?? string.Empty;
 
+        /// <summary>What a user's notification switches start at until they change them. Null leaves the built-in default: on for requests, request updates, issues and recordings, off for new media.</summary>
+        public bool? DefaultNotifyOnNewRequests { get; set; }
+        public bool? DefaultNotifyOnLibraryAdded { get; set; }
+        public bool? DefaultNotifyOnIssues { get; set; }
+        public bool? DefaultNotifyOnNewMedia { get; set; }
+        public bool? DefaultNotifyOnRecordings { get; set; }
+
+        /// <summary>"all" or "watching" (only shows the user is watching or has favorited). Null means all.</summary>
+        public string? DefaultNewMediaScope { get; set; }
+
         /// <summary>URL of the hosted push relay that holds the shared service account and forwards to FCM. The plugin posts tokens plus payload here by default so self-hosters need no service account.</summary>
         public string PushRelayUrl { get; set; } = "https://push.moonfin.io/send";
 
@@ -71,7 +81,7 @@ namespace Emby.Plugins.Moonfin
         /// <summary>Optional override for the relay app key, for anyone running their own relay. When empty the key stamped into the build is used. Secret: never logged.</summary>
         public string? PushRelayAppKey { get; set; }
 
-        /// <summary>Admin wording for Seerr notifications, by template key. Blank fields keep the built-in text.</summary>
+        /// <summary>Admin wording for notifications, by template key. Blank fields keep the built-in text.</summary>
         public List<NotificationTemplateOverride> NotificationTemplates { get; set; } = new List<NotificationTemplateOverride>();
 
         /// <summary>Effective relay app key: the admin override when set, otherwise whatever this build was stamped with. Returns null when neither is available, meaning the relay isn't usable.</summary>

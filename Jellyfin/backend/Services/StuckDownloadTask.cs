@@ -1,4 +1,3 @@
-using System.Text.Json;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
 using Moonfin.Calendar;
@@ -13,26 +12,20 @@ namespace Moonfin.Server.Services;
 public class StuckDownloadTask : IScheduledTask
 {
     private readonly SeerrSessionService _seerr;
-    private readonly MoonfinSettingsService _settings;
-    private readonly NotificationStore _notifications;
-    private readonly PushDeliveryService _push;
+    private readonly NotificationCenter _center;
     private readonly IUserDirectory _users;
     private readonly StuckDownloadStore _store;
     private readonly ILogger<StuckDownloadTask> _logger;
 
     public StuckDownloadTask(
         SeerrSessionService seerr,
-        MoonfinSettingsService settings,
-        NotificationStore notifications,
-        PushDeliveryService push,
+        NotificationCenter center,
         IUserDirectory users,
         StuckDownloadStore store,
         ILogger<StuckDownloadTask> logger)
     {
         _seerr = seerr;
-        _settings = settings;
-        _notifications = notifications;
-        _push = push;
+        _center = center;
         _users = users;
         _store = store;
         _logger = logger;
@@ -70,12 +63,9 @@ public class StuckDownloadTask : IScheduledTask
                 return new ArrAnswer(response.StatusCode, response.Body);
             },
             Admins = () => _users.Users().Where(u => u.IsAdministrator).Select(u => u.Id),
-            RequesterWantsIt = userId => _notifications.GetPrefs(userId).NotifyOnLibraryAdded,
-            Deliver = (userId, title, body, pushBody, route) =>
-            {
-                _settings.NotifyUser(userId, JsonSerializer.Serialize(new { type = "seerrNotification", title, body, route }));
-                _push.QueueToUser(userId, title, pushBody, route);
-            },
+            RequesterWantsIt = userId => _center.PrefsOf(userId).NotifyOnLibraryAdded,
+            Deliver = (userId, title, body, pushBody, route) => _center.Send(userId, new UserNotification(
+                Moonfin.Notifications.NotificationCategories.StuckDownload, title, body, route, DedupeKey: body, PushBody: pushBody)),
             Log = message => _logger.LogInformation("Stuck download check: {Message}", message),
             NowUtc = DateTime.UtcNow,
             StalledThreshold = TimeSpan.FromHours(Math.Clamp(config.StuckDownloadStalledHours, 1, 168)),

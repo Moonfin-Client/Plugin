@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -181,35 +182,28 @@ func (s *Server) handleUnregisterDevice(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, M{"success": true})
 }
 
+// handleTestNotification sends the caller a test in the app and to every
+// phone, and waits for the phones so the app can say how each one went.
+// Quiet hours and repeat checks don't apply.
 func (s *Server) handleTestNotification(w http.ResponseWriter, r *http.Request) {
 	caller := callerOf(r)
 	ctx := r.Context()
-	pushEnabled := s.pushKey(s.config(ctx)) != ""
-
 	allDevices, err := s.loadDevices(ctx)
 	if err != nil {
 		storageFailed(w, r, err)
 		return
 	}
-
-	devices := allDevices[strconv.Itoa(caller.UserID)]
-	title := "Moonfin Push Test"
-	body := "Notifications are working properly!"
-	route := ""
-
-	s.notifyUser(caller.UserID, M{
-		"type":  "seerrNotification",
-		"title": title,
-		"body":  body,
-		"route": route,
-	})
-
-	go s.pushToUser(context.Background(), caller.UserID, title, body, route)
-
+	test := userNotification{Category: catTest, Title: "Moonfin Push Test", Body: "Notifications are working properly!"}
+	s.notifyUser(caller.UserID, inAppEvent(test, ""))
+	outcomes := s.pushToUser(ctx, caller.UserID, pushFor(test))
+	if outcomes == nil {
+		outcomes = []deviceOutcome{}
+	}
 	writeJSON(w, http.StatusOK, M{
 		"success":      true,
-		"pushEnabled":  pushEnabled,
-		"devicesCount": len(devices),
+		"pushEnabled":  s.pushKey(s.config(ctx)) != "",
+		"devicesCount": len(allDevices[strconv.Itoa(caller.UserID)]),
+		"devices":      outcomes,
 	})
 }
 
@@ -265,33 +259,81 @@ func (s *Server) pushKey(cfg Config) string {
 	return cmp.Or(cfg.PushRelayAppKey, builtInRelayKey)
 }
 
+// pushMessage is what a push says and how the phone files it. Category picks
+// the Android channel and iOS thread.
+type pushMessage struct {
+	Title, Body, Route, Category, Image, Tag string
+	RequestID                                string
+}
+
+type deviceOutcome struct {
+	Platform string `json:"platform,omitempty"`
+	DeviceID string `json:"deviceId,omitempty"`
+	OK       bool   `json:"ok"`
+	Dead     bool   `json:"dead"`
+	Error    string `json:"error,omitempty"`
+}
+
+type relayResult struct {
+	Token  string `json:"token"`
+	OK     bool   `json:"ok"`
+	Dead   bool   `json:"dead"`
+	Status string `json:"status"`
+}
+
+const relayRetryDelay = 2 * time.Second
+
+var retryableRelayStatus = []string{"UNAVAILABLE", "INTERNAL", "network_error", "500", "502", "503", "504"}
+
 // pushToUser sends a push to each of the account's phones through the relay,
-// and forgets the devices the relay says are gone.
-func (s *Server) pushToUser(ctx context.Context, userID int, title, body, route string) {
+// forgets the devices the relay says are gone, and reports how each went.
+func (s *Server) pushToUser(ctx context.Context, userID int, msg pushMessage) []deviceOutcome {
 	if !s.notify.on {
-		return
+		return nil
 	}
 	cfg := s.config(ctx)
 	key := s.pushKey(cfg)
 	if key == "" {
-		return
+		return nil
 	}
 	all, err := s.loadDevices(ctx)
 	if err != nil {
 		slog.WarnContext(ctx, "push: read the devices", "error", err)
-		return
+		return nil
 	}
-	var tokens []string
-	for _, d := range all[strconv.Itoa(userID)] {
-		tokens = append(tokens, d.Token)
+	devices := all[strconv.Itoa(userID)]
+	if len(devices) == 0 {
+		return nil
 	}
-	if len(tokens) == 0 {
-		return
+	// iOS draws Approve and Deny from the category on the push itself, so a
+	// request goes to iPhones as its own send.
+	var plain, iosRequest []string
+	for _, d := range devices {
+		if msg.RequestID != "" && strings.EqualFold(d.Platform, "ios") {
+			iosRequest = append(iosRequest, d.Token)
+		} else {
+			plain = append(plain, d.Token)
+		}
 	}
-	dead, err := sendRelay(ctx, cfg.PushRelayURL, key, M{"tokens": tokens, "title": title, "body": body, "route": route})
-	if err != nil {
-		slog.WarnContext(ctx, "push: the relay didn't take it", "user", userID, "error", err)
-		return
+	results := map[string]relayResult{}
+	for _, group := range []struct {
+		tokens []string
+		ios    bool
+	}{{plain, false}, {iosRequest, true}} {
+		s.sendRelayWithRetry(ctx, cfg.PushRelayURL, key, userID, relayPayload(msg, group.ios), group.tokens, results)
+	}
+	var dead []string
+	outcomes := []deviceOutcome{}
+	for _, d := range devices {
+		r := results[d.Token]
+		o := deviceOutcome{Platform: d.Platform, DeviceID: d.DeviceID, OK: r.OK, Dead: r.Dead}
+		if !r.OK {
+			o.Error = cmp.Or(r.Status, "no answer")
+		}
+		if r.Dead {
+			dead = append(dead, d.Token)
+		}
+		outcomes = append(outcomes, o)
 	}
 	if len(dead) > 0 {
 		if _, err := s.changeDevices(ctx, userID, func(list []pushDevice) []pushDevice {
@@ -300,11 +342,79 @@ func (s *Server) pushToUser(ctx context.Context, userID int, title, body, route 
 			slog.WarnContext(ctx, "push: forget gone devices", "user", userID, "error", err)
 		}
 	}
+	return outcomes
 }
 
-// sendRelay posts one push to the relay and returns the tokens it says are
-// gone. An answer it can't read prunes nothing.
-func sendRelay(ctx context.Context, relayURL, key string, payload M) ([]string, error) {
+// relayPayload is msg as the relay takes it. iosRequest adds the request id
+// and the category iOS draws Approve and Deny from.
+func relayPayload(msg pushMessage, iosRequest bool) M {
+	data := M{"category": msg.Category}
+	payload := M{"title": msg.Title, "body": msg.Body, "route": msg.Route, "data": data,
+		"channelId": channelFor(msg.Category), "threadId": msg.Category}
+	if iosRequest {
+		data["requestId"] = msg.RequestID
+		data["kind"] = "request"
+		payload["apnsCategory"] = "seerr_request"
+	}
+	if msg.Tag != "" {
+		payload["collapseKey"] = msg.Tag
+	}
+	if msg.Image != "" {
+		payload["image"] = msg.Image
+	}
+	return payload
+}
+
+// sendRelayWithRetry sends payload to tokens and records each answer in
+// results. A failed call, or a token FCM couldn't take for a passing reason,
+// gets one more try. Only a token FCM no longer knows is reported dead.
+func (s *Server) sendRelayWithRetry(ctx context.Context, relayURL, key string, userID int, payload M, pending []string, results map[string]relayResult) {
+	for attempt := 0; attempt < 2 && len(pending) > 0; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(relayRetryDelay):
+			}
+		}
+		payload["tokens"] = pending
+		got, err := sendRelay(ctx, relayURL, key, payload)
+		if err != nil {
+			slog.WarnContext(ctx, "push: the relay didn't take it", "user", userID, "error", err)
+		}
+		for _, t := range pending {
+			results[t] = relayResult{Token: t, Status: relayErrorStatus(err)}
+		}
+		for _, r := range got {
+			results[r.Token] = r
+		}
+		pending = slices.DeleteFunc(pending, func(t string) bool {
+			r := results[t]
+			return r.OK || r.Dead || !slices.Contains(retryableRelayStatus, r.Status)
+		})
+	}
+}
+
+type relayStatusError int
+
+func (e relayStatusError) Error() string { return fmt.Sprintf("the relay answered %d", int(e)) }
+
+// relayErrorStatus names a failed call the way the relay names a failed
+// token, so both retry by the same rule.
+func relayErrorStatus(err error) string {
+	var status relayStatusError
+	switch {
+	case err == nil:
+		return "no answer"
+	case errors.As(err, &status):
+		return strconv.Itoa(int(status))
+	}
+	return "network_error"
+}
+
+// sendRelay posts one push to the relay and returns what it says about each
+// token. An answer it can't read reports nothing, so nothing is pruned.
+func sendRelay(ctx context.Context, relayURL, key string, payload M) ([]relayResult, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
@@ -321,22 +431,13 @@ func sendRelay(ctx context.Context, relayURL, key string, payload M) ([]string, 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return nil, fmt.Errorf("the relay answered %d", resp.StatusCode)
+		return nil, relayStatusError(resp.StatusCode)
 	}
 	var v struct {
-		Results []struct {
-			Token string `json:"token"`
-			Dead  bool   `json:"dead"`
-		} `json:"results"`
+		Results []relayResult `json:"results"`
 	}
 	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&v) != nil {
 		return nil, nil
 	}
-	var dead []string
-	for _, r := range v.Results {
-		if r.Dead && r.Token != "" {
-			dead = append(dead, r.Token)
-		}
-	}
-	return dead, nil
+	return v.Results, nil
 }

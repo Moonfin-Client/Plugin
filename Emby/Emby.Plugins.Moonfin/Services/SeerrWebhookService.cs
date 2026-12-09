@@ -1,7 +1,5 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -13,10 +11,10 @@ using Moonfin.Notifications;
 namespace Emby.Plugins.Moonfin.Services
 {
     /// <summary>
-    /// Turns Seerr webhook payloads into per-user Moonfin notifications and delivers them over
-    /// the session websocket (foreground clients) plus push for backgrounded ones. MEDIA_PENDING
-    /// goes to request approvers, MEDIA_AVAILABLE goes to the original requester, and issue events
-    /// go to issue managers and reporters.
+    /// Turns Seerr webhook payloads into per-user Moonfin notifications and hands them to the
+    /// notification center. New, auto-approved and failed requests go to request approvers,
+    /// decisions and MEDIA_AVAILABLE go to the original requester, and issue events go to issue
+    /// managers and reporters.
     /// </summary>
     public class SeerrWebhookService
     {
@@ -28,25 +26,16 @@ namespace Emby.Plugins.Moonfin.Services
         private const string IssuesRoute = "/seerr/requests?tab=issues";
 
         private readonly SeerrSessionService _sessionService;
-        private readonly MoonfinSettingsService _settingsService;
-        private readonly NotificationStore _store;
-        private readonly PushDeliveryService _pushDelivery;
+        private readonly NotificationCenter _center;
         private readonly ILogger _logger;
-
-        private readonly ConcurrentDictionary<string, long> _recent = new ConcurrentDictionary<string, long>();
-        private const long DebounceWindowMs = 60_000;
 
         public SeerrWebhookService(
             SeerrSessionService sessionService,
-            MoonfinSettingsService settingsService,
-            NotificationStore store,
-            PushDeliveryService pushDelivery,
+            NotificationCenter center,
             ILogger logger)
         {
             _sessionService = sessionService;
-            _settingsService = settingsService;
-            _store = store;
-            _pushDelivery = pushDelivery;
+            _center = center;
             _logger = logger;
         }
 
@@ -67,7 +56,13 @@ namespace Emby.Plugins.Moonfin.Services
                 switch (notificationType!.ToUpperInvariant())
                 {
                     case "MEDIA_PENDING":
-                        HandlePending(payload, sessions);
+                        HandleForApprovers(payload, "MEDIA_PENDING", "request", withActions: true, sessions);
+                        break;
+                    case "MEDIA_AUTO_APPROVED":
+                        HandleForApprovers(payload, "MEDIA_AUTO_APPROVED", "requestAutoApproved", withActions: false, sessions);
+                        break;
+                    case "MEDIA_FAILED":
+                        HandleForApprovers(payload, "MEDIA_FAILED", "requestFailed", withActions: false, sessions);
                         break;
                     case "MEDIA_APPROVED":
                         HandleRequesterDecision(payload, "MEDIA_APPROVED", "requestApproved", sessions);
@@ -85,10 +80,10 @@ namespace Emby.Plugins.Moonfin.Services
                         HandleIssueComment(payload, sessions);
                         break;
                     case "ISSUE_RESOLVED":
-                        HandleIssueStatus(payload, "ISSUE_RESOLVED", "issueResolved", sessions);
+                        HandleIssueStatus(payload, "issueResolved", sessions);
                         break;
                     case "ISSUE_REOPENED":
-                        HandleIssueStatus(payload, "ISSUE_REOPENED", "issueReopened", sessions);
+                        HandleIssueStatus(payload, "issueReopened", sessions);
                         break;
                 }
             }
@@ -100,34 +95,35 @@ namespace Emby.Plugins.Moonfin.Services
             return Task.CompletedTask;
         }
 
-        private void HandlePending(JsonElement payload, IReadOnlyList<SeerrSession> sessions)
+        // New, auto-approved and failed requests go to everyone who can manage requests, except
+        // whoever made the request. Only a pending one carries Approve and Deny.
+        private void HandleForApprovers(JsonElement payload, string notificationType, string templateKey, bool withActions, IReadOnlyList<SeerrSession> sessions)
         {
             var (tmdbId, _, mediaType) = GetMedia(payload);
             if (string.IsNullOrEmpty(tmdbId))
             {
-                _logger.Warn("Seerr webhook dropped: no tmdbId (type MEDIA_PENDING)");
+                _logger.Warn("Seerr webhook dropped: no tmdbId (type " + notificationType + ")");
                 return;
             }
 
-            var route = $"/seerr/media/{tmdbId}?mediaType={NormalizeMediaType(mediaType)}";
-            var values = SeerrValues(payload, GetString(payload, "subject") ?? "a title");
+            var values = SeerrValues(payload, "a title");
             values["requester"] = GetRequester(payload) ?? "Someone";
-            var (title, body) = Compose("request", values);
-
-            var requesterJellyfinId = GetRequesterJellyfinId(payload, sessions);
-            var requestId = GetRequestId(payload);
+            var (category, title, body) = NotificationCenter.Compose(templateKey, values);
+            var route = $"/seerr/media/{tmdbId}?mediaType={NormalizeMediaType(mediaType)}";
+            var requestId = withActions ? GetRequestId(payload) : null;
+            var notification = new UserNotification(
+                category, title, body, route, DedupeKey: tmdbId, RequestId: requestId, Image: GetImage(payload));
 
             var recipients = NewRequestRecipients(
                 sessions,
-                userId => _store.GetPrefs(userId).NotifyOnNewRequests,
-                requesterJellyfinId);
+                userId => _center.PrefsOf(userId).NotifyOnNewRequests,
+                GetRequesterJellyfinId(payload, sessions));
             foreach (var userId in recipients)
-                Deliver(userId, tmdbId!, "MEDIA_PENDING", title, body, route, requestId);
+                _center.Send(userId, notification);
         }
 
         private void HandleAvailable(JsonElement payload, IReadOnlyList<SeerrSession> sessions)
         {
-            var subject = GetString(payload, "subject") ?? "Your request";
             var (tmdbId, tvdbId, mediaType) = GetMedia(payload);
             if (string.IsNullOrEmpty(tmdbId) && string.IsNullOrEmpty(tvdbId))
             {
@@ -142,8 +138,7 @@ namespace Emby.Plugins.Moonfin.Services
                 return;
             }
 
-            var prefs = _store.GetPrefs(targetUserId.Value);
-            if (!prefs.NotifyOnLibraryAdded)
+            if (!_center.PrefsOf(targetUserId.Value).NotifyOnLibraryAdded)
             {
                 _logger.Info("Seerr webhook skipped: user {0} has library-added notifications off", targetUserId.Value);
                 return;
@@ -154,20 +149,20 @@ namespace Emby.Plugins.Moonfin.Services
                 ? $"/item/{jellyfinItemId}"
                 : $"/seerr/media/{tmdbId}?mediaType={NormalizeMediaType(mediaType)}";
 
-            var season = GetSeason(payload);
-            var values = SeerrValues(payload, subject);
+            var values = SeerrValues(payload, "Your request");
             values["requester"] = GetRequester(payload);
-            values["season"] = season?.ToString(CultureInfo.InvariantCulture);
-            values["season_label"] = season.HasValue ? $"Season {season.Value}" : null;
-            var (title, body) = Compose("requestAvailable", values);
+            var seasons = GetSeasons(payload);
+            values["season"] = seasons;
+            values["season_label"] = NotificationTemplates.SeasonLabel(seasons);
+            var (category, title, body) = NotificationCenter.Compose("requestAvailable", values);
 
-            Deliver(targetUserId.Value, tmdbId ?? tvdbId ?? subject, "MEDIA_AVAILABLE", title, body, route);
+            _center.Send(targetUserId.Value, new UserNotification(
+                category, title, body, route, DedupeKey: tmdbId ?? tvdbId, Image: GetImage(payload)));
         }
 
-        // Approved/declined both notify the original requester, gated by their library-added pref.
+        // Approved and declined both notify the original requester, gated by their request updates switch.
         private void HandleRequesterDecision(JsonElement payload, string notificationType, string templateKey, IReadOnlyList<SeerrSession> sessions)
         {
-            var subject = GetString(payload, "subject") ?? "Your request";
             var (tmdbId, tvdbId, mediaType) = GetMedia(payload);
             if (string.IsNullOrEmpty(tmdbId) && string.IsNullOrEmpty(tvdbId))
             {
@@ -182,35 +177,30 @@ namespace Emby.Plugins.Moonfin.Services
                 return;
             }
 
-            var prefs = _store.GetPrefs(targetUserId.Value);
-            if (!prefs.NotifyOnLibraryAdded)
+            if (!_center.PrefsOf(targetUserId.Value).NotifyOnLibraryAdded)
             {
                 _logger.Info("Seerr webhook skipped: user {0} has library-added notifications off", targetUserId.Value);
                 return;
             }
 
-            var route = $"/seerr/media/{tmdbId}?mediaType={NormalizeMediaType(mediaType)}";
-            var values = SeerrValues(payload, subject);
+            var values = SeerrValues(payload, "Your request");
             values["requester"] = GetRequester(payload);
-            var (title, body) = Compose(templateKey, values);
+            var (category, title, body) = NotificationCenter.Compose(templateKey, values);
+            var route = $"/seerr/media/{tmdbId}?mediaType={NormalizeMediaType(mediaType)}";
 
-            Deliver(targetUserId.Value, tmdbId ?? tvdbId ?? subject, notificationType, title, body, route);
+            _center.Send(targetUserId.Value, new UserNotification(
+                category, title, body, route, DedupeKey: tmdbId ?? tvdbId, Image: GetImage(payload)));
         }
 
         // New issues go to everyone who can manage them, except the reporter.
         private void HandleIssueCreated(JsonElement payload, IReadOnlyList<SeerrSession> sessions)
         {
-            var subject = GetString(payload, "subject") ?? "a title";
-            var values = IssueValues(payload, subject);
+            var values = IssueValues(payload, "a title");
             values["reporter"] ??= "Someone";
-            var (title, body) = Compose("issueCreated", values);
-
+            var (category, title, body) = NotificationCenter.Compose("issueCreated", values);
             NotifyIssueManagers(
                 GetIssueReporterJellyfinId(payload, sessions),
-                GetIssueId(payload) ?? subject,
-                "ISSUE_CREATED",
-                title,
-                body,
+                new UserNotification(category, title, body, IssuesRoute, DedupeKey: GetIssueId(payload) ?? values["subject"]),
                 sessions);
         }
 
@@ -219,25 +209,24 @@ namespace Emby.Plugins.Moonfin.Services
         // notifies themselves.
         private void HandleIssueComment(JsonElement payload, IReadOnlyList<SeerrSession> sessions)
         {
-            var subject = GetString(payload, "subject") ?? "a title";
-            var issueKey = GetIssueId(payload) ?? subject;
-            var reporter = GetIssueReporterName(payload);
+            var values = IssueValues(payload, "a title");
+            var reporter = values["reporter"];
             var reporterJellyfinId = GetIssueReporterJellyfinId(payload, sessions);
             var commenter = GetCommenterName(payload);
             var commenterJellyfinId = MapSeerrUsername(commenter, sessions);
 
-            var message = GetCommentMessage(payload);
-            var values = IssueValues(payload, subject);
             values["commenter"] = commenter ?? "Someone";
+            var message = GetCommentMessage(payload);
             values["comment"] = string.IsNullOrWhiteSpace(message) ? null : Truncate(message!, 120);
-            var (title, body) = Compose("issueComment", values);
+            var (category, title, body) = NotificationCenter.Compose("issueComment", values);
+            var notification = new UserNotification(category, title, body, IssuesRoute, DedupeKey: GetIssueId(payload) ?? values["subject"]);
 
             var commenterIsReporter = commenter != null &&
                 string.Equals(commenter, reporter, StringComparison.OrdinalIgnoreCase);
 
             if (commenterIsReporter)
             {
-                NotifyIssueManagers(commenterJellyfinId, issueKey, "ISSUE_COMMENT", title, body, sessions);
+                NotifyIssueManagers(commenterJellyfinId, notification, sessions);
                 return;
             }
 
@@ -245,17 +234,11 @@ namespace Emby.Plugins.Moonfin.Services
                 (commenterJellyfinId.HasValue && reporterJellyfinId.Value == commenterJellyfinId.Value))
                 return;
 
-            if (_store.GetPrefs(reporterJellyfinId.Value).NotifyOnIssues)
-                Deliver(reporterJellyfinId.Value, issueKey, "ISSUE_COMMENT", title, body, IssuesRoute);
+            if (_center.PrefsOf(reporterJellyfinId.Value).NotifyOnIssues)
+                _center.Send(reporterJellyfinId.Value, notification);
         }
 
-        private void NotifyIssueManagers(
-            Guid? excludeUserId,
-            string mediaKey,
-            string notificationType,
-            string title,
-            string body,
-            IReadOnlyList<SeerrSession> sessions)
+        private void NotifyIssueManagers(Guid? excludeUserId, UserNotification notification, IReadOnlyList<SeerrSession> sessions)
         {
             var seen = new HashSet<Guid>();
             foreach (var session in sessions)
@@ -267,18 +250,16 @@ namespace Emby.Plugins.Moonfin.Services
                 if (!seen.Add(userId))
                     continue;
 
-                if (!CanManageIssues(session) || !_store.GetPrefs(userId).NotifyOnIssues)
+                if (!CanManageIssues(session) || !_center.PrefsOf(userId).NotifyOnIssues)
                     continue;
 
-                Deliver(userId, mediaKey, notificationType, title, body, IssuesRoute);
+                _center.Send(userId, notification);
             }
         }
 
         // Resolved and reopened notify the reporter.
-        private void HandleIssueStatus(JsonElement payload, string notificationType, string templateKey, IReadOnlyList<SeerrSession> sessions)
+        private void HandleIssueStatus(JsonElement payload, string templateKey, IReadOnlyList<SeerrSession> sessions)
         {
-            var subject = GetString(payload, "subject") ?? "Your issue";
-            var issueId = GetIssueId(payload);
             var reporterJellyfinId = GetIssueReporterJellyfinId(payload, sessions);
             if (reporterJellyfinId == null)
                 return;
@@ -290,35 +271,30 @@ namespace Emby.Plugins.Moonfin.Services
             if (actorJellyfinId.HasValue && actorJellyfinId.Value == reporterJellyfinId.Value)
                 return;
 
-            if (!_store.GetPrefs(reporterJellyfinId.Value).NotifyOnIssues)
+            if (!_center.PrefsOf(reporterJellyfinId.Value).NotifyOnIssues)
                 return;
 
-            var (title, body) = Compose(templateKey, IssueValues(payload, subject));
-            Deliver(reporterJellyfinId.Value, issueId ?? subject, notificationType, title, body, IssuesRoute);
+            var values = IssueValues(payload, "your issue");
+            var (category, title, body) = NotificationCenter.Compose(templateKey, values);
+            _center.Send(reporterJellyfinId.Value, new UserNotification(
+                category, title, body, IssuesRoute, DedupeKey: GetIssueId(payload) ?? values["subject"]));
         }
 
-        private static (string Title, string Body) Compose(string key, IReadOnlyDictionary<string, string?> values)
-        {
-            var custom = Plugin.Instance?.Configuration?.NotificationTemplates?
-                .FirstOrDefault(t => string.Equals(t.Key, key, StringComparison.Ordinal));
-            return NotificationTemplates.Render(key, values, custom?.Title, custom?.Body);
-        }
-
-        private static Dictionary<string, string?> SeerrValues(JsonElement payload, string subject)
+        private static Dictionary<string, string?> SeerrValues(JsonElement payload, string fallbackSubject)
         {
             var (_, _, mediaType) = GetMedia(payload);
             return new Dictionary<string, string?>
             {
-                ["subject"] = subject,
+                ["subject"] = GetString(payload, "subject") ?? fallbackSubject,
                 ["event"] = GetString(payload, "event"),
                 ["message"] = GetString(payload, "message"),
                 ["media_type"] = string.IsNullOrEmpty(mediaType) ? null : NormalizeMediaType(mediaType) == "tv" ? "series" : "movie"
             };
         }
 
-        private static Dictionary<string, string?> IssueValues(JsonElement payload, string subject)
+        private static Dictionary<string, string?> IssueValues(JsonElement payload, string fallbackSubject)
         {
-            var values = SeerrValues(payload, subject);
+            var values = SeerrValues(payload, fallbackSubject);
             values["reporter"] = GetIssueReporterName(payload);
             values["issue_type"] = payload.TryGetProperty("issue", out var issue) && issue.ValueKind == JsonValueKind.Object
                 ? GetString(issue, "issue_type")
@@ -326,46 +302,17 @@ namespace Emby.Plugins.Moonfin.Services
             return values;
         }
 
-        private void Deliver(Guid userId, string mediaKey, string notificationType, string title, string body, string route, string? requestId = null)
+        // Seerr's poster, a public TMDB image link. Anything else is left out, since the link travels
+        // through the push relay and Google to the phone.
+        private static string? GetImage(JsonElement payload)
         {
-            var dedupeKey = $"{userId}:{mediaKey}:{notificationType}";
-            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-
-            if (_recent.TryGetValue(dedupeKey, out var last) && now - last < DebounceWindowMs)
-                return;
-
-            _recent[dedupeKey] = now;
-            PruneRecent(now);
-
-            // A request notification carries the id and a kind marker so the client can show
-            // Approve/Deny. Other events keep the plain shape.
-            var json = requestId != null
-                ? JsonSerializer.Serialize(new
-                {
-                    type = "seerrNotification",
-                    title,
-                    body,
-                    route,
-                    requestId,
-                    kind = "request"
-                })
-                : JsonSerializer.Serialize(new
-                {
-                    type = "seerrNotification",
-                    title,
-                    body,
-                    route
-                });
-
-            _settingsService.NotifyUser(userId, json);
-            _pushDelivery.QueueToUser(userId, title, body, route, requestId);
-        }
-
-        private void PruneRecent(long now)
-        {
-            foreach (var pair in _recent)
-                if (now - pair.Value > DebounceWindowMs)
-                    _recent.TryRemove(pair.Key, out _);
+            var image = GetString(payload, "image");
+            return image != null &&
+                Uri.TryCreate(image, UriKind.Absolute, out var uri) &&
+                uri.Scheme == Uri.UriSchemeHttps &&
+                uri.Host.Equals("image.tmdb.org", StringComparison.OrdinalIgnoreCase)
+                ? image
+                : null;
         }
 
         /// <summary>
@@ -605,7 +552,8 @@ namespace Emby.Plugins.Moonfin.Services
             return (null, null, null);
         }
 
-        private static int? GetSeason(JsonElement payload)
+        // Seerr lists requested seasons as text such as "2" or "1, 2".
+        private static string? GetSeasons(JsonElement payload)
         {
             if (payload.TryGetProperty("extra", out var extra) && extra.ValueKind == JsonValueKind.Array)
             {
@@ -615,8 +563,7 @@ namespace Emby.Plugins.Moonfin.Services
                     if (string.Equals(name, "Requested Seasons", StringComparison.OrdinalIgnoreCase))
                     {
                         var value = GetString(entry, "value");
-                        if (int.TryParse(value, out var season))
-                            return season;
+                        return string.IsNullOrWhiteSpace(value) ? null : value!.Trim();
                     }
                 }
             }

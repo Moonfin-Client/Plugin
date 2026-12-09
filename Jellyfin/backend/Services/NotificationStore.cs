@@ -14,6 +14,7 @@ public class NotificationStore
     private readonly JsonSerializerOptions _jsonOptions;
     private readonly ILogger<NotificationStore> _logger;
     private static readonly SemaphoreSlim _lock = new(1, 1);
+    private static readonly SemaphoreSlim _historyLock = new(1, 1);
 
     public NotificationStore(ILogger<NotificationStore> logger)
     {
@@ -60,6 +61,7 @@ public class NotificationStore
             if (prefs != null)
             {
                 prefs.JellyfinUserId = userId;
+                prefs.ForgetDefaultsFromOldFiles();
                 return prefs;
             }
         }
@@ -75,28 +77,17 @@ public class NotificationStore
         return new NotificationPrefs { JellyfinUserId = userId };
     }
 
-    public void SavePrefs(
-        Guid userId,
-        bool notifyOnNewRequests,
-        bool notifyOnLibraryAdded,
-        bool? notifyOnIssues = null,
-        bool? notifyOnNewMedia = null)
+    /// <summary>Saves only the fields the request carries, so untouched ones keep following the admin defaults.</summary>
+    public void SavePrefs(Guid userId, NotificationPrefsUpdate update)
     {
         var prefs = GetPrefs(userId);
-        prefs.NotifyOnNewRequests = notifyOnNewRequests;
-        prefs.NotifyOnLibraryAdded = notifyOnLibraryAdded;
-        if (notifyOnIssues.HasValue)
-        {
-            prefs.NotifyOnIssues = notifyOnIssues.Value;
-        }
-
-        if (notifyOnNewMedia.HasValue)
-        {
-            prefs.NotifyOnNewMedia = notifyOnNewMedia.Value;
-        }
-
+        update.ApplyTo(prefs);
         Write(userId, prefs);
     }
+
+    /// <summary>The user's choices with the admin defaults and then the built-in defaults filled in.</summary>
+    public EffectiveNotificationPrefs GetEffectivePrefs(Guid userId) =>
+        EffectiveNotificationPrefs.Resolve(GetPrefs(userId), MoonfinPlugin.Instance?.Configuration);
 
     public void RegisterDevice(Guid userId, string token, string? platform, string? deviceId)
     {
@@ -148,16 +139,13 @@ public class NotificationStore
         }
     }
 
-    /// <summary>Enumerates users who opted in to library-added notifications.</summary>
-    public IEnumerable<Guid> GetUsersWantingLibraryAdded() => EnumerateUsers(p => p.NotifyOnLibraryAdded);
-
-    /// <summary>Enumerates users who opted in to new-media (any library addition) notifications.</summary>
-    public IEnumerable<Guid> GetUsersWantingNewMedia() => EnumerateUsers(p => p.NotifyOnNewMedia);
+    /// <summary>Every user with a notifications file, whatever it holds.</summary>
+    public IEnumerable<Guid> GetKnownUsers() => EnumerateUsers(null);
 
     /// <summary>Enumerates users with at least one registered push device.</summary>
     public IEnumerable<Guid> GetUsersWithDevices() => EnumerateUsers(p => p.Devices.Count > 0);
 
-    private IEnumerable<Guid> EnumerateUsers(Func<NotificationPrefs, bool> predicate)
+    private IEnumerable<Guid> EnumerateUsers(Func<NotificationPrefs, bool>? predicate)
     {
         if (!Directory.Exists(_prefsPath))
         {
@@ -172,8 +160,7 @@ public class NotificationStore
                 continue;
             }
 
-            var prefs = GetPrefs(userId);
-            if (predicate(prefs))
+            if (predicate == null || predicate(GetPrefs(userId)))
             {
                 yield return userId;
             }
@@ -196,6 +183,79 @@ public class NotificationStore
         finally
         {
             _lock.Release();
+        }
+    }
+
+    private string GetHistoryPath(Guid userId) => Path.Combine(_prefsPath, "history", $"{userId}.json");
+
+    /// <summary>The user's recent notifications, newest first.</summary>
+    public NotificationHistory GetHistory(Guid userId)
+    {
+        _historyLock.Wait();
+        try
+        {
+            return ReadHistory(userId);
+        }
+        finally
+        {
+            _historyLock.Release();
+        }
+    }
+
+    /// <summary>Adds a notification to the top of the user's history, keeping the newest ones.</summary>
+    public void AppendHistory(Guid userId, NotificationHistoryEntry entry)
+    {
+        UpdateHistory(userId, history =>
+        {
+            history.Items.Insert(0, entry);
+            if (history.Items.Count > NotificationHistory.MaxItems)
+            {
+                history.Items.RemoveRange(NotificationHistory.MaxItems, history.Items.Count - NotificationHistory.MaxItems);
+            }
+        });
+    }
+
+    public void MarkHistoryRead(Guid userId, DateTime utcNow) => UpdateHistory(userId, h => h.LastReadUtc = utcNow);
+
+    public void ClearHistory(Guid userId) => UpdateHistory(userId, h =>
+    {
+        h.Items.Clear();
+        h.LastReadUtc = null;
+    });
+
+    private void UpdateHistory(Guid userId, Action<NotificationHistory> change)
+    {
+        _historyLock.Wait();
+        try
+        {
+            var history = ReadHistory(userId);
+            change(history);
+            var path = GetHistoryPath(userId);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            AtomicFile.WriteAllText(path, JsonSerializer.Serialize(history, _jsonOptions));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to write notification history for user {UserId}", userId);
+        }
+        finally
+        {
+            _historyLock.Release();
+        }
+    }
+
+    private NotificationHistory ReadHistory(Guid userId)
+    {
+        try
+        {
+            return AtomicFile.ReadWithRecovery(
+                GetHistoryPath(userId),
+                json => JsonSerializer.Deserialize<NotificationHistory>(json, _jsonOptions)) ?? new NotificationHistory();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to read notification history for user {UserId}", userId);
+            return new NotificationHistory();
         }
     }
 
@@ -227,31 +287,224 @@ public class NotificationStore
 }
 
 /// <summary>
-/// Per-user notification preferences and registered push devices.
+/// Per-user notification preferences and registered push devices. A null choice means the user
+/// never made one, so the admin default applies, then the built-in default.
 /// </summary>
 public class NotificationPrefs
 {
+    // Files without this were written when every choice was saved, picked or not.
+    public const int CurrentSchema = 2;
+
     [JsonPropertyName("jellyfinUserId")]
     public Guid JellyfinUserId { get; set; }
 
-    // These default to true to match the client toggles, which show enabled
-    // before the first prefs sync ever reaches the server.
+    [JsonPropertyName("schema")]
+    public int Schema { get; set; }
+
     [JsonPropertyName("notifyOnNewRequests")]
-    public bool NotifyOnNewRequests { get; set; } = true;
+    public bool? NotifyOnNewRequests { get; set; }
 
     [JsonPropertyName("notifyOnLibraryAdded")]
-    public bool NotifyOnLibraryAdded { get; set; } = true;
+    public bool? NotifyOnLibraryAdded { get; set; }
 
     [JsonPropertyName("notifyOnIssues")]
-    public bool NotifyOnIssues { get; set; } = true;
+    public bool? NotifyOnIssues { get; set; }
 
-    // Defaults false (opt-in): fires for ANY library addition, not just
-    // requested media, so library churn would be noisy if on by default.
     [JsonPropertyName("notifyOnNewMedia")]
-    public bool NotifyOnNewMedia { get; set; }
+    public bool? NotifyOnNewMedia { get; set; }
+
+    [JsonPropertyName("notifyOnRecordings")]
+    public bool? NotifyOnRecordings { get; set; }
+
+    [JsonPropertyName("newMediaScope")]
+    public string? NewMediaScope { get; set; }
+
+    [JsonPropertyName("newMediaLibraryIds")]
+    public List<string>? NewMediaLibraryIds { get; set; }
+
+    [JsonPropertyName("quietHoursEnabled")]
+    public bool? QuietHoursEnabled { get; set; }
+
+    [JsonPropertyName("quietHoursStart")]
+    public string? QuietHoursStart { get; set; }
+
+    [JsonPropertyName("quietHoursEnd")]
+    public string? QuietHoursEnd { get; set; }
+
+    [JsonPropertyName("utcOffsetMinutes")]
+    public int? UtcOffsetMinutes { get; set; }
 
     [JsonPropertyName("devices")]
     public List<DeviceRegistration> Devices { get; set; } = new();
+
+    /// <summary>
+    /// Old files stored every choice, so one that matches the old built-in default can't be told
+    /// apart from one nobody picked. Those are treated as not picked, which lets an admin default
+    /// reach users who never touched them. Choices that differ from the old default were picked.
+    /// </summary>
+    public void ForgetDefaultsFromOldFiles()
+    {
+        if (Schema >= CurrentSchema)
+        {
+            return;
+        }
+
+        if (NotifyOnNewRequests == true) NotifyOnNewRequests = null;
+        if (NotifyOnLibraryAdded == true) NotifyOnLibraryAdded = null;
+        if (NotifyOnIssues == true) NotifyOnIssues = null;
+        if (NotifyOnNewMedia == false) NotifyOnNewMedia = null;
+        Schema = CurrentSchema;
+    }
+}
+
+/// <summary>A save from the app. Only the fields it carries change.</summary>
+public class NotificationPrefsUpdate
+{
+    public const string ScopeAll = "all";
+    public const string ScopeWatching = "watching";
+
+    public bool? NotifyOnNewRequests { get; set; }
+    public bool? NotifyOnLibraryAdded { get; set; }
+    public bool? NotifyOnIssues { get; set; }
+    public bool? NotifyOnNewMedia { get; set; }
+    public bool? NotifyOnRecordings { get; set; }
+    public string? NewMediaScope { get; set; }
+    public List<string>? NewMediaLibraryIds { get; set; }
+    public bool? QuietHoursEnabled { get; set; }
+    public string? QuietHoursStart { get; set; }
+    public string? QuietHoursEnd { get; set; }
+    public int? UtcOffsetMinutes { get; set; }
+
+    /// <summary>Null when the update is fine, otherwise what is wrong with it.</summary>
+    public string? Validate()
+    {
+        if (NewMediaScope != null && NewMediaScope != ScopeAll && NewMediaScope != ScopeWatching)
+        {
+            return "newMediaScope must be all or watching";
+        }
+
+        if (NewMediaLibraryIds != null &&
+            (NewMediaLibraryIds.Count > 500 || NewMediaLibraryIds.Any(id => !Guid.TryParse(id, out _))))
+        {
+            return "newMediaLibraryIds must be library ids";
+        }
+
+        if (QuietHoursStart != null && Moonfin.Notifications.QuietHours.Parse(QuietHoursStart) == null)
+        {
+            return "quietHoursStart must be HH:mm";
+        }
+
+        if (QuietHoursEnd != null && Moonfin.Notifications.QuietHours.Parse(QuietHoursEnd) == null)
+        {
+            return "quietHoursEnd must be HH:mm";
+        }
+
+        if (UtcOffsetMinutes is < -14 * 60 or > 14 * 60)
+        {
+            return "utcOffsetMinutes is out of range";
+        }
+
+        return null;
+    }
+
+    public void ApplyTo(NotificationPrefs prefs)
+    {
+        prefs.Schema = NotificationPrefs.CurrentSchema;
+        if (NotifyOnNewRequests.HasValue) prefs.NotifyOnNewRequests = NotifyOnNewRequests;
+        if (NotifyOnLibraryAdded.HasValue) prefs.NotifyOnLibraryAdded = NotifyOnLibraryAdded;
+        if (NotifyOnIssues.HasValue) prefs.NotifyOnIssues = NotifyOnIssues;
+        if (NotifyOnNewMedia.HasValue) prefs.NotifyOnNewMedia = NotifyOnNewMedia;
+        if (NotifyOnRecordings.HasValue) prefs.NotifyOnRecordings = NotifyOnRecordings;
+        if (NewMediaScope != null) prefs.NewMediaScope = NewMediaScope;
+        if (NewMediaLibraryIds != null) prefs.NewMediaLibraryIds = NewMediaLibraryIds.Select(id => Guid.Parse(id).ToString("N")).Distinct().ToList();
+        if (QuietHoursEnabled.HasValue) prefs.QuietHoursEnabled = QuietHoursEnabled;
+        if (QuietHoursStart != null) prefs.QuietHoursStart = QuietHoursStart.Trim();
+        if (QuietHoursEnd != null) prefs.QuietHoursEnd = QuietHoursEnd.Trim();
+        if (UtcOffsetMinutes.HasValue) prefs.UtcOffsetMinutes = UtcOffsetMinutes;
+    }
+}
+
+/// <summary>What a user's notification choices come to once every default is filled in.</summary>
+public sealed record EffectiveNotificationPrefs(
+    bool NotifyOnNewRequests,
+    bool NotifyOnLibraryAdded,
+    bool NotifyOnIssues,
+    bool NotifyOnNewMedia,
+    bool NotifyOnRecordings,
+    string NewMediaScope,
+    IReadOnlyList<string> NewMediaLibraryIds,
+    bool QuietHoursEnabled,
+    string QuietHoursStart,
+    string QuietHoursEnd,
+    int UtcOffsetMinutes)
+{
+    public const string DefaultQuietStart = "22:00";
+    public const string DefaultQuietEnd = "07:00";
+
+    public static EffectiveNotificationPrefs Resolve(NotificationPrefs prefs, PluginConfiguration? config) => new(
+        prefs.NotifyOnNewRequests ?? config?.DefaultNotifyOnNewRequests ?? true,
+        prefs.NotifyOnLibraryAdded ?? config?.DefaultNotifyOnLibraryAdded ?? true,
+        prefs.NotifyOnIssues ?? config?.DefaultNotifyOnIssues ?? true,
+        prefs.NotifyOnNewMedia ?? config?.DefaultNotifyOnNewMedia ?? false,
+        prefs.NotifyOnRecordings ?? config?.DefaultNotifyOnRecordings ?? true,
+        prefs.NewMediaScope ?? config?.DefaultNewMediaScope ?? NotificationPrefsUpdate.ScopeAll,
+        prefs.NewMediaLibraryIds ?? new List<string>(),
+        prefs.QuietHoursEnabled ?? false,
+        prefs.QuietHoursStart ?? DefaultQuietStart,
+        prefs.QuietHoursEnd ?? DefaultQuietEnd,
+        prefs.UtcOffsetMinutes ?? 0);
+
+    public bool WantsOnlyWatchedShows => NewMediaScope == NotificationPrefsUpdate.ScopeWatching;
+
+    /// <summary>Whether the library filter lets an item from these libraries through.</summary>
+    public bool WantsLibrary(IEnumerable<Guid> libraryIds) =>
+        NewMediaLibraryIds.Count == 0 ||
+        libraryIds.Any(id => NewMediaLibraryIds.Contains(id.ToString("N"), StringComparer.OrdinalIgnoreCase));
+
+    public bool IsQuietAt(DateTime utcNow) =>
+        QuietHoursEnabled &&
+        Moonfin.Notifications.QuietHours.Parse(QuietHoursStart) is { } start &&
+        Moonfin.Notifications.QuietHours.Parse(QuietHoursEnd) is { } end &&
+        Moonfin.Notifications.QuietHours.IsQuiet(start, end, utcNow, UtcOffsetMinutes);
+}
+
+/// <summary>A user's recent notifications and when they last looked.</summary>
+public class NotificationHistory
+{
+    public const int MaxItems = 50;
+
+    [JsonPropertyName("lastReadUtc")]
+    public DateTime? LastReadUtc { get; set; }
+
+    [JsonPropertyName("items")]
+    public List<NotificationHistoryEntry> Items { get; set; } = new();
+
+    [JsonIgnore]
+    public int UnreadCount => Items.Count(i => LastReadUtc == null || i.CreatedUtc > LastReadUtc);
+}
+
+public class NotificationHistoryEntry
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("category")]
+    public string Category { get; set; } = string.Empty;
+
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("body")]
+    public string Body { get; set; } = string.Empty;
+
+    [JsonPropertyName("route")]
+    public string Route { get; set; } = string.Empty;
+
+    [JsonPropertyName("image")]
+    public string? Image { get; set; }
+
+    [JsonPropertyName("createdUtc")]
+    public DateTime CreatedUtc { get; set; }
 }
 
 /// <summary>

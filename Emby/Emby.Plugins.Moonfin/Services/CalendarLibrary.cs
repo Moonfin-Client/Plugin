@@ -2,13 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Text.Json;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Logging;
 using Moonfin.Calendar;
+using Moonfin.Notifications;
 
 namespace Emby.Plugins.Moonfin.Services
 {
@@ -118,8 +118,7 @@ namespace Emby.Plugins.Moonfin.Services
         private readonly ILibraryManager _libraryManager;
         private readonly IUserManager _userManager;
         private readonly CalendarReminderStore _store;
-        private readonly MoonfinSettingsService _settings;
-        private readonly PushDeliveryService _push;
+        private readonly NotificationCenter _center;
         private readonly ILogger _logger;
         private bool _started;
 
@@ -127,15 +126,13 @@ namespace Emby.Plugins.Moonfin.Services
             ILibraryManager libraryManager,
             IUserManager userManager,
             CalendarReminderStore store,
-            MoonfinSettingsService settings,
-            PushDeliveryService push,
+            NotificationCenter center,
             ILogger logger)
         {
             _libraryManager = libraryManager;
             _userManager = userManager;
             _store = store;
-            _settings = settings;
-            _push = push;
+            _center = center;
             _logger = logger;
         }
 
@@ -189,14 +186,7 @@ namespace Emby.Plugins.Moonfin.Services
 
                     var message = CalendarReminders.Message(match.Reminder);
                     var route = "/item/" + EmbyCalendarLibrary.IdOf(item);
-                    _settings.NotifyUser(match.UserId, JsonSerializer.Serialize(new
-                    {
-                        type = "seerrNotification",
-                        title = message.Title,
-                        body = message.Body,
-                        route
-                    }));
-                    _push.QueueToUser(match.UserId, message.Title, message.Body, route);
+                    _center.Send(match.UserId, new UserNotification(NotificationCategories.Calendar, message.Title, message.Body, route));
                     _logger.Info("{0}", "calendar: reminder " + match.Reminder.Key + " fired for user " + match.UserId);
                 }
             }

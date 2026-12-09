@@ -347,6 +347,23 @@ public class PluginConfiguration : BasePluginConfiguration, IGamesConfig
         ?? string.Empty;
 
     /// <summary>
+    /// What a user's notification switches start at until they change them. Null leaves the
+    /// built-in default: on for requests, request updates, issues and recordings, off for new media.
+    /// </summary>
+    public bool? DefaultNotifyOnNewRequests { get; set; }
+
+    public bool? DefaultNotifyOnLibraryAdded { get; set; }
+
+    public bool? DefaultNotifyOnIssues { get; set; }
+
+    public bool? DefaultNotifyOnNewMedia { get; set; }
+
+    public bool? DefaultNotifyOnRecordings { get; set; }
+
+    /// <summary>"all" or "watching" (only shows the user is watching or has favorited). Null means all.</summary>
+    public string? DefaultNewMediaScope { get; set; }
+
+    /// <summary>
     /// URL of the hosted push relay that holds the shared service account and forwards to FCM.
     /// The plugin POSTs tokens and payload here by default so self-hosters need no service account.
     /// </summary>
@@ -364,7 +381,7 @@ public class PluginConfiguration : BasePluginConfiguration, IGamesConfig
     /// </summary>
     public string? PushRelayAppKey { get; set; }
 
-    /// <summary>Admin wording for Seerr notifications, by template key. Blank fields keep the built-in text.</summary>
+    /// <summary>Admin wording for notifications, by template key. Blank fields keep the built-in text.</summary>
     public List<NotificationTemplateOverride> NotificationTemplates { get; set; } = new();
 
     /// <summary>

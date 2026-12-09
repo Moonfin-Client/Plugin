@@ -1,23 +1,25 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
-using System.Text.Json;
 using System.Threading;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Logging;
+using Moonfin.Notifications;
 
 namespace Emby.Plugins.Moonfin.Services
 {
     /// <summary>
     /// Notifies opted-in users (websocket + push) when new media lands in the library, so closed
     /// apps hear about additions that aren't Seerr requests. Additions are coalesced per movie /
-    /// series with a quiet-period flush, and large flushes collapse to a single summary so a full
-    /// library scan can't fire hundreds of pushes. Owned by ServerEntryPoint: Start() subscribes,
-    /// Dispose() unsubscribes.
+    /// series with a quiet-period flush. Each user only hears about what they can see, in the
+    /// libraries they picked, and, if they asked, only shows they're watching. When more than a few
+    /// things reach one user in a flush they get a single summary instead. Owned by
+    /// ServerEntryPoint: Start() subscribes, Dispose() unsubscribes.
     /// </summary>
     public class NewMediaNotifier : IDisposable
     {
@@ -28,9 +30,8 @@ namespace Emby.Plugins.Moonfin.Services
         private const int MaxGroupsPerFlush = 5;
 
         private readonly ILibraryManager _libraryManager;
-        private readonly MoonfinSettingsService _settingsService;
-        private readonly NotificationStore _store;
-        private readonly PushDeliveryService _pushDelivery;
+        private readonly IUserManager _userManager;
+        private readonly NotificationCenter _center;
         private readonly ILogger _logger;
 
         private readonly ConcurrentDictionary<Guid, PendingGroup> _pending =
@@ -41,15 +42,13 @@ namespace Emby.Plugins.Moonfin.Services
 
         public NewMediaNotifier(
             ILibraryManager libraryManager,
-            MoonfinSettingsService settingsService,
-            NotificationStore store,
-            PushDeliveryService pushDelivery,
+            IUserManager userManager,
+            NotificationCenter center,
             ILogger logger)
         {
             _libraryManager = libraryManager;
-            _settingsService = settingsService;
-            _store = store;
-            _pushDelivery = pushDelivery;
+            _userManager = userManager;
+            _center = center;
             _logger = logger;
         }
 
@@ -91,11 +90,11 @@ namespace Emby.Plugins.Moonfin.Services
                         _ => PendingGroup.ForMovie(movie, now),
                         (_, g) => g.Touch(now));
                 }
-                else if (item is Episode episode && episode.Series != null && episode.Series.Id != Guid.Empty)
+                else if (item is Episode episode && episode.Series is { } series && series.Id != Guid.Empty)
                 {
                     _pending.AddOrUpdate(
-                        episode.Series.Id,
-                        _ => PendingGroup.ForSeries(episode, now),
+                        series.Id,
+                        _ => PendingGroup.ForSeries(episode, series, now),
                         (_, g) => g.Touch(now));
                 }
             }
@@ -127,40 +126,46 @@ namespace Emby.Plugins.Moonfin.Services
                 if (due.Count == 0)
                     return;
 
-                var recipients = _store.GetUsersWantingNewMedia().ToList();
+                // Logged before any of the quiet exits below, so the log always shows the notifier
+                // ran and whether anyone opted in.
+                var recipients = _center.CandidateUsers()
+                    .Select(id => (Id: id, Prefs: _center.PrefsOf(id)))
+                    .Where(r => r.Prefs.NotifyOnNewMedia)
+                    .ToList();
+                _logger.Info("newMedia: " + due.Count + " groups ready for " + recipients.Count + " opted in users");
                 if (recipients.Count == 0)
                     return;
 
-                if (due.Count > MaxGroupsPerFlush)
+                foreach (var group in due)
+                    group.LibraryIds = LibrariesOf(group.Item);
+
+                foreach (var (id, prefs) in recipients)
                 {
-                    var total = due.Sum(g => g.Count);
-                    var body = total + " new items were added to the library";
-                    foreach (var userId in recipients)
+                    var user = _userManager.GetUserById(id);
+                    var wanted = due
+                        .Where(g => prefs.WantsLibrary(g.LibraryIds) &&
+                            IsVisibleToUser(g.Item, user) &&
+                            (g.Kind == "movie" || !prefs.WantsOnlyWatchedShows || IsWatching(user, g.Series)))
+                        .ToList();
+                    if (wanted.Count == 0)
+                        continue;
+
+                    if (wanted.Count > MaxGroupsPerFlush)
                     {
-                        // No per-item visibility on the collapsed summary: it names nothing.
-                        DeliverToUser(userId, "New in library", body, route: "");
+                        var total = wanted.Sum(g => g.Count);
+                        var (category, title, body) = NotificationCenter.Compose(
+                            "newMediaSummary",
+                            new Dictionary<string, string?> { ["count"] = total.ToString(CultureInfo.InvariantCulture) });
+                        // Keyed by flush, so a second summary a few seconds later isn't dropped as a repeat.
+                        _center.Send(id, new UserNotification(
+                            category, title, body, string.Empty, DedupeKey: now.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)));
+                        continue;
                     }
 
-                    _logger.Info("newMedia: collapsed " + due.Count + " groups (" + total +
-                        " items) into a summary for " + recipients.Count + " users");
-                    return;
-                }
-
-                // Resolve each recipient once instead of per group, since the lookup
-                // goes through the user manager every time.
-                var resolved = recipients
-                    .Select(id => new { Id = id, User = PluginServices.UserManager?.GetUserById(id) })
-                    .ToList();
-
-                foreach (var group in due)
-                {
-                    var composed = group.Compose();
-                    foreach (var entry in resolved)
+                    foreach (var group in wanted)
                     {
-                        if (!IsVisibleToUser(group.Item, entry.User))
-                            continue;
-
-                        DeliverToUser(entry.Id, composed.Title, composed.Body, composed.Route);
+                        var (category, title, body, route) = group.Compose();
+                        _center.Send(id, new UserNotification(category, title, body, route));
                     }
                 }
             }
@@ -170,38 +175,80 @@ namespace Emby.Plugins.Moonfin.Services
             }
         }
 
-        private void DeliverToUser(Guid userId, string title, string body, string route)
-        {
-            // Same event shape as Seerr notifications so the client banner path and
-            // notification tap routing need zero changes.
-            var json = JsonSerializer.Serialize(new
-            {
-                type = "seerrNotification",
-                title,
-                body,
-                route
-            });
-
-            _settingsService.NotifyUser(userId, json);
-            _pushDelivery.QueueToUser(userId, title, body, route);
-        }
-
-        private static bool IsVisibleToUser(BaseItem? item, User? user)
+        // Each library by its numeric id and its Guid, so the filter matches whichever the app saved.
+        private IReadOnlyList<string> LibrariesOf(BaseItem? item)
         {
             if (item == null)
+                return Array.Empty<string>();
+
+            try
+            {
+                return _libraryManager.GetCollectionFolders(item)
+                    .SelectMany(f => new[] { f.InternalId.ToString(CultureInfo.InvariantCulture), f.Id.ToString("N") })
+                    .ToList();
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug("newMedia: couldn't read the libraries of " + item.InternalId + ": " + ex.Message);
+                return Array.Empty<string>();
+            }
+        }
+
+        // A show counts as watched when the user has favorited it, played any episode of it, or has
+        // one in progress. When the check can't be made it fails open.
+        private bool IsWatching(User? user, Series? series)
+        {
+            if (user == null || series == null)
                 return true;
-            if (user == null)
+
+            try
+            {
+                return HasAny(new InternalItemsQuery { User = user, ItemIds = new[] { series.InternalId }, IsFavorite = true }) ||
+                    HasAny(new InternalItemsQuery
+                    {
+                        User = user,
+                        AncestorIds = new[] { series.InternalId },
+                        IncludeItemTypes = new[] { "Episode" },
+                        IsPlayed = true,
+                        Recursive = true
+                    }) ||
+                    HasAny(new InternalItemsQuery
+                    {
+                        User = user,
+                        AncestorIds = new[] { series.InternalId },
+                        IncludeItemTypes = new[] { "Episode" },
+                        IsResumable = true,
+                        Recursive = true
+                    });
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug("newMedia: couldn't tell whether a user watches series " + series.InternalId + ": " + ex.Message);
+                return true;
+            }
+        }
+
+        private bool HasAny(InternalItemsQuery query)
+        {
+            query.Limit = 1;
+            query.EnableTotalRecordCount = false;
+            return _libraryManager.GetItemsResult(query).Items.Length > 0;
+        }
+
+        // IsVisible alone skips the library access check. This fails closed, so a user we can't check
+        // hears nothing rather than seeing titles from a library they can't open.
+        private static bool IsVisibleToUser(BaseItem? item, User? user)
+        {
+            if (item == null || user == null)
                 return false;
 
             try
             {
-                return item.IsVisible(user);
+                return item.IsVisibleStandalone(user);
             }
             catch
             {
-                // Fail open so a check we can't complete doesn't silently drop
-                // the notification.
-                return true;
+                return false;
             }
         }
 
@@ -212,6 +259,8 @@ namespace Emby.Plugins.Moonfin.Services
             public int? Year { get; private set; }
             public Guid RouteId { get; private set; }
             public BaseItem? Item { get; private set; }
+            public Series? Series { get; private set; }
+            public IReadOnlyList<string> LibraryIds { get; set; } = Array.Empty<string>();
             public int Count { get; private set; } = 1;
             public DateTimeOffset FirstSeen { get; private set; }
             public DateTimeOffset LastSeen { get; private set; }
@@ -227,12 +276,13 @@ namespace Emby.Plugins.Moonfin.Services
                 LastSeen = now
             };
 
-            public static PendingGroup ForSeries(Episode episode, DateTimeOffset now) => new PendingGroup
+            public static PendingGroup ForSeries(Episode episode, Series series, DateTimeOffset now) => new PendingGroup
             {
                 Kind = "series",
-                Name = episode.SeriesName ?? "Unknown",
-                RouteId = episode.Series?.Id ?? Guid.Empty,
+                Name = series.Name ?? episode.SeriesName ?? "Unknown",
+                RouteId = series.Id,
                 Item = episode,
+                Series = series,
                 FirstSeen = now,
                 LastSeen = now
             };
@@ -244,20 +294,26 @@ namespace Emby.Plugins.Moonfin.Services
                 return this;
             }
 
-            public (string Title, string Body, string Route) Compose()
+            public (string Category, string Title, string Body, string Route) Compose()
             {
                 // "N" format matches the routes SeerrWebhookService emits.
                 var route = "/item/" + RouteId.ToString("N");
-                if (Kind == "movie")
-                {
-                    var year = Year.HasValue ? " (" + Year.Value + ")" : string.Empty;
-                    return ("New in library", Name + year + " was added", route);
-                }
-
-                var body = Count == 1
-                    ? Name + ": 1 new episode"
-                    : Name + ": " + Count + " new episodes";
-                return ("New in library", body, route);
+                var count = Count.ToString(CultureInfo.InvariantCulture);
+                var year = Year?.ToString(CultureInfo.InvariantCulture);
+                var (category, title, body) = Kind == "movie"
+                    ? NotificationCenter.Compose("newMovie", new Dictionary<string, string?>
+                    {
+                        ["title"] = Name,
+                        // Unmatched movies keep "(2024)" in their name.
+                        ["year"] = year != null && Name.EndsWith("(" + year + ")", StringComparison.Ordinal) ? null : year
+                    })
+                    : NotificationCenter.Compose("newEpisodes", new Dictionary<string, string?>
+                    {
+                        ["series"] = Name,
+                        ["count"] = count,
+                        ["episodes"] = Count == 1 ? "1 new episode" : count + " new episodes"
+                    });
+                return (category, title, body, route);
             }
         }
     }

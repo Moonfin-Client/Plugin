@@ -1,9 +1,13 @@
 package api
 
 import (
+	"cmp"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -156,22 +160,24 @@ func (s *Server) handleAdminMessages(w http.ResponseWriter, r *http.Request) {
 
 // editMessages runs change on the stored list under the lock and stores the
 // result. change answers an HTTP status and body, and only a 200 is stored.
-func (s *Server) editMessages(w http.ResponseWriter, r *http.Request, change func([]serverMessage) ([]serverMessage, int, M)) {
+// True means it was stored.
+func (s *Server) editMessages(w http.ResponseWriter, r *http.Request, change func([]serverMessage) ([]serverMessage, int, M)) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list, err := s.loadMessages(r)
 	if err != nil {
 		storageFailed(w, r, err)
-		return
+		return false
 	}
 	list, status, body := change(list)
 	if status == http.StatusOK {
 		if err := s.saveJSON(r.Context(), keyMessages, pruneMessages(list)); err != nil {
 			storageFailed(w, r, err)
-			return
+			return false
 		}
 	}
 	writeJSON(w, status, body)
+	return status == http.StatusOK
 }
 
 func newMessageID() string {
@@ -191,7 +197,8 @@ func (s *Server) handlePostMessage(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, M{"error": "A message needs a title or a body"})
 		return
 	}
-	s.editMessages(w, r, func(list []serverMessage) ([]serverMessage, int, M) {
+	created := false
+	stored := s.editMessages(w, r, func(list []serverMessage) ([]serverMessage, int, M) {
 		if i := slices.IndexFunc(list, func(m serverMessage) bool { return msg.ID != "" && strings.EqualFold(m.ID, msg.ID) }); i >= 0 {
 			msg.CreatedUtc, msg.CreatedByUserID = list[i].CreatedUtc, list[i].CreatedByUserID
 			list[i] = msg
@@ -199,9 +206,50 @@ func (s *Server) handlePostMessage(w http.ResponseWriter, r *http.Request) {
 			msg.ID, msg.CreatedUtc = newMessageID(), time.Now().UTC()
 			msg.CreatedByUserID = strconv.Itoa(callerOf(r).UserID)
 			list = append([]serverMessage{msg}, list...)
+			created = true
 		}
 		return list, http.StatusOK, M{"success": true, "item": msg}
 	})
+	// An inbox message can wait until the app opens, so only a popup is pushed.
+	if stored && created && s.notify.on && msg.Delivery == "popup" {
+		go s.pushServerMessage(context.WithoutCancel(r.Context()), msg)
+	}
+}
+
+// pushServerMessage tells the message's audience about it on their phones. The
+// messages window already shows it in the app, so it skips the live event and
+// the history.
+func (s *Server) pushServerMessage(ctx context.Context, msg serverMessage) {
+	var targets []string
+	switch msg.Audience {
+	case "users":
+		targets = msg.TargetUserIds
+	case "admins":
+		var index []indexEntry
+		if _, err := s.loadJSON(ctx, keyIndex, &index); err != nil {
+			slog.WarnContext(ctx, "messages: read the account list", "error", err)
+			return
+		}
+		for _, e := range index {
+			if id := strconv.Itoa(e.UserID); e.Admin && !slices.Contains(targets, id) {
+				targets = append(targets, id)
+			}
+		}
+	default:
+		devices, err := s.loadDevices(ctx)
+		if err != nil {
+			slog.WarnContext(ctx, "messages: read the devices", "error", err)
+			return
+		}
+		targets = slices.Collect(maps.Keys(devices))
+	}
+	title := cmp.Or(msg.Title, "Message from your server")
+	for _, account := range targets {
+		if userID, err := strconv.Atoi(account); err == nil {
+			s.sendNotification(ctx, userID, userNotification{Category: catMessage, Title: title, Body: msg.Body,
+				Route: "messages", DedupeKey: msg.ID, NoInApp: true, NoHistory: true})
+		}
+	}
 }
 
 func (s *Server) handleOrderMessages(w http.ResponseWriter, r *http.Request) {

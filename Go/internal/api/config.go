@@ -19,7 +19,9 @@ type Config struct {
 	SeerrDisplayName   string
 	SeerrEnabled       bool
 	// SeerrURL is the normalized Seerr address, empty when it isn't usable.
-	SeerrURL           string
+	SeerrURL string
+	// PublicServerURL is where Seerr reaches Moonbase with its webhook.
+	PublicServerURL    string
 	SmartSearchEnabled bool
 	// SmartSearchModel is "english" or "multilingual".
 	SmartSearchModel string
@@ -51,7 +53,13 @@ type Config struct {
 	// turned PushRelayEnabled off.
 	PushRelayURL, PushRelayAppKey string
 	PushRelayEnabled              bool
+	// NotifyDefaults is what each notification switch starts at, and
+	// NotificationTemplates the admin's wording by template key.
+	NotifyDefaults        notifyDefaults
+	NotificationTemplates map[string]templateOverride
 }
+
+type templateOverride struct{ Title, Body string }
 
 // DefaultsFor is the admin's defaults for one profile.
 func (c Config) DefaultsFor(profile string) M {
@@ -134,6 +142,7 @@ func configFrom(c M) Config {
 	cfg.SeerrDisplayName = strings.TrimSpace(str(c["SeerrDisplayName"]))
 	cfg.SeerrEnabled, _ = c["SeerrEnabled"].(bool)
 	cfg.SeerrURL = normalizeSeerrURL(str(c["SeerrUrl"]))
+	cfg.PublicServerURL = normalizeSeerrURL(str(c["PublicServerUrl"]))
 	cfg.SmartSearchEnabled, _ = c["SmartSearchEnabled"].(bool)
 	cfg.SmartSearchModel = str(c["SmartSearchModel"])
 	cfg.RecommendationsProviderEnabled = c["RecommendationsProviderEnabled"] != false
@@ -159,6 +168,27 @@ func configFrom(c M) Config {
 	cfg.PushRelayURL = strings.TrimSpace(str(c["PushRelayUrl"]))
 	cfg.PushRelayAppKey = strings.TrimSpace(str(c["PushRelayAppKey"]))
 	cfg.PushRelayEnabled = c["PushRelayEnabled"] != false
+	nullable := func(key string) *bool {
+		if v, ok := c[key].(bool); ok {
+			return &v
+		}
+		return nil
+	}
+	cfg.NotifyDefaults = notifyDefaults{
+		NewRequests: nullable("DefaultNotifyOnNewRequests"), LibraryAdded: nullable("DefaultNotifyOnLibraryAdded"),
+		Issues: nullable("DefaultNotifyOnIssues"), NewMedia: nullable("DefaultNotifyOnNewMedia"),
+		Recordings: nullable("DefaultNotifyOnRecordings"),
+	}
+	if scope := str(c["DefaultNewMediaScope"]); scope == "all" || scope == "watching" {
+		cfg.NotifyDefaults.NewMediaScope = scope
+	}
+	cfg.NotificationTemplates = map[string]templateOverride{}
+	list, _ := c["NotificationTemplates"].([]any)
+	for _, raw := range list {
+		if t, ok := raw.(M); ok && str(t["Key"]) != "" {
+			cfg.NotificationTemplates[str(t["Key"])] = templateOverride{Title: str(t["Title"]), Body: str(t["Body"])}
+		}
+	}
 	return cfg
 }
 

@@ -41,6 +41,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<FcmSender>();
         serviceCollection.AddSingleton<RelaySender>();
         serviceCollection.AddSingleton<PushDeliveryService>();
+        serviceCollection.AddSingleton<NotificationCenter>();
         serviceCollection.AddSingleton<SeerrWebhookService>();
         serviceCollection.AddSingleton<SeerrProvisioningService>();
         serviceCollection.AddSingleton<MdbListCacheService>();

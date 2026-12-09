@@ -25,13 +25,50 @@ public static class IncompleteRecordingConfig
 public sealed class IncompleteRecordingHostedService : BackgroundService
 {
     private readonly IncompleteRecordingWatcher _watcher;
+    private readonly IncompleteRecordingService _service;
+    private readonly NotificationCenter _center;
 
-    public IncompleteRecordingHostedService(IncompleteRecordingWatcher watcher)
+    public IncompleteRecordingHostedService(
+        IncompleteRecordingWatcher watcher,
+        IncompleteRecordingService service,
+        NotificationCenter center)
     {
         _watcher = watcher;
+        _service = service;
+        _center = center;
     }
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) => _watcher.RunAsync(stoppingToken);
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        _service.RecordingJudged += OnRecordingJudged;
+        try
+        {
+            await _watcher.RunAsync(stoppingToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _service.RecordingJudged -= OnRecordingJudged;
+        }
+    }
+
+    private void OnRecordingJudged(object? sender, RecordingJudgement judgement)
+    {
+        var (category, title, body) = NotificationCenter.Compose(
+            judgement.Complete ? "recording" : "recordingFailed",
+            new Dictionary<string, string?>
+            {
+                ["title"] = string.IsNullOrWhiteSpace(judgement.Title) ? "A recording" : judgement.Title,
+                ["channel"] = judgement.ChannelName
+            });
+        var route = judgement.ItemIds.Count > 0 ? $"/item/{judgement.ItemIds[0]:N}" : string.Empty;
+        foreach (var owner in judgement.Owners.Distinct())
+        {
+            if (_center.PrefsOf(owner).NotifyOnRecordings)
+            {
+                _center.Send(owner, new UserNotification(category, title, body, route));
+            }
+        }
+    }
 }
 
 /// <summary>The recording owners settings and store location as the plugin configuration has them.</summary>

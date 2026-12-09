@@ -33,7 +33,7 @@ public class MoonfinController : ControllerBase
     private readonly MoonfinSettingsService _settingsService;
     private readonly ILibraryManager _libraryManager;
     private readonly NotificationStore _notificationStore;
-    private readonly PushDeliveryService _pushDelivery;
+    private readonly NotificationCenter _center;
     private readonly ConfigBackupService _configBackup;
     private readonly MoonfinSimilarItemsService _similarItemsService;
     private readonly ItemCardDtoMapper _cardMapper;
@@ -50,7 +50,7 @@ public class MoonfinController : ControllerBase
         MoonfinSettingsService settingsService,
         ILibraryManager libraryManager,
         NotificationStore notificationStore,
-        PushDeliveryService pushDelivery,
+        NotificationCenter center,
         ConfigBackupService configBackup,
         MoonfinSimilarItemsService similarItemsService,
         ItemCardDtoMapper cardMapper,
@@ -60,7 +60,7 @@ public class MoonfinController : ControllerBase
         _settingsService = settingsService;
         _libraryManager = libraryManager;
         _notificationStore = notificationStore;
-        _pushDelivery = pushDelivery;
+        _center = center;
         _configBackup = configBackup;
         _similarItemsService = similarItemsService;
         _cardMapper = cardMapper;
@@ -158,6 +158,7 @@ public class MoonfinController : ControllerBase
             ArrQueueAvailable = config?.SeerrEnabled == true && !string.IsNullOrEmpty(config.GetEffectiveSeerrUrl()),
             SocketRelay = config?.EnableSocketRelay ?? false,
             PushSupported = config?.PushEnabled ?? false,
+            NotificationCenter = true,
             DefaultSettings = _settingsService.AdminDefaultsFor(profile)
         });
     }
@@ -752,7 +753,9 @@ public class MoonfinController : ControllerBase
         var pushTargets = 0;
         foreach (var userId in _notificationStore.GetUsersWithDevices())
         {
-            _pushDelivery.QueueToUser(userId, "Message from your server", message, route: "messages");
+            _center.Send(userId, new UserNotification(
+                Moonfin.Notifications.NotificationCategories.Message, "Message from your server", message, "messages",
+                DedupeKey: stored.Id, InApp: false, KeepInHistory: false));
             pushTargets++;
         }
 
@@ -2020,6 +2023,13 @@ public class MoonfinPingResponse
     /// </summary>
     [JsonPropertyName("pushSupported")]
     public bool? PushSupported { get; set; }
+
+    /// <summary>
+    /// The plugin keeps notification history and takes quiet hours, recordings and the new media
+    /// filters, and saves only the notification choices a client sends.
+    /// </summary>
+    [JsonPropertyName("notificationCenter")]
+    public bool? NotificationCenter { get; set; }
 
     [JsonPropertyName("defaultSettings")]
     public MoonfinSettingsProfile? DefaultSettings { get; set; }

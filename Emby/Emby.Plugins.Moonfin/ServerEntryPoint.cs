@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller;
@@ -57,29 +59,24 @@ namespace Emby.Plugins.Moonfin
             plugin.InitializeServices(_logManager, _appHost);
             StartGameArtwork(plugin);
 
-            // New-media notifications: ItemAdded -> coalesced websocket + push fan-out.
-            var pushDelivery = plugin.PushDelivery;
-            var newMediaStore = plugin.NotificationStore;
-            var newMediaSettings = plugin.SettingsService;
-            if (pushDelivery != null && newMediaStore != null && newMediaSettings != null)
+            var center = plugin.Notifications;
+            if (center != null)
             {
                 _newMediaNotifier = new Services.NewMediaNotifier(
                     _libraryManager,
-                    newMediaSettings,
-                    newMediaStore,
-                    pushDelivery,
+                    _userManager,
+                    center,
                     _logManager.GetLogger("MoonfinNewMedia"));
                 _newMediaNotifier.Start();
             }
 
-            if (pushDelivery != null && newMediaSettings != null && plugin.CalendarReminders != null)
+            if (center != null && plugin.CalendarReminders != null)
             {
                 _calendarReminders = new Services.CalendarReminderNotifier(
                     _libraryManager,
                     _userManager,
                     plugin.CalendarReminders,
-                    newMediaSettings,
-                    pushDelivery,
+                    center,
                     _logManager.GetLogger("MoonfinCalendar"));
                 _calendarReminders.Start();
             }
@@ -159,6 +156,7 @@ namespace Emby.Plugins.Moonfin
                 Services.IncompleteRecordingConfig.Read,
                 owners);
             PluginServices.IncompleteRecordings = service;
+            service.RecordingJudged += OnRecordingJudged;
 
             _recordingWatcher = new IncompleteRecordingWatcher(service, _recordingHost, log);
             _recordingStop = new CancellationTokenSource();
@@ -169,6 +167,27 @@ namespace Emby.Plugins.Moonfin
             _ownershipWatcher = new RecordingOwnershipWatcher(_recordingHost, owners, log);
             var ownershipWatcher = _ownershipWatcher;
             _ownershipRun = Task.Run(() => ownershipWatcher.RunAsync(token));
+        }
+
+        // Tells each owner who wants it that their recording finished, or that it came out short.
+        private static void OnRecordingJudged(object? sender, RecordingJudgement judgement)
+        {
+            var center = Plugin.Instance?.Notifications;
+            if (center == null) return;
+
+            var (category, title, body) = Services.NotificationCenter.Compose(
+                judgement.Complete ? "recording" : "recordingFailed",
+                new Dictionary<string, string?>
+                {
+                    ["title"] = string.IsNullOrWhiteSpace(judgement.Title) ? "A recording" : judgement.Title,
+                    ["channel"] = judgement.ChannelName
+                });
+            var route = judgement.ItemIds.Count > 0 ? "/item/" + judgement.ItemIds[0].ToString("N") : string.Empty;
+            foreach (var owner in judgement.Owners.Distinct())
+            {
+                if (center.PrefsOf(owner).NotifyOnRecordings)
+                    center.Send(owner, new Services.UserNotification(category, title, body, route));
+            }
         }
 
         public void Dispose()
@@ -201,7 +220,10 @@ namespace Emby.Plugins.Moonfin
             PluginServices.RecordingOwners = null;
             PluginServices.RecordingHost = null;
             _recordingStop?.Dispose();
+            if (PluginServices.IncompleteRecordings != null)
+                PluginServices.IncompleteRecordings.RecordingJudged -= OnRecordingJudged;
             PluginServices.IncompleteRecordings = null;
+            Plugin.Instance?.Notifications?.Dispose();
         }
     }
 

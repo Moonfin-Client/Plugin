@@ -557,7 +557,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     // hides anything. A hidden parent counts as off and hides its own fields too, so a rule
     // has to come after the rule that hides its parent.
     var FIELD_DEPENDENCIES = [
-        { parent: 'SeerrEnabled', fields: ['SeerrUrl', 'SeerrDisplayName', 'SeerrWebhookBlock', 'NotificationWordingBlock', 'DefaultShowSeerrButton', 'DefaultSeerrHeading', 'DefaultSeerrBlockNsfw', 'DefaultSeerrShowMissingCollectionItems', 'DefaultShowSeerrAvailabilityBadges', 'DefaultSeerrBadgeStyle', 'DefaultSeerrDiscoveryList', 'DefaultRadarrCalendarShowCinema', 'DefaultRadarrCalendarShowDigital', 'DefaultRadarrCalendarShowPhysical', 'DefaultRadarrCalendarShowDate', 'DefaultRadarrCalendarHideDownloaded', 'DefaultSonarrCalendarShowDate', 'DefaultSonarrCalendarShowEpisodeInfo', 'DefaultSonarrCalendarHideDownloaded', 'DefaultMergeRadarrSonarrCalendars', 'DefaultSeerrRowsSortBy', 'DefaultSeerrRowsSortOrder'] },
+        { parent: 'SeerrEnabled', fields: ['SeerrUrl', 'SeerrDisplayName', 'SeerrWebhookBlock', 'DefaultShowSeerrButton', 'DefaultSeerrHeading', 'DefaultSeerrBlockNsfw', 'DefaultSeerrShowMissingCollectionItems', 'DefaultShowSeerrAvailabilityBadges', 'DefaultSeerrBadgeStyle', 'DefaultSeerrDiscoveryList', 'DefaultRadarrCalendarShowCinema', 'DefaultRadarrCalendarShowDigital', 'DefaultRadarrCalendarShowPhysical', 'DefaultRadarrCalendarShowDate', 'DefaultRadarrCalendarHideDownloaded', 'DefaultSonarrCalendarShowDate', 'DefaultSonarrCalendarShowEpisodeInfo', 'DefaultSonarrCalendarHideDownloaded', 'DefaultMergeRadarrSonarrCalendars', 'DefaultSeerrRowsSortBy', 'DefaultSeerrRowsSortOrder'] },
         { parent: 'SeerrEnabled', off: ['true'], fields: ['DefaultSeerrOffNote'] },
         { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'ArrInclude4kServers', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
         { parent: 'StuckDownloadNotify', fields: ['StuckDownloadStalledHours'] },
@@ -2929,7 +2929,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             }
             if (info && typeof info.currentTypes === 'number') {
                 msg += ' Current event types in Seerr: ' + info.currentTypes
-                    + ' (3918 = the four request events plus the four issue events).';
+                    + ' (4062 = the six request events plus the four issue events).';
             } else if (info && info.currentTypes === null) {
                 msg += ' Current event types in Seerr couldn\'t be read.';
             }
@@ -2998,10 +2998,16 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             setPosterBadgeRules(view, config.PosterBadgeRules, config.PosterBadgeDefaults);
             view.querySelector('#FcmServiceAccountJson').value = config.FcmServiceAccountJson || '';
             view.querySelector('#FcmServiceAccountPath').value = config.FcmServiceAccountPath || '';
-            loadNotificationTemplates(view, config.NotificationTemplates || []);
             view.querySelector('#PushRelayEnabled').checked = config.PushRelayEnabled !== false;
             view.querySelector('#PushRelayUrl').value = config.PushRelayUrl || '';
             view.querySelector('#PushRelayAppKey').value = config.PushRelayAppKey || '';
+            setNullableBoolSelect(view, '#DefaultNotifyOnNewMedia', config.DefaultNotifyOnNewMedia);
+            setNullableBoolSelect(view, '#DefaultNotifyOnRecordings', config.DefaultNotifyOnRecordings);
+            setNullableBoolSelect(view, '#DefaultNotifyOnLibraryAdded', config.DefaultNotifyOnLibraryAdded);
+            setNullableBoolSelect(view, '#DefaultNotifyOnNewRequests', config.DefaultNotifyOnNewRequests);
+            setNullableBoolSelect(view, '#DefaultNotifyOnIssues', config.DefaultNotifyOnIssues);
+            view.querySelector('#DefaultNewMediaScope').value = config.DefaultNewMediaScope || '';
+            loadNotificationTemplates(view, config.NotificationTemplates || []);
             view.querySelector('#WebDefaultServerUrl').value = config.WebDefaultServerUrl || '';
             view.querySelector('#WebForcedServerUrl').value = config.WebForcedServerUrl || '';
             view.querySelector('#WebEnableWebRtcScan').checked = config.WebEnableWebRtcScan !== false;
@@ -3439,11 +3445,17 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             config.PosterBadgeDefaults = getPosterBadgeDefaults();
             config.FcmServiceAccountJson = view.querySelector('#FcmServiceAccountJson').value || null;
             config.FcmServiceAccountPath = view.querySelector('#FcmServiceAccountPath').value || null;
-            config.NotificationTemplates = readNotificationTemplates(view, config.NotificationTemplates || []);
             config.PushRelayEnabled = view.querySelector('#PushRelayEnabled').checked;
             config.PushRelayUrl = (view.querySelector('#PushRelayUrl').value || '').trim()
                 || 'https://push.moonfin.io/send';
             config.PushRelayAppKey = (view.querySelector('#PushRelayAppKey').value || '').trim() || null;
+            config.DefaultNotifyOnNewMedia = getNullableBoolSelect(view, '#DefaultNotifyOnNewMedia');
+            config.DefaultNotifyOnRecordings = getNullableBoolSelect(view, '#DefaultNotifyOnRecordings');
+            config.DefaultNotifyOnLibraryAdded = getNullableBoolSelect(view, '#DefaultNotifyOnLibraryAdded');
+            config.DefaultNotifyOnNewRequests = getNullableBoolSelect(view, '#DefaultNotifyOnNewRequests');
+            config.DefaultNotifyOnIssues = getNullableBoolSelect(view, '#DefaultNotifyOnIssues');
+            config.DefaultNewMediaScope = view.querySelector('#DefaultNewMediaScope').value || null;
+            config.NotificationTemplates = readNotificationTemplates(view, config.NotificationTemplates || []);
             config.WebDefaultServerUrl = view.querySelector('#WebDefaultServerUrl').value || null;
             config.WebForcedServerUrl = view.querySelector('#WebForcedServerUrl').value || null;
             config.WebEnableWebRtcScan = view.querySelector('#WebEnableWebRtcScan').checked;

@@ -8,6 +8,7 @@ using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Logging;
 using MediaBrowser.Model.Querying;
+using Moonfin.Notifications;
 using Moonfin.WatchParty;
 
 namespace Emby.Plugins.Moonfin.Services
@@ -18,15 +19,15 @@ namespace Emby.Plugins.Moonfin.Services
         private readonly ILibraryManager _libraryManager;
         private readonly IUserManager _userManager;
         private readonly MoonfinSettingsService _settings;
-        private readonly PushDeliveryService _push;
+        private readonly NotificationCenter _center;
         private readonly ILogger _logger;
 
-        public WatchPartyHost(ILibraryManager libraryManager, IUserManager userManager, MoonfinSettingsService settings, PushDeliveryService push, ILogger logger)
+        public WatchPartyHost(ILibraryManager libraryManager, IUserManager userManager, MoonfinSettingsService settings, NotificationCenter center, ILogger logger)
         {
             _libraryManager = libraryManager;
             _userManager = userManager;
             _settings = settings;
-            _push = push;
+            _center = center;
             _logger = logger;
         }
 
@@ -93,7 +94,11 @@ namespace Emby.Plugins.Moonfin.Services
                         continue;
                     }
 
-                    _push.QueueToUser(user.Id, announcement.Title, announcement.Body, announcement.Route);
+                    // The app finds parties itself while it's open, so this only reaches phones, and a
+                    // party that has ended has no place in the history.
+                    _center.Send(user.Id, new UserNotification(
+                        NotificationCategories.WatchParty, announcement.Title, announcement.Body, announcement.Route,
+                        InApp: false, KeepInHistory: false));
                 }
             }
             catch (Exception ex)

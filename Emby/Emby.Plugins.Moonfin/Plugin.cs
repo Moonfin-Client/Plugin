@@ -65,6 +65,7 @@ namespace Emby.Plugins.Moonfin
         public RelaySender? RelaySender { get; private set; }
         public FcmSender? FcmSender { get; private set; }
         public PushDeliveryService? PushDelivery { get; private set; }
+        public NotificationCenter? Notifications { get; private set; }
         public SeerrWebhookService? SeerrWebhook { get; private set; }
         public SeerrProvisioningService? SeerrProvisioning { get; private set; }
         public AnimeMarkerDiagnosticLog? AnimeMarkerDiagnostics { get; private set; }
@@ -282,7 +283,8 @@ namespace Emby.Plugins.Moonfin
             RelaySender = new RelaySender(notifyLogger);
             FcmSender = new FcmSender(notifyLogger);
             PushDelivery = new PushDeliveryService(NotificationStore, RelaySender, FcmSender, notifyLogger);
-            SeerrWebhook = new SeerrWebhookService(SeerrService, SettingsService, NotificationStore, PushDelivery, notifyLogger);
+            Notifications = new NotificationCenter(NotificationStore, SettingsService, PushDelivery, appHost.Resolve<IUserManager>(), notifyLogger);
+            SeerrWebhook = new SeerrWebhookService(SeerrService, Notifications, notifyLogger);
             SeerrProvisioning = new SeerrProvisioningService(SeerrService, appHost, notifyLogger);
             Pins = new PinService(new FilePinStore(Path.Combine(DataFolderPath, "pins"), logManager.GetLogger("MoonfinPins")));
             MiniGames = new MiniGameScoreService(new FileMiniGameScoreStore(Path.Combine(DataFolderPath, "minigames"), new EmbyStateFile()));
@@ -296,7 +298,7 @@ namespace Emby.Plugins.Moonfin
                 logManager.GetLogger("MoonfinConfigBackup"));
             ConfigBackup.Evaluate(Configuration);
             WatchParty = new WatchPartyEngine(
-                new WatchPartyHost(appHost.Resolve<ILibraryManager>(), appHost.Resolve<IUserManager>(), SettingsService, PushDelivery, logManager.GetLogger("MoonfinWatchParty")),
+                new WatchPartyHost(appHost.Resolve<ILibraryManager>(), appHost.Resolve<IUserManager>(), SettingsService, Notifications, logManager.GetLogger("MoonfinWatchParty")),
                 WatchPartyHost.Settings);
             WatchParty.StartTimer();
 

@@ -105,6 +105,8 @@ type Server struct {
 	plexTokenOwner func(context.Context, string) (int, error)
 
 	notify      notifier
+	center      notifyCenter
+	webhook     seerrProvisioner
 	remindersMu sync.Mutex
 	anime       *animeMarkers
 	seasonal    *seasonalRow
@@ -132,6 +134,9 @@ func NewServer(version string, h Host) *Server {
 	}
 	if catalog, ok := h.Catalog.(ReminderCatalog); ok {
 		go s.watchReminders(catalog)
+		if s.notify.on {
+			go s.watchNewMedia(catalog, newNewMediaWatch(newMediaNow()))
+		}
 	}
 	if s.anime != nil {
 		s.scheduleAnimeMarkers()
@@ -160,6 +165,8 @@ func (s *Server) routes() {
 	s.calendarRoutes()
 	s.reminderRoutes()
 	s.notificationRoutes()
+	s.notifyCenterRoutes()
+	s.seerrWebhookRoutes()
 	s.customRowRoutes()
 	s.arrQueueRoutes()
 	s.seerrRoutes()

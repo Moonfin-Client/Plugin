@@ -1,18 +1,42 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Model.Logging;
+using Moonfin.Notifications;
 
 namespace Emby.Plugins.Moonfin.Services
 {
     /// <summary>
-    /// Delivers a notification as FCM push to every registered device of a user, so backgrounded
-    /// or closed clients still get it. Runs independently of websocket delivery so a push failure
-    /// never blocks it. Push goes through the hosted relay by default, which keeps send
-    /// credentials off this server, while a self-hoster who configures a service account gets
-    /// direct FCM. Dead tokens are pruned. Shared by every event source that pushes: Seerr
-    /// webhooks, admin broadcasts, and new media.
+    /// What a push says and how the phone should file it. A request id marks a Seerr request, which
+    /// iOS shows with Approve and Deny.
+    /// </summary>
+    public sealed record PushMessage(
+        string Title,
+        string Body,
+        string Route,
+        string Category,
+        string? RequestId = null,
+        string? Image = null,
+        string? Tag = null)
+    {
+        public string Channel => NotificationCategories.ChannelFor(Category);
+    }
+
+    public sealed record PushTokenResult(string Token, bool Ok, bool Dead, string? Error)
+    {
+        // FCM's own passing failures, a network error, and the relay itself being down.
+        public bool Retryable => !Ok && !Dead &&
+            Error is "UNAVAILABLE" or "INTERNAL" or "network_error" or "relay unavailable" or "500" or "502" or "503" or "504";
+    }
+
+    public sealed record PushDeviceOutcome(string? Platform, string? DeviceId, bool Ok, bool Dead, string? Error);
+
+    /// <summary>
+    /// Delivers a push to every registered device of a user, so backgrounded or closed clients still
+    /// get it. The hosted relay is the default and needs no service account, but a self-hoster who
+    /// configures their own gets direct FCM instead. Both take the same message, and dead tokens are pruned.
     /// </summary>
     public class PushDeliveryService
     {
@@ -29,151 +53,72 @@ namespace Emby.Plugins.Moonfin.Services
             _logger = logger;
         }
 
-        /// <summary>
-        /// Queues a push to every registered device of the user. No-op when push is disabled or the
-        /// user has no devices. A non-null requestId marks a Seerr request notification, which is
-        /// shaped per platform so Approve/Deny buttons render on a closed app.
-        /// </summary>
-        public void QueueToUser(Guid userId, string title, string body, string route, string? requestId = null)
-        {
-            var config = Plugin.Instance?.Configuration;
-            if (config == null || !config.PushEnabled)
-                return;
-
-            var devices = _store.GetUserDevices(userId);
-            if (devices.Count == 0)
-                return;
-
-            var liveDevices = devices
-                .Where(d => !string.IsNullOrWhiteSpace(d.Token))
-                .ToList();
-            if (liveDevices.Count == 0)
-                return;
-
-            // A request notification must be shaped per platform so the buttons render on a closed
-            // app. Other events keep the single-call path.
-            if (requestId != null)
-            {
-                DeliverRequestPush(userId, title, body, route, requestId, liveDevices, config.HasServiceAccount);
-                return;
-            }
-
-            var tokens = liveDevices.Select(d => d.Token).ToList();
-
-            // A configured service account is an explicit self-hosted opt-in to direct FCM.
-            // Otherwise fall back to the hosted relay using the effective app key.
-            if (config.HasServiceAccount)
-            {
-                _ = Task.Run(async () =>
-                {
-                    foreach (var token in tokens)
-                    {
-                        try
-                        {
-                            var result = await _fcmSender.SendAsync(token, title, body, route).ConfigureAwait(false);
-                            if (result == FcmSendResult.TokenDead)
-                                _store.RemoveDeviceByToken(userId, token);
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.Debug("FCM push delivery failed for user " + userId + ": " + ex.Message);
-                        }
-                    }
-                });
-                return;
-            }
-
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    var dead = await _relaySender.SendAsync(tokens, title, body, route).ConfigureAwait(false);
-                    PruneDead(userId, dead);
-                }
-                catch (Exception ex)
-                {
-                    _logger.Debug("Relay push delivery failed for user " + userId + ": " + ex.Message);
-                }
-            });
-        }
-
-        // Splits the user's devices into iOS vs everything-else ("android"). iOS gets a data +
-        // apnsCategory push so a closed app can render Approve/Deny inline. Android gets a normal
-        // notification (same shape as a non-request send) so the OS renders it even when the app is
-        // force-killed, and tapping it opens the app.
-        private void DeliverRequestPush(
-            Guid userId, string title, string body, string route, string requestId,
-            List<DeviceRegistration> liveDevices, bool hasServiceAccount)
-        {
-            bool IsIos(DeviceRegistration d) =>
-                string.Equals(d.Platform, "ios", StringComparison.OrdinalIgnoreCase);
-
-            var iosTokens = liveDevices.Where(IsIos).Select(d => d.Token).ToList();
-            var androidTokens = liveDevices.Where(d => !IsIos(d)).Select(d => d.Token).ToList();
-
-            // Direct-FCM and relay paths mirror each other: iOS gets a data + apnsCategory push so a
-            // closed app renders Approve/Deny inline. Android gets a normal notification.
-            if (hasServiceAccount)
-            {
-                _ = Task.Run(async () =>
-                {
-                    foreach (var token in iosTokens)
-                        await SendFcmRequestAsync(userId, token, title, body, route, requestId, "ios").ConfigureAwait(false);
-                    foreach (var token in androidTokens)
-                        await SendFcmRequestAsync(userId, token, title, body, route, requestId, "android").ConfigureAwait(false);
-                });
-                return;
-            }
-
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    if (iosTokens.Count > 0)
-                    {
-                        var data = new Dictionary<string, string>
-                        {
-                            ["requestId"] = requestId,
-                            ["kind"] = "request"
-                        };
-                        var dead = await _relaySender.SendAsync(
-                            iosTokens, title, body, route, data, apnsCategory: "seerr_request").ConfigureAwait(false);
-                        PruneDead(userId, dead);
-                    }
-
-                    if (androidTokens.Count > 0)
-                    {
-                        var dead = await _relaySender.SendAsync(
-                            androidTokens, title, body, route).ConfigureAwait(false);
-                        PruneDead(userId, dead);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger.Debug("Relay push delivery failed for user " + userId + ": " + ex.Message);
-                }
-            });
-        }
-
-        private async Task SendFcmRequestAsync(
-            Guid userId, string token, string title, string body, string route, string requestId, string platform)
+        /// <summary>Sends in the background so a slow or failing push never holds up the caller.</summary>
+        public void Queue(Guid userId, PushMessage message) => _ = Task.Run(async () =>
         {
             try
             {
-                var result = await _fcmSender.SendAsync(token, title, body, route, requestId, platform).ConfigureAwait(false);
-                if (result == FcmSendResult.TokenDead)
-                    _store.RemoveDeviceByToken(userId, token);
+                await SendAsync(userId, message, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                _logger.Debug("FCM push delivery failed for user " + userId + ": " + ex.Message);
+                _logger.Warn("Push delivery failed for user " + userId + ": " + ex.Message);
             }
+        });
+
+        /// <summary>
+        /// Sends to every registered device of the user and reports each one. Empty when push is off
+        /// or the user has no devices.
+        /// </summary>
+        public async Task<IReadOnlyList<PushDeviceOutcome>> SendAsync(Guid userId, PushMessage message, CancellationToken cancellationToken)
+        {
+            var config = Plugin.Instance?.Configuration;
+            if (config == null || !config.PushEnabled)
+                return Array.Empty<PushDeviceOutcome>();
+
+            var devices = _store.GetUserDevices(userId).Where(d => !string.IsNullOrWhiteSpace(d.Token)).ToList();
+            if (devices.Count == 0)
+                return Array.Empty<PushDeviceOutcome>();
+
+            // iOS draws Approve and Deny from the category on the push itself. Everything else gets the
+            // same message, which the OS shows even when the app was force-closed.
+            var groups = message.RequestId == null
+                ? new[] { (IosRequest: false, Devices: devices) }
+                : new[]
+                {
+                    (IosRequest: true, Devices: devices.Where(IsIos).ToList()),
+                    (IosRequest: false, Devices: devices.Where(d => !IsIos(d)).ToList())
+                };
+
+            var outcomes = new List<PushDeviceOutcome>();
+            foreach (var group in groups.Where(g => g.Devices.Count > 0))
+            {
+                var tokens = group.Devices.Select(d => d.Token).ToList();
+                var results = config.HasServiceAccount
+                    ? await _fcmSender.SendAsync(tokens, message, group.IosRequest, cancellationToken).ConfigureAwait(false)
+                    : await _relaySender.SendAsync(tokens, message, group.IosRequest, cancellationToken).ConfigureAwait(false);
+
+                foreach (var device in group.Devices)
+                {
+                    var result = results.FirstOrDefault(r => r.Token == device.Token)
+                        ?? new PushTokenResult(device.Token, false, false, "no answer");
+                    if (result.Dead)
+                        _store.RemoveDeviceByToken(userId, device.Token);
+
+                    outcomes.Add(new PushDeviceOutcome(device.Platform, device.DeviceId, result.Ok, result.Dead, result.Error));
+                }
+            }
+
+            if (outcomes.Any(o => !o.Ok))
+            {
+                _logger.Info("push: user " + userId + " sent " + outcomes.Count(o => o.Ok) + " of " + outcomes.Count +
+                    ", pruned " + outcomes.Count(o => o.Dead) + " dead tokens", 0);
+            }
+
+            return outcomes;
         }
 
-        private void PruneDead(Guid userId, IReadOnlyList<PushResult> dead)
-        {
-            foreach (var result in dead)
-                _store.RemoveDeviceByToken(userId, result.Token);
-        }
+        private static bool IsIos(DeviceRegistration d) =>
+            string.Equals(d.Platform, "ios", StringComparison.OrdinalIgnoreCase);
     }
 }

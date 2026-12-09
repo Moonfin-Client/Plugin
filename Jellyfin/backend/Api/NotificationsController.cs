@@ -23,31 +23,30 @@ public class NotificationsController : ControllerBase
     private readonly NotificationStore _store;
     private readonly SeerrWebhookService _webhookService;
     private readonly SeerrProvisioningService _provisioning;
-    private readonly PushDeliveryService _pushDelivery;
-    private readonly MoonfinSettingsService _settingsService;
+    private readonly NotificationCenter _center;
 
     public NotificationsController(
         NotificationStore store,
         SeerrWebhookService webhookService,
         SeerrProvisioningService provisioning,
-        PushDeliveryService pushDelivery,
-        MoonfinSettingsService settingsService)
+        NotificationCenter center)
     {
         _store = store;
         _webhookService = webhookService;
         _provisioning = provisioning;
-        _pushDelivery = pushDelivery;
-        _settingsService = settingsService;
+        _center = center;
     }
 
     /// <summary>
-    /// Saves the caller's notification preferences.
+    /// Saves the caller's notification choices. Only the fields sent change, so the ones the
+    /// user never touched keep following the admin defaults.
     /// </summary>
     [HttpPost("Prefs")]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public IActionResult SavePrefs([FromBody] NotificationPrefsRequest request)
+    public IActionResult SavePrefs([FromBody] NotificationPrefsUpdate request)
     {
         var userId = this.GetUserIdFromClaims();
         if (userId == null)
@@ -55,17 +54,17 @@ public class NotificationsController : ControllerBase
             return Unauthorized(new { error = "User not authenticated" });
         }
 
-        _store.SavePrefs(
-            userId.Value,
-            request.NotifyOnNewRequests,
-            request.NotifyOnLibraryAdded,
-            request.NotifyOnIssues,
-            request.NotifyOnNewMedia);
+        if (request.Validate() is { } error)
+        {
+            return BadRequest(new { error });
+        }
+
+        _store.SavePrefs(userId.Value, request);
         return Ok(new { success = true });
     }
 
     /// <summary>
-    /// Returns the caller's stored notification preferences.
+    /// Returns the caller's notification choices with the admin and built-in defaults filled in.
     /// </summary>
     [HttpGet("Prefs")]
     [Authorize]
@@ -78,14 +77,74 @@ public class NotificationsController : ControllerBase
             return Unauthorized(new { error = "User not authenticated" });
         }
 
-        var prefs = _store.GetPrefs(userId.Value);
+        var prefs = _store.GetEffectivePrefs(userId.Value);
         return Ok(new
         {
             notifyOnNewRequests = prefs.NotifyOnNewRequests,
             notifyOnLibraryAdded = prefs.NotifyOnLibraryAdded,
             notifyOnIssues = prefs.NotifyOnIssues,
-            notifyOnNewMedia = prefs.NotifyOnNewMedia
+            notifyOnNewMedia = prefs.NotifyOnNewMedia,
+            notifyOnRecordings = prefs.NotifyOnRecordings,
+            newMediaScope = prefs.NewMediaScope,
+            newMediaLibraryIds = prefs.NewMediaLibraryIds,
+            quietHoursEnabled = prefs.QuietHoursEnabled,
+            quietHoursStart = prefs.QuietHoursStart,
+            quietHoursEnd = prefs.QuietHoursEnd
         });
+    }
+
+    /// <summary>The caller's recent notifications, newest first.</summary>
+    [HttpGet("History")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public IActionResult GetHistory([FromQuery] int? limit)
+    {
+        var userId = this.GetUserIdFromClaims();
+        if (userId == null)
+        {
+            return Unauthorized(new { error = "User not authenticated" });
+        }
+
+        var history = _store.GetHistory(userId.Value);
+        var take = Math.Clamp(limit ?? NotificationHistory.MaxItems, 1, NotificationHistory.MaxItems);
+        return Ok(new
+        {
+            items = history.Items.Take(take),
+            unreadCount = history.UnreadCount,
+            lastReadUtc = history.LastReadUtc
+        });
+    }
+
+    /// <summary>Marks every notification in the caller's history as read.</summary>
+    [HttpPost("History/Read")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public IActionResult MarkHistoryRead()
+    {
+        var userId = this.GetUserIdFromClaims();
+        if (userId == null)
+        {
+            return Unauthorized(new { error = "User not authenticated" });
+        }
+
+        _store.MarkHistoryRead(userId.Value, DateTime.UtcNow);
+        return Ok(new { success = true });
+    }
+
+    /// <summary>Clears the caller's notification history.</summary>
+    [HttpDelete("History")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public IActionResult ClearHistory()
+    {
+        var userId = this.GetUserIdFromClaims();
+        if (userId == null)
+        {
+            return Unauthorized(new { error = "User not authenticated" });
+        }
+
+        _store.ClearHistory(userId.Value);
+        return Ok(new { success = true });
     }
 
     /// <summary>
@@ -130,13 +189,14 @@ public class NotificationsController : ControllerBase
     }
 
     /// <summary>
-    /// Sends the caller a test notification, in-app and as a push.
+    /// Sends the caller a test notification in the app and to every phone, and reports how each
+    /// phone took it.
     /// </summary>
     [HttpPost("Test")]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public IActionResult SendTestNotification()
+    public async Task<IActionResult> SendTestNotification()
     {
         var userId = this.GetUserIdFromClaims();
         if (userId == null)
@@ -145,28 +205,22 @@ public class NotificationsController : ControllerBase
         }
 
         var pushEnabled = MoonfinPlugin.Instance?.Configuration?.PushEnabled == true;
-        var devices = _store.GetUserDevices(userId.Value);
-
-        var title = "Moonfin Push Test";
-        var body = "Notifications are working properly!";
-        var route = "";
-
-        var json = JsonSerializer.Serialize(new
-        {
-            type = "seerrNotification",
-            title,
-            body,
-            route
-        });
-
-        _settingsService.NotifyUser(userId.Value, json);
-        _pushDelivery.QueueToUser(userId.Value, title, body, route);
+        var devicesCount = _store.GetUserDevices(userId.Value).Count;
+        var outcomes = await _center.SendTestAsync(userId.Value, HttpContext.RequestAborted);
 
         return Ok(new
         {
             success = true,
             pushEnabled,
-            devicesCount = devices.Count
+            devicesCount,
+            devices = outcomes.Select(o => new
+            {
+                platform = o.Platform,
+                deviceId = o.DeviceId,
+                ok = o.Ok,
+                dead = o.Dead,
+                error = o.Error
+            })
         });
     }
 
@@ -182,6 +236,7 @@ public class NotificationsController : ControllerBase
         return Ok(Moonfin.Notifications.NotificationTemplates.Defaults.Select(t => new
         {
             key = t.Key,
+            category = t.Category,
             label = t.Label,
             title = t.Title,
             body = t.Body,
@@ -212,6 +267,7 @@ public class NotificationsController : ControllerBase
             notificationTypes = new[]
             {
                 "MEDIA_PENDING", "MEDIA_APPROVED", "MEDIA_AVAILABLE", "MEDIA_DECLINED",
+                "MEDIA_FAILED", "MEDIA_AUTO_APPROVED",
                 "ISSUE_CREATED", "ISSUE_COMMENT", "ISSUE_RESOLVED", "ISSUE_REOPENED"
             },
             status = _provisioning.LastStatus.ToString(),
@@ -302,17 +358,6 @@ public class NotificationsController : ControllerBase
 
         return $"{Request.Scheme}://{Request.Host.Value}";
     }
-}
-
-/// <summary>Request body for saving notification preferences.</summary>
-public class NotificationPrefsRequest
-{
-    public bool NotifyOnNewRequests { get; set; }
-    public bool NotifyOnLibraryAdded { get; set; }
-
-    // Nullable so payloads from clients that predate the field keep the stored value.
-    public bool? NotifyOnIssues { get; set; }
-    public bool? NotifyOnNewMedia { get; set; }
 }
 
 /// <summary>Request body for registering or removing a push device.</summary>

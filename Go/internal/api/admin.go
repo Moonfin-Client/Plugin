@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -183,6 +184,10 @@ func (s *Server) handlePostConfiguration(w http.ResponseWriter, r *http.Request)
 	if err := s.saveJSON(ctx, keyConfig, body); err != nil {
 		storageFailed(w, r, err)
 		return
+	}
+	// A new Public Server URL goes to Seerr now rather than at the next restart.
+	if s.notify.on && str(saved["PublicServerUrl"]) != str(body["PublicServerUrl"]) {
+		go s.ensureSeerrWebhook(context.WithoutCancel(ctx), requestBaseOf(r), true)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

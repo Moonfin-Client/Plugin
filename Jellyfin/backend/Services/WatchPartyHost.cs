@@ -13,7 +13,7 @@ public class WatchPartyHost : IWatchPartyHost
     private readonly IServiceProvider _services;
     private readonly IUserDirectory _directory;
     private readonly MoonfinSettingsService _settings;
-    private readonly PushDeliveryService _push;
+    private readonly NotificationCenter _center;
     private readonly ILogger<WatchPartyHost> _logger;
 
     public WatchPartyHost(
@@ -21,14 +21,14 @@ public class WatchPartyHost : IWatchPartyHost
         IServiceProvider services,
         IUserDirectory directory,
         MoonfinSettingsService settings,
-        PushDeliveryService push,
+        NotificationCenter center,
         ILogger<WatchPartyHost> logger)
     {
         _libraryManager = libraryManager;
         _services = services;
         _directory = directory;
         _settings = settings;
-        _push = push;
+        _center = center;
         _logger = logger;
     }
 
@@ -100,7 +100,11 @@ public class WatchPartyHost : IWatchPartyHost
                     continue;
                 }
 
-                _push.QueueToUser(user.Id, announcement.Title, announcement.Body, announcement.Route);
+                // The app finds parties itself while it's open, so this only reaches phones, and a
+                // party that has ended has no place in the history.
+                _center.Send(user.Id, new UserNotification(
+                    Moonfin.Notifications.NotificationCategories.WatchParty, announcement.Title, announcement.Body, announcement.Route,
+                    InApp: false, KeepInHistory: false));
             }
         }
         catch (Exception ex)

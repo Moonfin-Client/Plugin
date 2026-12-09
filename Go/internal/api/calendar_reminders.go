@@ -45,12 +45,17 @@ type ReminderCatalog interface {
 }
 
 // Arrival is a movie or episode in the library. An episode's ids are its
-// series' ids.
+// series' ids. New Media names it with Title and Year (a movie's) or
+// SeriesTitle, groups episodes by SeriesID, and filters by LibraryID.
 type Arrival struct {
 	ItemID                 string
 	IsEpisode              bool
 	TvdbID, TmdbID, ImdbID string
 	Season, Episode        *int
+	Title                  string
+	Year                   int
+	SeriesID, SeriesTitle  string
+	LibraryID              string
 }
 
 type calendarReminder struct {
@@ -326,8 +331,7 @@ func (s *Server) fireReminders(ctx context.Context, catalog ReminderCatalog) {
 				}
 				title, body := reminderMessage(r)
 				route := "/item/" + a.ItemID
-				s.notifyUser(userID, M{"type": "seerrNotification", "title": title, "body": body, "route": route})
-				s.pushToUser(ctx, userID, title, body, route)
+				s.sendNotification(ctx, userID, userNotification{Category: catCalendar, Title: title, Body: body, Route: route, DedupeKey: r.Key})
 				slog.InfoContext(ctx, "calendar: reminder fired", "key", r.Key, "user", userID)
 			}
 		}

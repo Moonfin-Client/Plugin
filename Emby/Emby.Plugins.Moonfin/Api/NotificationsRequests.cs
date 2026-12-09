@@ -14,6 +14,25 @@ namespace Emby.Plugins.Moonfin.Api
         public System.IO.Stream RequestStream { get; set; } = null!;
     }
 
+    [Route("/Moonfin/Notifications/History", "GET")]
+    [Authenticated]
+    public class GetNotificationHistoryRequest : IReturn<object>
+    {
+        public int? Limit { get; set; }
+    }
+
+    [Route("/Moonfin/Notifications/History/Read", "POST")]
+    [Authenticated]
+    public class MarkNotificationHistoryReadRequest : IReturn<object> { }
+
+    [Route("/Moonfin/Notifications/History", "DELETE")]
+    [Authenticated]
+    public class ClearNotificationHistoryRequest : IReturn<object> { }
+
+    [Route("/Moonfin/Notifications/Templates", "GET")]
+    [Authenticated(Roles = "Admin")]
+    public class GetNotificationTemplatesRequest : IReturn<object> { }
+
     [Route("/Moonfin/Notifications/Register", "POST")]
     [Authenticated]
     public class RegisterDeviceRequest : IReturn<object>, IRequiresRequestStream
@@ -32,10 +51,6 @@ namespace Emby.Plugins.Moonfin.Api
     [Authenticated]
     public class TestNotificationRequest : IReturn<object> { }
 
-    [Route("/Moonfin/Notifications/Templates", "GET")]
-    [Authenticated(Roles = "Admin")]
-    public class GetNotificationTemplatesRequest : IReturn<object> { }
-
     [Route("/Moonfin/Notifications/WebhookInfo", "GET")]
     [Authenticated(Roles = "Admin")]
     public class GetWebhookInfoRequest : IReturn<object> { }
@@ -52,17 +67,6 @@ namespace Emby.Plugins.Moonfin.Api
     {
         public string? Secret { get; set; }
         public System.IO.Stream RequestStream { get; set; } = null!;
-    }
-
-    /// <summary>Body for saving notification preferences.</summary>
-    public class NotificationPrefsBody
-    {
-        public bool NotifyOnNewRequests { get; set; }
-        public bool NotifyOnLibraryAdded { get; set; }
-
-        // Nullable so payloads from clients that predate the field keep the stored value.
-        public bool? NotifyOnIssues { get; set; }
-        public bool? NotifyOnNewMedia { get; set; }
     }
 
     /// <summary>Body for registering or removing a push device.</summary>

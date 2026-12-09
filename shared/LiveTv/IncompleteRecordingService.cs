@@ -105,6 +105,12 @@ public sealed class IncompleteRecordingService : IDisposable
 
     public void Dispose() => _lock.Dispose();
 
+    /// <summary>
+    /// Raised once for each recording judged complete or incomplete. Recordings the check can't
+    /// judge either way raise nothing.
+    /// </summary>
+    public event EventHandler<RecordingJudgement>? RecordingJudged;
+
     /// <summary>The schedule changed, so the cache reloads on the next run.</summary>
     public void MarkScheduleChanged() => _timersStale = true;
 
@@ -1309,6 +1315,8 @@ public sealed class IncompleteRecordingService : IDisposable
                 snapshot.Fragments.Count,
                 snapshot.Verdict);
 
+            RaiseJudged(snapshot);
+
             switch (snapshot.Verdict)
             {
                 case RecordingVerdict.Complete:
@@ -1327,6 +1335,30 @@ public sealed class IncompleteRecordingService : IDisposable
         }
 
         return changed;
+    }
+
+    private void RaiseJudged(RecordingSnapshot snapshot)
+    {
+        var handler = RecordingJudged;
+        if (handler == null || snapshot.Verdict is not (RecordingVerdict.Complete or RecordingVerdict.Incomplete))
+        {
+            return;
+        }
+
+        try
+        {
+            var itemIds = snapshot.Fragments.SelectMany(f => f.ItemIds).Distinct().ToList();
+            handler(this, new RecordingJudgement(
+                snapshot.Title,
+                snapshot.ChannelName,
+                snapshot.Verdict == RecordingVerdict.Complete,
+                itemIds,
+                OwnersOfItems(itemIds)));
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn(ex, "Couldn't tell the owners that the recording of {Recording} ended", Describe(snapshot));
+        }
     }
 
     private static void OnCompleteRecording(IncompleteRecordingStoreData data, RecordingSnapshot snapshot, DateTime now)

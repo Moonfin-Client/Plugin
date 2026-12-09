@@ -189,6 +189,31 @@ public sealed class RecordingFragment
     public List<Guid> ItemIds { get; set; } = new();
 }
 
+/// <summary>
+/// A recording that just ended and was judged, with whoever owns it, so the server can tell them.
+/// </summary>
+public sealed class RecordingJudgement
+{
+    public RecordingJudgement(string? title, string? channelName, bool complete, IReadOnlyList<Guid> itemIds, IReadOnlyList<Guid> owners)
+    {
+        Title = title;
+        ChannelName = channelName;
+        Complete = complete;
+        ItemIds = itemIds;
+        Owners = owners;
+    }
+
+    public string? Title { get; }
+
+    public string? ChannelName { get; }
+
+    public bool Complete { get; }
+
+    public IReadOnlyList<Guid> ItemIds { get; }
+
+    public IReadOnlyList<Guid> Owners { get; }
+}
+
 public static class RecordingVerdict
 {
     public const string Complete = "complete";

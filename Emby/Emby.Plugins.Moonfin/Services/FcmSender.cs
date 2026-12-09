@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -27,9 +28,7 @@ namespace Emby.Plugins.Moonfin.Services
         private const string Scope = "https://www.googleapis.com/auth/firebase.messaging";
         private const string DefaultTokenUri = "https://oauth2.googleapis.com/token";
 
-        // Must match the channel the app creates at startup, otherwise pushes
-        // land in the generic channel Android makes up and lose their importance.
-        private const string AndroidChannelId = "seerr_notifications";
+        private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
 
         private readonly ILogger _logger;
 
@@ -43,21 +42,19 @@ namespace Emby.Plugins.Moonfin.Services
             _logger = logger;
         }
 
-        public async Task<FcmSendResult> SendAsync(
-            string deviceToken,
-            string title,
-            string body,
-            string route,
-            string? requestId = null,
-            string? platform = null,
+        /// <summary>
+        /// Sends the message to each token and reports how each went. A token that fails for a passing
+        /// reason is tried once more. Never throws for the expected failure paths.
+        /// </summary>
+        public async Task<IReadOnlyList<PushTokenResult>> SendAsync(
+            IReadOnlyList<string> tokens,
+            PushMessage message,
+            bool iosRequest,
             CancellationToken cancellationToken = default)
         {
-            if (string.IsNullOrWhiteSpace(deviceToken))
-                return FcmSendResult.Failed;
-
             var account = LoadServiceAccount();
             if (account == null)
-                return FcmSendResult.Failed;
+                return tokens.Select(t => new PushTokenResult(t, false, false, "no service account")).ToList();
 
             string accessToken;
             try
@@ -67,62 +64,82 @@ namespace Emby.Plugins.Moonfin.Services
             catch (Exception ex)
             {
                 _logger.Warn("Failed to mint FCM access token: " + ex.Message);
-                return FcmSendResult.Failed;
+                return tokens.Select(t => new PushTokenResult(t, false, false, "auth_failed")).ToList();
             }
 
-            object payload;
-            var isRequest = !string.IsNullOrEmpty(requestId);
-            var isIos = string.Equals(platform, "ios", StringComparison.OrdinalIgnoreCase);
+            var results = new List<PushTokenResult>();
+            foreach (var token in tokens)
+            {
+                var result = await SendOneAsync(account, accessToken, token, message, iosRequest, cancellationToken).ConfigureAwait(false);
+                if (result.Retryable)
+                {
+                    await Task.Delay(RetryDelay, cancellationToken).ConfigureAwait(false);
+                    result = await SendOneAsync(account, accessToken, token, message, iosRequest, cancellationToken).ConfigureAwait(false);
+                }
 
-            if (isRequest && isIos)
-            {
-                payload = new
-                {
-                    message = new
-                    {
-                        token = deviceToken,
-                        notification = new { title, body },
-                        data = new { route, requestId = requestId!, kind = "request" },
-                        android = new { priority = "high", notification = new { channel_id = AndroidChannelId } },
-                        apns = new
-                        {
-                            headers = new Dictionary<string, string> { ["apns-priority"] = "10" },
-                            payload = new { aps = new { sound = "default", category = "seerr_request" } }
-                        }
-                    }
-                };
+                results.Add(result);
             }
-            else if (isRequest)
+
+            return results;
+        }
+
+        /// <summary>
+        /// The FCM v1 message for one token. iOS requests carry the category that draws Approve and
+        /// Deny, plus the request id the buttons act on.
+        /// </summary>
+        internal static Dictionary<string, object> BuildMessage(string token, PushMessage message, bool iosRequest)
+        {
+            var data = new Dictionary<string, string> { ["route"] = message.Route, ["category"] = message.Category };
+            var aps = new Dictionary<string, object> { ["sound"] = "default", ["thread-id"] = message.Category };
+            if (iosRequest && message.RequestId != null)
             {
-                payload = new
-                {
-                    message = new
-                    {
-                        token = deviceToken,
-                        notification = new { title, body },
-                        data = new { route },
-                        android = new { priority = "high", notification = new { channel_id = AndroidChannelId } }
-                    }
-                };
+                data["requestId"] = message.RequestId;
+                data["kind"] = "request";
+                aps["category"] = "seerr_request";
             }
-            else
+
+            var notification = new Dictionary<string, object> { ["title"] = message.Title, ["body"] = message.Body };
+            var androidNotification = new Dictionary<string, object> { ["channel_id"] = message.Channel };
+            var android = new Dictionary<string, object> { ["priority"] = "high", ["notification"] = androidNotification };
+            var apnsHeaders = new Dictionary<string, string> { ["apns-priority"] = "10" };
+
+            if (!string.IsNullOrEmpty(message.Tag))
             {
-                payload = new
-                {
-                    message = new
-                    {
-                        token = deviceToken,
-                        notification = new { title, body },
-                        data = new { route },
-                        android = new { priority = "high", notification = new { channel_id = AndroidChannelId } },
-                        apns = new
-                        {
-                            headers = new Dictionary<string, string> { ["apns-priority"] = "10" },
-                            payload = new { aps = new { sound = "default" } }
-                        }
-                    }
-                };
+                androidNotification["tag"] = message.Tag!;
+                android["collapse_key"] = message.Tag!;
+                apnsHeaders["apns-collapse-id"] = message.Tag!;
             }
+
+            if (!string.IsNullOrEmpty(message.Image))
+                notification["image"] = message.Image!;
+
+            return new Dictionary<string, object>
+            {
+                ["message"] = new Dictionary<string, object>
+                {
+                    ["token"] = token,
+                    ["notification"] = notification,
+                    ["data"] = data,
+                    ["android"] = android,
+                    ["apns"] = new Dictionary<string, object>
+                    {
+                        ["headers"] = apnsHeaders,
+                        ["payload"] = new Dictionary<string, object> { ["aps"] = aps }
+                    }
+                }
+            };
+        }
+
+        private async Task<PushTokenResult> SendOneAsync(
+            ServiceAccount account,
+            string accessToken,
+            string token,
+            PushMessage message,
+            bool iosRequest,
+            CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(token))
+                return new PushTokenResult(token, false, false, "empty token");
 
             var url = $"https://fcm.googleapis.com/v1/projects/{account.ProjectId}/messages:send";
 
@@ -131,23 +148,25 @@ namespace Emby.Plugins.Moonfin.Services
                 using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
                 using var request = new HttpRequestMessage(HttpMethod.Post, url);
                 request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + accessToken);
-                request.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+                request.Content = new StringContent(
+                    JsonSerializer.Serialize(BuildMessage(token, message, iosRequest)), Encoding.UTF8, "application/json");
 
                 using var response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
                 if (response.IsSuccessStatusCode)
-                    return FcmSendResult.Ok;
+                    return new PushTokenResult(token, true, false, null);
 
                 var responseBody = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                 if (IsTokenDead(response.StatusCode, responseBody))
-                    return FcmSendResult.TokenDead;
+                    return new PushTokenResult(token, false, true, "UNREGISTERED");
 
-                _logger.Warn("FCM send failed with status " + (int)response.StatusCode + ": " + ExtractErrorStatus(responseBody));
-                return FcmSendResult.Failed;
+                var status = ExtractErrorStatus(responseBody) ?? ((int)response.StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                _logger.Warn("FCM send failed with status " + (int)response.StatusCode + ": " + status);
+                return new PushTokenResult(token, false, false, status);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!(ex is OperationCanceledException) || !cancellationToken.IsCancellationRequested)
             {
                 _logger.Warn("FCM send request failed: " + ex.Message);
-                return FcmSendResult.Failed;
+                return new PushTokenResult(token, false, false, "network_error");
             }
         }
 
@@ -306,14 +325,6 @@ namespace Emby.Plugins.Moonfin.Services
             public string ProjectId { get; }
             public string TokenUri { get; }
         }
-    }
-
-    /// <summary>Outcome of an FCM send, used by the caller to prune dead tokens.</summary>
-    public enum FcmSendResult
-    {
-        Ok,
-        TokenDead,
-        Failed
     }
 
     /// <summary>
