@@ -110,19 +110,19 @@ public sealed class RommStreamingTests : IDisposable
     }
 
     [Fact]
-    public async Task StreamsWithALinkThatRecordedNoScopes()
+    public async Task AsksALinkThatRecordedNoScopesToLinkAgain()
     {
-        // RomM grants the streaming scope to every authenticated user, so a link made before
-        // scopes were recorded streams without linking again.
+        // A link made before streaming never asked for roms.user.write, and RomM limits a token
+        // to what it was granted, so the claim would fail. Linking again asks for it.
         Link(withScopes: false);
         var streaming = Streaming();
 
         var offer = await streaming.OfferAsync(User, Psx, CancellationToken.None);
-        Assert.Equal("DuckStation", offer!.Label);
-        Assert.False(offer.NeedsRelink);
-
-        var session = await streaming.StartAsync(User, Game, Psx, CancellationToken.None);
-        Assert.NotEmpty(session.SessionId);
+        Assert.True(offer!.NeedsRelink);
+        var refused = await Assert.ThrowsAsync<RommStreamException>(() => streaming.StartAsync(User, Game, Psx, CancellationToken.None));
+        Assert.Equal(403, refused.StatusCode);
+        Assert.Equal("needsRelink", refused.Body.Error);
+        Assert.Equal(0, _romm.Claims);
     }
 
     [Fact]

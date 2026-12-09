@@ -230,7 +230,11 @@ public sealed class RommClient
     /// One poll of a pairing. Returns the token once the user approved, or the reason RomM gave
     /// for not having one yet: authorization_pending, slow_down, access_denied or expired_token.
     /// </summary>
-    public async Task<(string? Token, string? Reason)> PollDeviceLinkAsync(string deviceCode, CancellationToken cancellationToken)
+    /// <summary>
+    /// The token once the user approved, with the scopes RomM actually granted: the approval page
+    /// lets the user drop some of the requested ones. Scopes are null when RomM didn't say.
+    /// </summary>
+    public async Task<(string? Token, string[]? Scopes, string? Reason)> PollDeviceLinkAsync(string deviceCode, CancellationToken cancellationToken)
     {
         var body = JsonSerializer.Serialize(new Dictionary<string, string> { ["device_code"] = deviceCode });
         using var request = NewRequest(HttpMethod.Post, "/api/auth/device/token", authorize: false);
@@ -240,7 +244,7 @@ public sealed class RommClient
         if (response.StatusCode == HttpStatusCode.BadRequest)
         {
             using var error = JsonDocument.Parse(text);
-            return (null, RommParser.Text(error.RootElement, "detail"));
+            return (null, null, RommParser.Text(error.RootElement, "detail"));
         }
 
         if (!response.IsSuccessStatusCode)
@@ -249,7 +253,11 @@ public sealed class RommClient
         }
 
         using var document = JsonDocument.Parse(text);
-        return (NormalizeToken(RommParser.Text(document.RootElement, "access_token")), null);
+        var root = document.RootElement;
+        string[]? scopes = root.TryGetProperty("scopes", out var granted) && granted.ValueKind == JsonValueKind.Array
+            ? granted.EnumerateArray().Where(scope => scope.ValueKind == JsonValueKind.String).Select(scope => scope.GetString()!).ToArray()
+            : null;
+        return (NormalizeToken(RommParser.Text(root, "access_token")), scopes, null);
     }
 
     public async Task<string?> GetUsernameAsync(CancellationToken cancellationToken)
