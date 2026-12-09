@@ -71,6 +71,7 @@ public sealed class RommStreamingTests : IDisposable
         Assert.Null(offer.Label);
         Assert.Equal(1, _romm.ConfigCalls);
         var refused = await Assert.ThrowsAsync<RommStreamException>(() => Streaming().StartAsync(User, Game, Psx, CancellationToken.None));
+        Assert.Equal(403, refused.StatusCode);
         Assert.Equal("notLinked", refused.Body.Error);
         Assert.Equal(0, _romm.Claims);
     }
@@ -214,6 +215,7 @@ public sealed class RommStreamingTests : IDisposable
         Assert.Null(offer.Label);
 
         var refused = await Assert.ThrowsAsync<RommStreamException>(() => streaming.StartAsync(User, Game, Psx, CancellationToken.None));
+        Assert.Equal(403, refused.StatusCode);
         Assert.Equal("needsRelink", refused.Body.Error);
         Assert.Equal(0, _romm.Claims);
     }
@@ -248,6 +250,7 @@ public sealed class RommStreamingTests : IDisposable
         var session = await streaming.StartAsync(User, Game, Psx, CancellationToken.None);
         Assert.Equal("Station 1", session.Label);
         Assert.Equal("""{"rom_id":42}""", _romm.ClaimBody);
+        Assert.Equal("Bearer rmm_user", _romm.ClaimAuthorization);
 
         _romm.Phase = "unpacking";
         var starting = await streaming.StatusAsync(User, Psx, session.SessionId, CancellationToken.None);
@@ -288,16 +291,17 @@ public sealed class RommStreamingTests : IDisposable
     }
 
     [Theory]
-    [InlineData("""{ "detail": { "code": "memory_card_import_required" } }""", 428, "needsCardImport", null)]
-    [InlineData("""{ "detail": "Forbidden" }""", 403, "unavailable", null)]
-    [InlineData("""{ "detail": "No streaming container configured" }""", 404, "unavailable", null)]
-    public async Task ExplainsWhyAClaimFailed(string body, int status, string error, string? romName)
+    [InlineData("""{ "detail": { "code": "memory_card_import_required" } }""", 428, 409, "needsCardImport", null)]
+    [InlineData("""{ "detail": "Forbidden" }""", 403, 403, "unavailable", null)]
+    [InlineData("""{ "detail": "No streaming container configured" }""", 404, 404, "unavailable", null)]
+    public async Task ExplainsWhyAClaimFailed(string body, int status, int answered, string error, string? romName)
     {
         Link();
         _romm.ClaimFailure = (status, body);
 
         var refused = await Assert.ThrowsAsync<RommStreamException>(() => Streaming().StartAsync(User, Game, Psx, CancellationToken.None));
 
+        Assert.Equal(answered, refused.StatusCode);
         Assert.Equal(error, refused.Body.Error);
         Assert.Equal(romName, refused.Body.RomName);
     }
@@ -314,6 +318,7 @@ public sealed class RommStreamingTests : IDisposable
 
         var refused = await Assert.ThrowsAsync<RommStreamException>(() => Streaming().StartAsync(User, Game, Psx, CancellationToken.None));
 
+        Assert.Equal(409, refused.StatusCode);
         Assert.Equal(error, refused.Body.Error);
         Assert.Equal("Vagrant Story", refused.Body.RomName);
     }
@@ -475,6 +480,8 @@ public sealed class RommStreamingTests : IDisposable
 
         public string? LastAuthorization { get; private set; }
 
+        public string? ClaimAuthorization { get; private set; }
+
         public string LastQuery { get; private set; } = string.Empty;
 
         public string? ClaimBody { get; private set; }
@@ -486,6 +493,16 @@ public sealed class RommStreamingTests : IDisposable
             var path = request.RequestUri!.AbsolutePath;
             LastQuery = request.RequestUri.Query;
             LastAuthorization = request.Headers.Authorization?.ToString();
+
+            // RomM answers 405 to a wrong verb, so the fake does too.
+            var expected = path.StartsWith("/api/streaming/sessions", StringComparison.Ordinal) && !path.EndsWith("/status", StringComparison.Ordinal)
+                ? HttpMethod.Post
+                : HttpMethod.Get;
+            if (request.Method != expected)
+            {
+                return new HttpResponseMessage(HttpStatusCode.MethodNotAllowed);
+            }
+
             switch (path)
             {
                 case "/api/heartbeat" when HeartbeatFails:
@@ -499,6 +516,7 @@ public sealed class RommStreamingTests : IDisposable
                     return Json($$"""{ "enabled": {{(Enabled ? "true" : "false")}}, "emulator_labels": {}, "containers": [ { "platform": "psx", "emulator": "duckstation", "label": "DuckStation", "host": "https://play.example/s1" } ] }""");
                 case "/api/streaming/sessions":
                     Claims++;
+                    ClaimAuthorization = LastAuthorization;
                     ClaimBody = await request.Content!.ReadAsStringAsync(cancellationToken);
                     return ClaimFailure is { } failure
                         ? Json(failure.Body, (HttpStatusCode)failure.Status)
