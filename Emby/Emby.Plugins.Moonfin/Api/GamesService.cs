@@ -109,6 +109,22 @@ namespace Emby.Plugins.Moonfin.Api
             return Json(recent);
         }
 
+        public async Task<object> Get(GetFavoriteGamesRequest request)
+        {
+            var games = Games();
+            var artwork = Artwork();
+            if (!GamesEnabled() || games == null || artwork == null) return Json(Array.Empty<object>());
+
+            var favorites = await games
+                .GetFavoriteGamesAsync(request.LibraryId, UserId(), Math.Clamp(request.Limit ?? 20, 1, 100), Request.CancellationToken)
+                .ConfigureAwait(false);
+            var artworkBySystem = await artwork
+                .GetSystemArtworkBatchAsync(request.LibraryId, favorites.Select(game => game.System).Distinct(StringComparer.Ordinal), Request.CancellationToken)
+                .ConfigureAwait(false);
+            GameArtworkApi.AttachBoxart(request.LibraryId, favorites, artworkBySystem);
+            return Json(favorites);
+        }
+
         public async Task<object> Get(GetGameDetailRequest request)
         {
             var games = Games();
@@ -138,6 +154,31 @@ namespace Emby.Plugins.Moonfin.Api
             catch (ArgumentException)
             {
                 return Json(400, new { error = "The requested core is not available for this game." });
+            }
+        }
+
+        /// <summary>Sets or clears the current user's RomM favorite for a game.</summary>
+        public async Task<object> Put(PutGameFavoriteRequest request)
+        {
+            var games = Games();
+            if (!GamesEnabled() || games == null) return NotFound();
+            var userId = UserId();
+            if (userId == null) return Json(401, new { error = "User not authenticated" });
+            var body = await MoonfinJson.ReadBodyAsync<FavoriteBody>(request.RequestStream).ConfigureAwait(false);
+            if (body?.Favorite is not { } wanted) return Json(400, new { error = "The body needs a favorite of true or false." });
+
+            try
+            {
+                var favorite = await games.SetFavoriteAsync(request.LibraryId, request.GameId, userId, wanted, Request.CancellationToken).ConfigureAwait(false);
+                return Json(new { favorite });
+            }
+            catch (RommFavoriteException e)
+            {
+                return Json(e.StatusCode, new { error = e.Error });
+            }
+            catch (ArgumentException)
+            {
+                return Json(400, new { error = "Favorites are only available for RomM games." });
             }
         }
 
@@ -925,6 +966,11 @@ namespace Emby.Plugins.Moonfin.Api
                 ? normalizedRoot : normalizedRoot + Path.DirectorySeparatorChar;
             return fullPath.StartsWith(rootWithSep, StringComparison.Ordinal) || string.Equals(fullPath, normalizedRoot, StringComparison.Ordinal);
         }
+    }
+
+    internal sealed class FavoriteBody
+    {
+        public bool? Favorite { get; set; }
     }
 
     internal sealed class CoreOverrideBody

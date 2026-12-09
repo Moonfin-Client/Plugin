@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -41,16 +42,19 @@ public sealed class RommFavorites
             return new HashSet<int>();
         }
 
+        // Keyed by the link's token too, so relinking to another RomM account never shows the
+        // previous account's favorites.
+        var token = _source.Accounts?.TokenFor(userId);
         var now = _clock();
-        if (_cache.TryGetValue(userId, out var cached) && cached.ExpiresUtc > now)
+        if (_cache.TryGetValue(userId, out var cached) && cached.ExpiresUtc > now && cached.Token == token)
         {
-            return cached.Ids;
+            return new HashSet<int>(cached.Ids);
         }
 
         HashSet<int> ids;
         try
         {
-            var client = _source.ForUser(userId).CreateClient();
+            var client = ClientFor(token);
             if (client == null)
             {
                 return new HashSet<int>();
@@ -58,13 +62,13 @@ public sealed class RommFavorites
 
             ids = (await client.FavoriteRomIdsAsync(cancellationToken).ConfigureAwait(false)).ToHashSet();
         }
-        catch (Exception e) when (RommAccounts.IsRommFailure(e) && !cancellationToken.IsCancellationRequested)
+        catch (Exception e) when ((RommAccounts.IsRommFailure(e) || e is IOException) && !cancellationToken.IsCancellationRequested)
         {
             return new HashSet<int>();
         }
 
-        _cache[userId] = new CachedIds(ids, now + Lifetime);
-        return ids;
+        _cache[userId] = new CachedIds(token, ids, now + Lifetime);
+        return new HashSet<int>(ids);
     }
 
     /// <summary>
@@ -73,7 +77,7 @@ public sealed class RommFavorites
     /// </summary>
     public async Task SetAsync(Guid userId, int romId, bool favorite, CancellationToken cancellationToken)
     {
-        var client = IsSupported(userId) ? _source.ForUser(userId).CreateClient() : null;
+        var client = ClientFor(_source.Accounts?.TokenFor(userId));
         if (client == null)
         {
             throw new RommFavoriteException(409, "notLinked");
@@ -83,22 +87,34 @@ public sealed class RommFavorites
         {
             await client.SetFavoriteAsync(romId, favorite, cancellationToken).ConfigureAwait(false);
         }
-        catch (RommRequestException e) when (e.StatusCode == 403)
+        catch (RommRequestException e) when (e.StatusCode == 401 || e.StatusCode == 403)
         {
+            // A revoked or expired token, or one without the collection scopes: both mean linking again.
             throw new RommFavoriteException(403, "needsRelink");
         }
         catch (Exception e) when (RommAccounts.IsRommFailure(e) && !cancellationToken.IsCancellationRequested)
         {
             throw new RommFavoriteException(502, "unreachable");
         }
+        finally
+        {
+            // Also after a failure: RomM may have applied a change whose answer was lost.
+            Forget(userId);
+        }
+    }
 
-        Forget(userId);
+    // Built from a token read once, never through ForUser: an unlink landing between the check and
+    // the call would otherwise fall back to the admin's token and read or edit the admin's favorites.
+    private RommClient? ClientFor(string? token)
+    {
+        var settings = _source.Settings;
+        return token == null || settings == null ? null : _source.ClientFor(settings.BaseUrl, token);
     }
 
     /// <summary>Drops a user's cached favorites after a change.</summary>
     public void Forget(Guid userId) => _cache.TryRemove(userId, out _);
 
-    private sealed record CachedIds(ISet<int> Ids, DateTime ExpiresUtc);
+    private sealed record CachedIds(string? Token, HashSet<int> Ids, DateTime ExpiresUtc);
 }
 
 /// <summary>Why a favorite could not be changed, as the apps see it.</summary>

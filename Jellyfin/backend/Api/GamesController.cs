@@ -421,10 +421,16 @@ public class GamesController : ControllerBase
             return Unauthorized();
         }
 
+        // A body without the field is a broken request, not a request to clear the favorite.
+        if (request?.Favorite is not { } wanted)
+        {
+            return BadRequest(new { error = "The body needs a favorite of true or false." });
+        }
+
         try
         {
             var favorite = await _gamesService
-                .SetFavoriteAsync(libraryId, gameId, userId, request.Favorite, cancellationToken)
+                .SetFavoriteAsync(libraryId, gameId, userId, wanted, cancellationToken)
                 .ConfigureAwait(false);
             return Ok(new { favorite });
         }
@@ -1219,5 +1225,5 @@ public sealed class GameBackendOverrideRequest
 /// <summary>Request body for setting or clearing a user's RomM favorite.</summary>
 public sealed class GameFavoriteRequest
 {
-    public bool Favorite { get; set; }
+    public bool? Favorite { get; set; }
 }

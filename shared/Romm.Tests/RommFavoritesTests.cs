@@ -147,6 +147,36 @@ public sealed class RommFavoritesTests : IDisposable
     }
 
     [Fact]
+    public async Task MapsARejectedTokenToNeedsRelink()
+    {
+        Link();
+        _romm.Unauthorized = true;
+
+        var refused = await Assert.ThrowsAsync<RommFavoriteException>(
+            () => Favorites().SetAsync(User, 4, true, CancellationToken.None));
+
+        Assert.Equal(403, refused.StatusCode);
+        Assert.Equal("needsRelink", refused.Error);
+    }
+
+    [Fact]
+    public async Task ForgetsTheCachedListAfterAFailedChange()
+    {
+        Link();
+        var favorites = Favorites();
+        await favorites.IdsAsync(User, CancellationToken.None);
+        _romm.FailWrites = true;
+
+        await Assert.ThrowsAsync<RommFavoriteException>(
+            () => favorites.SetAsync(User, 4, true, CancellationToken.None));
+
+        // RomM may have applied it, so the next read asks again instead of trusting the cache.
+        var calls = _romm.Calls;
+        await favorites.IdsAsync(User, CancellationToken.None);
+        Assert.Equal(calls + 1, _romm.Calls);
+    }
+
+    [Fact]
     public async Task MapsAMissingLinkToNotLinked()
     {
         var refused = await Assert.ThrowsAsync<RommFavoriteException>(
@@ -154,6 +184,43 @@ public sealed class RommFavoritesTests : IDisposable
 
         Assert.Equal(409, refused.StatusCode);
         Assert.Equal("notLinked", refused.Error);
+    }
+
+    [Fact]
+    public async Task ChangingTheReturnedSetLeavesTheCachedListAlone()
+    {
+        Link();
+        var favorites = Favorites();
+
+        (await favorites.IdsAsync(User, CancellationToken.None)).Clear();
+
+        Assert.Equal(new[] { 1, 2, 3 }, (await favorites.IdsAsync(User, CancellationToken.None)).OrderBy(id => id));
+        Assert.Equal(1, _romm.Calls);
+    }
+
+    [Fact]
+    public async Task PagesTheIdsWhenRommHasNoIndex()
+    {
+        Link();
+        _romm.NoIndex = true;
+
+        var ids = await Favorites().IdsAsync(User, CancellationToken.None);
+
+        Assert.Equal(new[] { 7, 8 }, ids.OrderBy(id => id));
+    }
+
+    [Fact]
+    public async Task ABrokenPageReadsAsNoneAndIsNotCached()
+    {
+        Link();
+        _romm.NoIndex = true;
+        _romm.BrokenPage = true;
+        var favorites = Favorites();
+
+        Assert.Empty(await favorites.IdsAsync(User, CancellationToken.None));
+
+        _romm.BrokenPage = false;
+        Assert.Equal(new[] { 7, 8 }, (await favorites.IdsAsync(User, CancellationToken.None)).OrderBy(id => id));
     }
 
     private RommFavorites Favorites()
@@ -190,6 +257,14 @@ public sealed class RommFavoritesTests : IDisposable
 
         public List<int> FavoriteIds { get; } = new() { 3, 1, 2 };
 
+        public bool Unauthorized { get; set; }
+
+        public bool FailWrites { get; set; }
+
+        public bool NoIndex { get; set; }
+
+        public bool BrokenPage { get; set; }
+
         public int Calls { get; private set; }
 
         public string LastQuery { get; private set; } = string.Empty;
@@ -214,7 +289,16 @@ public sealed class RommFavoritesTests : IDisposable
 
             if (LastPath == "/api/roms")
             {
-                return Json($$"""{ "items": [], "total": {{FavoriteIds.Count}}, "rom_id_index": [{{string.Join(",", FavoriteIds)}}] }""");
+                if (!NoIndex)
+                {
+                    return Json($$"""{ "items": [], "total": {{FavoriteIds.Count}}, "rom_id_index": [{{string.Join(",", FavoriteIds)}}] }""");
+                }
+
+                return Json(LastQuery.Contains("with_rom_id_index=true")
+                    ? """{ "items": [{ "id": 7 }] }"""
+                    : BrokenPage
+                        ? "[]"
+                        : """{ "items": [{ "id": 7 }, { "id": 8 }] }""");
             }
 
             if (LastPath == "/api/collections")
@@ -226,7 +310,10 @@ public sealed class RommFavoritesTests : IDisposable
                     return Json(CollectionJson());
                 }
 
-                return Json(HasFavoriteCollection ? "[" + CollectionJson() + "]" : "[]");
+                // An ordinary collection comes first, so a write that took the first collection would
+                // land in the wrong one.
+                const string ordinary = """{ "id": 9, "name": "Mine", "is_favorite": false, "rom_ids": [5] }""";
+                return Json(HasFavoriteCollection ? "[" + ordinary + "," + CollectionJson() + "]" : "[" + ordinary + "]");
             }
 
             if (LastPath == "/api/collections/1/roms")
@@ -234,6 +321,16 @@ public sealed class RommFavoritesTests : IDisposable
                 if (Forbidden)
                 {
                     return new HttpResponseMessage(HttpStatusCode.Forbidden);
+                }
+
+                if (Unauthorized)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+                }
+
+                if (FailWrites)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.BadGateway);
                 }
 
                 var body = request.Content == null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
