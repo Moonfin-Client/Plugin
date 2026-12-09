@@ -7,7 +7,7 @@ using Xunit;
 namespace Moonfin.Romm.Tests;
 
 /// <summary>
-/// Runs streaming against a small fake of RomM's streaming API (5.3+): config, claim, status,
+/// Runs streaming against a small fake of RomM's streaming API (5.4+): config, claim, status,
 /// heartbeat and save-and-exit, always with the user's own token.
 /// </summary>
 public sealed class RommStreamingTests : IDisposable
@@ -290,11 +290,12 @@ public sealed class RommStreamingTests : IDisposable
     }
 
     [Theory]
-    [InlineData("5.3.0", true)]
+    [InlineData("5.4.0", true)]
     [InlineData("5.4.1", true)]
     [InlineData("5.5.0-alpha.2", true)]
     [InlineData("v6.0", true)]
     [InlineData("development", true)]
+    [InlineData("5.3.0", false)]
     [InlineData("5.2.9", false)]
     [InlineData("4.9.0", false)]
     [InlineData("", false)]
