@@ -45,6 +45,31 @@ public sealed class SmartReadinessTests : IDisposable
         index.Save(IndexPath(name));
     }
 
+    // A tiny zero-layer encoder exercises the real rebuild without downloading a model.
+    private void TinyModel()
+    {
+        var folder = Path.Combine(_folder, "smart-search", "models", SmartModel.English.Id);
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "config.json"),
+            """{"hidden_size":2,"num_attention_heads":1,"intermediate_size":2,"layer_norm_eps":0.00001,"max_position_embeddings":8,"num_hidden_layers":0}""");
+        File.WriteAllLines(Path.Combine(folder, "vocab.txt"), new[] { "[UNK]", "[CLS]", "[SEP]" });
+        var header = System.Text.Encoding.UTF8.GetBytes("""
+            {
+              "embeddings.word_embeddings.weight":{"dtype":"F32","shape":[3,2],"data_offsets":[0,24]},
+              "embeddings.position_embeddings.weight":{"dtype":"F32","shape":[8,2],"data_offsets":[24,88]},
+              "embeddings.token_type_embeddings.weight":{"dtype":"F32","shape":[1,2],"data_offsets":[88,96]},
+              "embeddings.LayerNorm.weight":{"dtype":"F32","shape":[2],"data_offsets":[96,104]},
+              "embeddings.LayerNorm.bias":{"dtype":"F32","shape":[2],"data_offsets":[104,112]}
+            }
+            """);
+        using (var writer = new BinaryWriter(File.Create(Path.Combine(folder, "model.safetensors"))))
+        {
+            writer.Write((ulong)header.Length);
+            writer.Write(header);
+            writer.Write(new byte[112]);
+        }
+    }
+
     private SmartSearchEngine Engine() => new SmartSearchEngine(_folder, () => SmartModel.English);
 
     [Theory]
@@ -67,27 +92,7 @@ public sealed class SmartReadinessTests : IDisposable
     [Fact]
     public void RebuildingEmptyLibraryCreatesReadyIndex()
     {
-        // A tiny zero-layer encoder exercises the real rebuild without downloading a model.
-        var folder = Path.Combine(_folder, "smart-search", "models", SmartModel.English.Id);
-        Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder, "config.json"),
-            """{"hidden_size":2,"num_attention_heads":1,"intermediate_size":2,"layer_norm_eps":0.00001,"max_position_embeddings":8,"num_hidden_layers":0}""");
-        File.WriteAllLines(Path.Combine(folder, "vocab.txt"), new[] { "[UNK]", "[CLS]", "[SEP]" });
-        var header = System.Text.Encoding.UTF8.GetBytes("""
-            {
-              "embeddings.word_embeddings.weight":{"dtype":"F32","shape":[3,2],"data_offsets":[0,24]},
-              "embeddings.position_embeddings.weight":{"dtype":"F32","shape":[8,2],"data_offsets":[24,88]},
-              "embeddings.token_type_embeddings.weight":{"dtype":"F32","shape":[1,2],"data_offsets":[88,96]},
-              "embeddings.LayerNorm.weight":{"dtype":"F32","shape":[2],"data_offsets":[96,104]},
-              "embeddings.LayerNorm.bias":{"dtype":"F32","shape":[2],"data_offsets":[104,112]}
-            }
-            """);
-        using (var writer = new BinaryWriter(File.Create(Path.Combine(folder, "model.safetensors"))))
-        {
-            writer.Write((ulong)header.Length);
-            writer.Write(header);
-            writer.Write(new byte[112]);
-        }
+        TinyModel();
 
         var engine = Engine();
         Assert.False(engine.Ready);
@@ -98,6 +103,20 @@ public sealed class SmartReadinessTests : IDisposable
         Assert.Equal(SmartModel.English.Id, index.Model);
         Assert.Empty(index.Entries);
         Assert.True(Engine().Ready);
+    }
+
+    [Fact]
+    public void RebuildCountsWhatWasReusedReEmbeddedAddedAndRemoved()
+    {
+        TinyModel();
+        var engine = Engine();
+        (SmartEntry, string) Entry(string key, string text) => (new SmartEntry { Key = key, Kind = SmartQuery.Movie, Title = key }, text);
+
+        var first = engine.RebuildLibrary(new[] { Entry("a", "Alpha."), Entry("b", "Beta."), Entry("c", "Gamma.") }, null, System.Threading.CancellationToken.None);
+        Assert.Equal("0 reused, 0 re-embedded, 3 new, 0 removed", first.ToString());
+
+        var second = engine.RebuildLibrary(new[] { Entry("a", "Alpha."), Entry("b", "Beta, with a new cast."), Entry("d", "Delta.") }, null, System.Threading.CancellationToken.None);
+        Assert.Equal((1, 1, 1, 1), (second.Reused, second.ReEmbedded, second.Added, second.Removed));
     }
 
     [Fact]

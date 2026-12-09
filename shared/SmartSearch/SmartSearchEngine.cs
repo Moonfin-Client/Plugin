@@ -122,15 +122,16 @@ public sealed class SmartSearchEngine
     }
 
     /// <summary>Replaces the library index, reusing vectors of entries whose text didn't change.</summary>
-    public void RebuildLibrary(IReadOnlyList<(SmartEntry Entry, string Text)> items, IProgress<double>? progress, CancellationToken cancellationToken)
+    public SmartRebuildCounts RebuildLibrary(IReadOnlyList<(SmartEntry Entry, string Text)> items, IProgress<double>? progress, CancellationToken cancellationToken)
     {
-        var index = Embed(items, _snapshot.Library, progress, cancellationToken);
+        var (index, counts) = Embed(items, _snapshot.Library, progress, cancellationToken);
         index.Save(LibraryPath);
         _snapshot = Snapshot.Create(index, _snapshot.Catalog);
+        return counts;
     }
 
     /// <summary>Refreshes the TMDB catalog. A fetch that comes back far smaller than before keeps the old one.</summary>
-    public async Task RebuildCatalogAsync(HttpClient http, string apiKey, IProgress<double>? progress, CancellationToken cancellationToken)
+    public async Task<SmartRebuildCounts> RebuildCatalogAsync(HttpClient http, string apiKey, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         var items = await TmdbCatalog.FetchAsync(http, apiKey, Path.Combine(_folder, "catalog-details.json"), progress, cancellationToken).ConfigureAwait(false);
         if (items.Count < _snapshot.Catalog.Entries.Count / 2)
@@ -139,9 +140,10 @@ public sealed class SmartSearchEngine
         }
 
         var embedProgress = progress == null ? null : new Progress<double>(p => progress.Report(0.5 + 0.5 * p));
-        var index = Embed(items, _snapshot.Catalog, embedProgress, cancellationToken);
+        var (index, counts) = Embed(items, _snapshot.Catalog, embedProgress, cancellationToken);
         index.Save(CatalogPath);
         _snapshot = Snapshot.Create(_snapshot.Library, index);
+        return counts;
     }
 
     /// <summary>
@@ -220,12 +222,14 @@ public sealed class SmartSearchEngine
         }
     }
 
-    private SmartIndex Embed(IReadOnlyList<(SmartEntry Entry, string Text)> items, SmartIndex previous, IProgress<double>? progress, CancellationToken cancellationToken)
+    private (SmartIndex Index, SmartRebuildCounts Counts) Embed(IReadOnlyList<(SmartEntry Entry, string Text)> items, SmartIndex previous, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         var model = _model();
         var encoder = Encoder(model);
         var old = For(model, previous).Entries.GroupBy(e => e.Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var done = 0;
+        var reused = 0;
+        var reEmbedded = 0;
         var options = new ParallelOptions
         {
             CancellationToken = cancellationToken,
@@ -236,9 +240,20 @@ public sealed class SmartSearchEngine
         {
             var (entry, text) = items[i];
             entry.Hash = SmartIndex.HashText(text);
-            entry.Vector = old.TryGetValue(entry.Key, out var prior) && prior.Hash == entry.Hash
-                ? prior.Vector
-                : encoder.Embed(model.PassagePrefix + text);
+            var known = old.TryGetValue(entry.Key, out var prior);
+            if (known && prior.Hash == entry.Hash)
+            {
+                entry.Vector = prior.Vector;
+                Interlocked.Increment(ref reused);
+            }
+            else
+            {
+                entry.Vector = encoder.Embed(model.PassagePrefix + text);
+                if (known)
+                {
+                    Interlocked.Increment(ref reEmbedded);
+                }
+            }
             var n = Interlocked.Increment(ref done);
             if (n % 100 == 0)
             {
@@ -248,7 +263,9 @@ public sealed class SmartSearchEngine
 
         var index = new SmartIndex { Model = model.Id };
         index.Entries.AddRange(items.Select(i => i.Entry));
-        return index;
+        var keys = new HashSet<string>(items.Select(i => i.Entry.Key), StringComparer.Ordinal);
+        var counts = new SmartRebuildCounts(reused, reEmbedded, items.Count - reused - reEmbedded, old.Keys.Count(k => !keys.Contains(k)));
+        return (index, counts);
     }
 
     private static SmartIndex SafeLoad(string path)
@@ -377,4 +394,26 @@ public sealed class SmartResults
     public IEnumerable<SmartHit> Library { get; }
 
     public List<SmartHit> Catalog { get; }
+}
+
+/// <summary>What a rebuild did with each entry, so a slow one shows whether texts keep changing.</summary>
+public sealed class SmartRebuildCounts
+{
+    internal SmartRebuildCounts(int reused, int reEmbedded, int added, int removed)
+    {
+        Reused = reused;
+        ReEmbedded = reEmbedded;
+        Added = added;
+        Removed = removed;
+    }
+
+    public int Reused { get; }
+
+    public int ReEmbedded { get; }
+
+    public int Added { get; }
+
+    public int Removed { get; }
+
+    public override string ToString() => $"{Reused} reused, {ReEmbedded} re-embedded, {Added} new, {Removed} removed";
 }

@@ -59,8 +59,14 @@ namespace Emby.Plugins.Moonfin.Services
                 var started = DateTime.UtcNow;
                 var library = CollectLibrary(cancellationToken);
                 var items = library.Build(Engine.KnownFor);
-                Engine.RebuildLibrary(items, new Progress<double>(p => progress.Report(5 + 45 * p)), cancellationToken);
-                _logger.Info("Smart search: library index has {0} entries ({1}s)", items.Count, (int)(DateTime.UtcNow - started).TotalSeconds);
+                var collected = DateTime.UtcNow;
+                var counts = Engine.RebuildLibrary(items, new Progress<double>(p => progress.Report(5 + 45 * p)), cancellationToken);
+                _logger.Info(
+                    "Smart search: library index has {0} entries ({1}s reading the library, {2}s embedding): {3}",
+                    items.Count,
+                    (int)(collected - started).TotalSeconds,
+                    (int)(DateTime.UtcNow - collected).TotalSeconds,
+                    counts);
                 progress.Report(50);
 
                 var apiKey = Plugin.Instance?.Configuration?.TmdbApiKey;
@@ -71,12 +77,14 @@ namespace Emby.Plugins.Moonfin.Services
                 else
                 {
                     started = DateTime.UtcNow;
-                    await Engine.RebuildCatalogAsync(http, apiKey!, new Progress<double>(p => progress.Report(50 + 45 * p)), cancellationToken).ConfigureAwait(false);
-                    _logger.Info("Smart search: catalog index has {0} titles ({1}s)", Engine.CatalogCount, (int)(DateTime.UtcNow - started).TotalSeconds);
+                    counts = await Engine.RebuildCatalogAsync(http, apiKey!, new Progress<double>(p => progress.Report(50 + 45 * p)), cancellationToken).ConfigureAwait(false);
+                    _logger.Info("Smart search: catalog index has {0} titles ({1}s): {2}", Engine.CatalogCount, (int)(DateTime.UtcNow - started).TotalSeconds, counts);
 
                     // People's texts name what the catalog says they're known for, so they're redone
                     // against the fresh catalog. Unchanged entries keep their vectors, so this is quick.
-                    Engine.RebuildLibrary(library.Build(Engine.KnownFor), null, cancellationToken);
+                    started = DateTime.UtcNow;
+                    counts = Engine.RebuildLibrary(library.Build(Engine.KnownFor), null, cancellationToken);
+                    _logger.Info("Smart search: people redone against the fresh catalog ({0}s): {1}", (int)(DateTime.UtcNow - started).TotalSeconds, counts);
                 }
 
                 progress.Report(100);
@@ -107,6 +115,22 @@ namespace Emby.Plugins.Moonfin.Services
         {
             var library = new SmartLibrary();
             var gameRoots = Plugin.Instance?.Games?.GetGameLibraries().SelectMany(l => l.Locations).ToList() ?? new List<string>();
+            var peopleFailures = 0;
+            (BaseItem Item, Exception Error)? firstPeopleFailure = null;
+            List<PersonInfo> People(BaseItem item)
+            {
+                try
+                {
+                    return _libraryManager.GetItemPeople(item) ?? new List<PersonInfo>();
+                }
+                catch (Exception ex)
+                {
+                    peopleFailures++;
+                    firstPeopleFailure ??= (item, ex);
+                    return new List<PersonInfo>();
+                }
+            }
+
             foreach (var item in Page(new[] { "Movie", "Series" }, cancellationToken))
             {
                 // ROMs in a game library are stored as movies, but they aren't something to watch.
@@ -115,7 +139,7 @@ namespace Emby.Plugins.Moonfin.Services
                     continue;
                 }
 
-                var people = GetPeople(item);
+                var people = People(item);
                 string? tmdbId = null;
                 item.ProviderIds?.TryGetValue("Tmdb", out tmdbId);
                 library.AddTitle(
@@ -146,7 +170,7 @@ namespace Emby.Plugins.Moonfin.Services
             // Emby has no audiobook item type, its audiobooks are plain audio tracks.
             foreach (var book in Page(new[] { "Book" }, cancellationToken))
             {
-                library.AddBook(book.Id.ToString("N"), book.Name, book.ProductionYear ?? 0, GetPeople(book).Select(p => p.Name), book.Genres, book.Overview);
+                library.AddBook(book.Id.ToString("N"), book.Name, book.ProductionYear ?? 0, People(book).Select(p => p.Name), book.Genres, book.Overview);
             }
 
             if (Plugin.Instance?.Configuration?.SmartSearchEpisodes == true)
@@ -157,44 +181,39 @@ namespace Emby.Plugins.Moonfin.Services
                 }
             }
 
+            if (firstPeopleFailure is { } failure)
+            {
+                _logger.Warn(
+                    "Smart search: couldn't read the cast of {0} titles, so they're indexed without it until the next rebuild. The first was {1} ({2}): {3}",
+                    peopleFailures,
+                    failure.Item.Name,
+                    failure.Item.Id,
+                    failure.Error.Message);
+            }
+
             return library;
         }
 
+        /// <summary>Reads the ids once up front, so items added or removed during the walk can't shift a page and skip a title.</summary>
         private IEnumerable<BaseItem> Page(string[] kinds, CancellationToken cancellationToken)
         {
-            for (var start = 0; ; start += PageSize)
+            InternalItemsQuery Query() => new InternalItemsQuery { IncludeItemTypes = kinds, Recursive = true, IsVirtualItem = false };
+
+            var ids = _libraryManager.GetInternalItemIds(Query());
+            for (var start = 0; start < ids.Length; start += PageSize)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var page = _libraryManager.GetItemsResult(new InternalItemsQuery
+                var batch = ids[start..Math.Min(start + PageSize, ids.Length)];
+                var query = Query();
+                query.ItemIds = batch;
+                var found = _libraryManager.GetItemsResult(query).Items.ToDictionary(i => i.InternalId);
+                foreach (var id in batch)
                 {
-                    IncludeItemTypes = kinds,
-                    Recursive = true,
-                    IsVirtualItem = false,
-                    StartIndex = start,
-                    Limit = PageSize
-                }).Items;
-                foreach (var item in page)
-                {
-                    yield return item;
+                    if (found.TryGetValue(id, out var item))
+                    {
+                        yield return item;
+                    }
                 }
-
-                if (page.Length < PageSize)
-                {
-                    yield break;
-                }
-            }
-        }
-
-        private List<PersonInfo> GetPeople(BaseItem item)
-        {
-            try
-            {
-                return _libraryManager.GetItemPeople(item) ?? new List<PersonInfo>();
-            }
-            catch (Exception ex)
-            {
-                _logger.Debug("Smart search: could not read people for " + item.Id + ": " + ex.Message);
-                return new List<PersonInfo>();
             }
         }
     }
