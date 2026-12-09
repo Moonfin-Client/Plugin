@@ -117,6 +117,26 @@ public class RommSnapshotStoreTests
     }
 
     [Fact]
+    public void ASecondSaveReplacesTheFirst()
+    {
+        var folder = TempFolder();
+        try
+        {
+            var store = RommSnapshotStore.ForSettings(folder, "http://romm.test:8080\nrmm_abc");
+            var platform = new RommPlatform { Id = 8, SystemId = "SNES", Name = "SNES", Slug = "snes", Core = "snes" };
+            store.Save(new RommSnapshot(new[] { platform }, new[] { new RommGame { Id = 1, PlatformId = 8, Title = "Old" } }, DateTime.UtcNow));
+            store.Save(new RommSnapshot(new[] { platform }, new[] { new RommGame { Id = 2, PlatformId = 8, Title = "New" } }, DateTime.UtcNow));
+
+            Assert.Equal("New", Assert.Single(store.Load()!.Games).Title);
+            Assert.False(File.Exists(store.Path + ".tmp"));
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
     public void DifferentSettingsUseDifferentFiles()
     {
         var folder = TempFolder();

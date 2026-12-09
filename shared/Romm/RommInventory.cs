@@ -20,6 +20,7 @@ public sealed class RommInventory
     private readonly object _gate = new object();
     private RommSnapshot? _snapshot;
     private string? _signature;
+    private string? _savedSignature;
     private Task? _refresh;
     private DateTime _lastFailureUtc = DateTime.MinValue;
 
@@ -47,6 +48,7 @@ public sealed class RommInventory
         {
             _snapshot = persisted;
             _signature = persisted.ContentSignature();
+            _savedSignature = _signature;
         }
     }
 
@@ -119,11 +121,14 @@ public sealed class RommInventory
             _signature = signature;
             Volatile.Write(ref _snapshot, loaded);
             LastError = null;
-            if (_store != null && (changed || !_store.Exists))
+            // Compared with what was last written, not last loaded, so a failed write is retried
+            // by the next refresh even when RomM's content hasn't changed since.
+            if (_store != null && (!string.Equals(signature, _savedSignature, StringComparison.Ordinal) || !_store.Exists))
             {
                 try
                 {
                     _store.Save(loaded);
+                    _savedSignature = signature;
                 }
                 catch (Exception)
                 {

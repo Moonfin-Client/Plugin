@@ -102,12 +102,15 @@ public sealed class RommSnapshotStore
             JsonSerializer.Serialize(gzip, SnapshotFile.From(snapshot), JsonOptions);
         }
 
+        // Swapped in one step: an interrupted save leaves the old cache, never none.
         if (File.Exists(_path))
         {
-            File.Delete(_path);
+            File.Replace(temporary, _path, null);
         }
-
-        File.Move(temporary, _path);
+        else
+        {
+            File.Move(temporary, _path);
+        }
     }
 
     private static string Hash(string signature)
