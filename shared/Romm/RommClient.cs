@@ -19,6 +19,8 @@ namespace Moonfin.Romm;
 /// </summary>
 public sealed class RommClient
 {
+    private static readonly TimeSpan JsonRequestTimeout = TimeSpan.FromMinutes(2);
+
     private const int PageSize = 500;
 
     // Guards a runaway listing, far past any real library.
@@ -422,16 +424,20 @@ public sealed class RommClient
 
     private async Task<JsonDocument> GetJsonAsync(string pathAndQuery, CancellationToken cancellationToken, bool authorize = true)
     {
+        // HttpClient's own timeout stops at the headers when the body is streamed, so this one
+        // also covers the body: a RomM that stalls mid-answer can't hold a long inventory load.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(JsonRequestTimeout);
         using var request = NewRequest(HttpMethod.Get, pathAndQuery, authorize);
         request.Headers.Accept.ParseAdd("application/json");
-        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
             throw new RommRequestException((int)response.StatusCode, pathAndQuery);
         }
 
         using var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-        return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return await JsonDocument.ParseAsync(stream, cancellationToken: deadline.Token).ConfigureAwait(false);
     }
 
     private HttpRequestMessage NewRequest(HttpMethod method, string pathAndQuery, bool authorize)
