@@ -363,31 +363,41 @@ public sealed class RommClient
         return RommParser.ParseAssets(document.RootElement).Count > 0;
     }
 
-    public async Task<RommStreamStatus> GetStreamStatusAsync(string platform, CancellationToken cancellationToken)
+    public async Task<RommStreamStatus> GetStreamStatusAsync(string platform, string? claimedAt, CancellationToken cancellationToken)
     {
-        using var document = await GetJsonAsync(SessionPath(platform, "/status"), cancellationToken).ConfigureAwait(false);
+        using var document = await GetJsonAsync(SessionPath(platform, "/status", claimedAt), cancellationToken).ConfigureAwait(false);
         return RommParser.ParseStreamStatus(document.RootElement);
     }
 
     /// <summary>Keeps the session. RomM frees a container that goes three minutes without one.</summary>
-    public async Task<RommStreamStatus> HeartbeatStreamAsync(string platform, CancellationToken cancellationToken)
+    public async Task<RommStreamStatus> HeartbeatStreamAsync(string platform, string? claimedAt, CancellationToken cancellationToken)
     {
-        using var document = await SendJsonAsync(HttpMethod.Post, SessionPath(platform, "/heartbeat"), null, cancellationToken).ConfigureAwait(false);
+        using var document = await SendJsonAsync(HttpMethod.Post, SessionPath(platform, "/heartbeat", claimedAt), null, cancellationToken).ConfigureAwait(false);
         return RommParser.ParseStreamStatus(document.RootElement);
     }
 
-    /// <summary>Saves and ends the session without waiting for the save, which RomM finishes on its own.</summary>
-    public async Task ExitStreamAsync(string platform, CancellationToken cancellationToken)
+    /// <summary>
+    /// Saves and ends the session without waiting for the save, which RomM finishes on its own.
+    /// False when RomM kept the container on this claim (<c>released: false</c>), which RomM
+    /// says the caller has to try again.
+    /// </summary>
+    public async Task<bool> ExitStreamAsync(string platform, string? claimedAt, CancellationToken cancellationToken)
     {
         using var document = await SendJsonAsync(
             HttpMethod.Post,
-            SessionPath(platform, "/save-and-exit"),
+            SessionPath(platform, "/save-and-exit", claimedAt),
             new Dictionary<string, object> { ["wait"] = false },
             cancellationToken).ConfigureAwait(false);
+        return RommParser.ParseStreamReleased(document.RootElement);
     }
 
-    internal static string SessionPath(string platform, string action) =>
-        "/api/streaming/sessions/" + Uri.EscapeDataString(platform) + action;
+    /// <summary>
+    /// A session route, bound to one claim when its stamp is known: RomM (5.4+) then leaves a
+    /// claim that replaced it alone, so a late call for an ended game can't touch the next one.
+    /// </summary>
+    internal static string SessionPath(string platform, string action, string? claimedAt = null) =>
+        "/api/streaming/sessions/" + Uri.EscapeDataString(platform) + action +
+        (string.IsNullOrEmpty(claimedAt) ? string.Empty : "?claimed_at=" + Uri.EscapeDataString(claimedAt!));
 
     /// <summary>
     /// The full URL of a RomM artwork file. Only RomM's public asset folder is accepted, so a

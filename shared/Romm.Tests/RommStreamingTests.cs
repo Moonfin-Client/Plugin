@@ -257,7 +257,7 @@ public sealed class RommStreamingTests : IDisposable
         Assert.Equal("starting", starting.State);
         Assert.Equal("unpacking", starting.Phase);
         Assert.Null(starting.RoomUrl);
-        Assert.Equal(string.Empty, _romm.LastQuery);
+        Assert.Equal("?claimed_at=2026-11-19T12%3A00%3A00Z", _romm.LastQuery);
 
         _romm.Host = "https://play.example/s1/streaming/?token=abc";
         var ready = await streaming.StatusAsync(User, Psx, session.SessionId, CancellationToken.None);
@@ -266,7 +266,7 @@ public sealed class RommStreamingTests : IDisposable
 
         var beat = await streaming.HeartbeatAsync(User, Psx, session.SessionId, CancellationToken.None);
         Assert.Equal(1, _romm.Heartbeats);
-        Assert.Equal(string.Empty, _romm.LastQuery);
+        Assert.Equal("?claimed_at=2026-11-19T12%3A00%3A00Z", _romm.LastQuery);
         Assert.Equal("Bearer rmm_user", _romm.LastAuthorization);
         Assert.Equal("starting", beat.State); // RomM's heartbeat never repeats the room.
 
@@ -357,6 +357,75 @@ public sealed class RommStreamingTests : IDisposable
     }
 
     [Fact]
+    public async Task BindsEverySessionCallToTheClaim()
+    {
+        Link();
+        var streaming = Streaming();
+        var session = await streaming.StartAsync(User, Game, Psx, CancellationToken.None);
+
+        await streaming.StatusAsync(User, Psx, session.SessionId, CancellationToken.None);
+        await streaming.HeartbeatAsync(User, Psx, session.SessionId, CancellationToken.None);
+        await streaming.ExitAsync(User, Psx, session.SessionId, CancellationToken.None);
+
+        // RomM ignores a stamp that isn't the current claim's, so a late exit for one game
+        // can't save and stop the next game the user started on the same platform.
+        Assert.Equal(3, _romm.SessionQueries.Count);
+        Assert.All(_romm.SessionQueries, query => Assert.Equal("?claimed_at=2026-11-19T12%3A00%3A00Z", query));
+    }
+
+    [Fact]
+    public async Task StillAcceptsASessionIdWithoutAClaimStamp()
+    {
+        Link();
+        var legacy = RommStreaming.EncodeSessionId(User, "psx");
+
+        Assert.Equal("starting", (await Streaming().StatusAsync(User, Psx, legacy, CancellationToken.None)).State);
+        Assert.Equal(string.Empty, _romm.SessionQueries.Single());
+    }
+
+    [Fact]
+    public async Task RetriesAnExitRommDidNotRelease()
+    {
+        Link();
+        var streaming = Streaming();
+        var session = await streaming.StartAsync(User, Game, Psx, CancellationToken.None);
+        _romm.UnreleasedExits = 2;
+
+        await streaming.ExitAsync(User, Psx, session.SessionId, CancellationToken.None);
+
+        Assert.Equal(3, _romm.Exits);
+    }
+
+    [Fact]
+    public async Task ReportsAnExitRommNeverReleasedAsRetryable()
+    {
+        Link();
+        var streaming = Streaming();
+        var session = await streaming.StartAsync(User, Game, Psx, CancellationToken.None);
+        _romm.UnreleasedExits = 10;
+
+        var refused = await Assert.ThrowsAsync<RommStreamException>(() => streaming.ExitAsync(User, Psx, session.SessionId, CancellationToken.None));
+
+        Assert.Equal(503, refused.StatusCode);
+        Assert.Equal("notReleased", refused.Body.Error);
+        Assert.Equal(3, _romm.Exits);
+    }
+
+    [Fact]
+    public async Task KeepsASlowFailureForAFullMinute()
+    {
+        Link();
+        var streaming = Streaming();
+        _romm.ConfigFails = true;
+        _romm.OnConfig = () => _now = _now.AddSeconds(70);
+
+        await streaming.OfferAsync(User, Psx, CancellationToken.None);
+        await streaming.OfferAsync(User, Psx, CancellationToken.None);
+
+        Assert.Equal(1, _romm.ConfigCallsWhileFailing);
+    }
+
+    [Fact]
     public async Task TreatsASessionRommAlreadyEndedAsEnded()
     {
         Link();
@@ -438,7 +507,7 @@ public sealed class RommStreamingTests : IDisposable
             () => new HttpClient(_romm),
             RommTestRules.Rules,
             accountsFolder: _folder);
-        return new RommStreaming(source, () => new HttpClient(_romm), () => _now);
+        return new RommStreaming(source, () => new HttpClient(_romm), () => _now) { ExitRetryDelay = TimeSpan.Zero };
     }
 
     private sealed class FakeRomm : HttpMessageHandler
@@ -452,6 +521,18 @@ public sealed class RommStreamingTests : IDisposable
         public bool SessionsGone { get; set; }
 
         public bool ConfigFails { get; set; }
+
+        /// <summary>Runs as RomM receives a config request, as a slow answer would.</summary>
+        public Action? OnConfig { get; set; }
+
+        /// <summary>How many save-and-exits RomM answers with <c>released: false</c>.</summary>
+        public int UnreleasedExits { get; set; }
+
+        public int Exits { get; private set; }
+
+        public int ConfigCallsWhileFailing { get; private set; }
+
+        public List<string> SessionQueries { get; } = new();
 
         public bool HeartbeatFails { get; set; }
 
@@ -506,6 +587,10 @@ public sealed class RommStreamingTests : IDisposable
 
             switch (path)
             {
+                case "/api/streaming/config" when OnConfig != null && ConfigFails:
+                    ConfigCallsWhileFailing++;
+                    OnConfig();
+                    return new HttpResponseMessage(HttpStatusCode.BadGateway);
                 case "/api/heartbeat" when HeartbeatFails:
                 case "/api/streaming/config" when ConfigFails:
                     return new HttpResponseMessage(HttpStatusCode.BadGateway);
@@ -554,6 +639,11 @@ public sealed class RommStreamingTests : IDisposable
                 return Json("""{ "detail": "No session" }""", HttpStatusCode.NotFound);
             }
 
+            if (path.StartsWith("/api/streaming/sessions/", StringComparison.Ordinal))
+            {
+                SessionQueries.Add(request.RequestUri.Query);
+            }
+
             switch (path)
             {
                 case "/api/streaming/sessions/psx/status":
@@ -563,7 +653,9 @@ public sealed class RommStreamingTests : IDisposable
                     return Json(Status(null));
                 case "/api/streaming/sessions/psx/save-and-exit":
                     ExitBody = await request.Content!.ReadAsStringAsync(cancellationToken);
-                    return Json("""{ "status": "ok", "saved": true, "platform": "psx", "released": true }""");
+                    Exits++;
+                    var released = UnreleasedExits-- <= 0 ? "true" : "false";
+                    return Json($$"""{ "status": "ok", "saved": true, "platform": "psx", "released": {{released}} }""");
             }
 
             return new HttpResponseMessage(HttpStatusCode.NotFound);
