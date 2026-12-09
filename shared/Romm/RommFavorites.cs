@@ -44,7 +44,8 @@ public sealed class RommFavorites
 
         // Keyed by the link's token too, so relinking to another RomM account never shows the
         // previous account's favorites.
-        var token = _source.Accounts?.TokenFor(userId);
+        var link = _source.Accounts?.LinkFor(userId);
+        var token = link?.Token;
         var now = _clock();
         if (_cache.TryGetValue(userId, out var cached) && cached.ExpiresUtc > now && cached.Token == token)
         {
@@ -54,15 +55,15 @@ public sealed class RommFavorites
         HashSet<int> ids;
         try
         {
-            // The captured link's own token: ForUser falls back to the admin's source once a link
-            // is gone, and an unlink mid-lookup must not show the admin's favorites as the user's.
-            var baseUrl = _source.Settings?.BaseUrl;
-            if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(baseUrl))
+            // The captured link's own server and token: ForUser falls back to the admin's source
+            // once a link is gone, and an unlink mid-lookup must not show the admin's favorites as
+            // the user's. Its own server, so a server change mid-lookup can't carry the token off.
+            if (link is not var (baseUrl, linkToken) || string.IsNullOrEmpty(linkToken) || string.IsNullOrEmpty(baseUrl))
             {
                 return new HashSet<int>();
             }
 
-            var client = _source.ClientFor(baseUrl, token);
+            var client = _source.ClientFor(baseUrl, linkToken);
 
             ids = (await client.FavoriteRomIdsAsync(cancellationToken).ConfigureAwait(false)).ToHashSet();
         }
