@@ -682,19 +682,19 @@ namespace Emby.Plugins.Moonfin.Api
 
         // Streaming a RomM game from RomM's emulator containers, as the user's own RomM account.
         public Task<object> Post(StartGameStreamRequest request) =>
-            StreamCallAsync(request.LibraryId, request.GameId, async (streaming, userId, game, platform) =>
+            !CanSeeLibrary(request.LibraryId) ? Task.FromResult(NotFound()) : StreamCallAsync(request.LibraryId, request.GameId, async (streaming, userId, game, platform) =>
                 Json(await streaming.StartAsync(userId, game, platform, Request.CancellationToken).ConfigureAwait(false)));
 
         public Task<object> Get(GetGameStreamRequest request) =>
-            StreamCallAsync(request.LibraryId, request.GameId, async (streaming, userId, game, platform) =>
+            !CanSeeLibrary(request.LibraryId) ? Task.FromResult(NotFound()) : StreamCallAsync(request.LibraryId, request.GameId, async (streaming, userId, game, platform) =>
                 Json(await streaming.StatusAsync(userId, platform, request.SessionId, Request.CancellationToken).ConfigureAwait(false)));
 
         public Task<object> Post(HeartbeatGameStreamRequest request) =>
-            StreamCallAsync(request.LibraryId, request.GameId, async (streaming, userId, game, platform) =>
+            !CanSeeLibrary(request.LibraryId) ? Task.FromResult(NotFound()) : StreamCallAsync(request.LibraryId, request.GameId, async (streaming, userId, game, platform) =>
                 Json(await streaming.HeartbeatAsync(userId, platform, request.SessionId, Request.CancellationToken).ConfigureAwait(false)));
 
         public Task<object> Delete(EndGameStreamRequest request) =>
-            StreamCallAsync(request.LibraryId, request.GameId, async (streaming, userId, game, platform) =>
+            !CanSeeLibrary(request.LibraryId) ? Task.FromResult(NotFound()) : StreamCallAsync(request.LibraryId, request.GameId, async (streaming, userId, game, platform) =>
             {
                 await streaming.ExitAsync(userId, platform, request.SessionId, Request.CancellationToken).ConfigureAwait(false);
                 Request.Response.StatusCode = 204;
