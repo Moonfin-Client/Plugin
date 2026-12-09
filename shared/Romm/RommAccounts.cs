@@ -84,10 +84,11 @@ public sealed class RommAccounts
     /// <summary>
     /// Whether the user's link can stream. RomM grants the streaming scope to every authenticated
     /// user, so links made before scopes were recorded (Scopes null) stream without linking again;
-    /// only a recorded link that somehow lacks the scope asks for one.
+    /// only a recorded link that somehow lacks the scope asks for one. No link can't stream.
     /// </summary>
     public bool CanStream(Guid userId) =>
-        LinkedAccount(userId, _settings())?.Scopes?.Contains(StreamingScope, StringComparer.Ordinal) != false;
+        LinkedAccount(userId, _settings()) is { } account &&
+        account.Scopes?.Contains(StreamingScope, StringComparer.Ordinal) != false;
 
     /// <summary>The user's link, after asking RomM whether a pending one was approved.</summary>
     public async Task<RommAccountStatus> StatusAsync(Guid userId, CancellationToken cancellationToken)

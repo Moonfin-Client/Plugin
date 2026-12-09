@@ -76,6 +76,46 @@ public sealed class RommStreamingTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadsNoResumeForAUserWhoIsNotLinked()
+    {
+        // An unlink between the offer and the resume lookup must not fail the game's page.
+        Assert.False(await Streaming().HasResumeAsync(User, Game.Id, Psx, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task OffersNoLinkForAGameWhosePlatformDoesNotStream()
+    {
+        // Linking can't make a SNES game stream when RomM only streams PlayStation.
+        Assert.Null(await Streaming().OfferAsync(User, Snes, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task KeepsTheLastStreamablePlatformsWhileTheConfigFails()
+    {
+        var streaming = Streaming();
+        Assert.Contains("psx", await streaming.StreamableSlugsAsync("rmm_admin", CancellationToken.None));
+
+        _now = _now.AddSeconds(61);
+        _romm.ConfigFails = true;
+
+        // A refresh during the blip must not drop the streaming-only platforms from the library.
+        Assert.Contains("psx", await streaming.StreamableSlugsAsync("rmm_admin", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task AsksForTheVersionAgainAMinuteAfterAnOutage()
+    {
+        Link();
+        var streaming = Streaming();
+        _romm.HeartbeatFails = true;
+        Assert.Null(await streaming.OfferAsync(User, Psx, CancellationToken.None));
+
+        _romm.HeartbeatFails = false;
+        _now = _now.AddSeconds(61);
+        Assert.NotNull(await streaming.OfferAsync(User, Psx, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task StreamsWithALinkThatRecordedNoScopes()
     {
         // RomM grants the streaming scope to every authenticated user, so a link made before
@@ -405,6 +445,10 @@ public sealed class RommStreamingTests : IDisposable
 
         public bool SessionsGone { get; set; }
 
+        public bool ConfigFails { get; set; }
+
+        public bool HeartbeatFails { get; set; }
+
         public string? Host { get; set; }
 
         public string? Phase { get; set; }
@@ -444,6 +488,9 @@ public sealed class RommStreamingTests : IDisposable
             LastAuthorization = request.Headers.Authorization?.ToString();
             switch (path)
             {
+                case "/api/heartbeat" when HeartbeatFails:
+                case "/api/streaming/config" when ConfigFails:
+                    return new HttpResponseMessage(HttpStatusCode.BadGateway);
                 case "/api/heartbeat":
                     return Json(Version == null ? "{}" : $$"""{ "SYSTEM": { "VERSION": "{{Version}}" } }""");
                 case "/api/streaming/config":

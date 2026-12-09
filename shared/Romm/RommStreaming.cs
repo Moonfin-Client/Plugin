@@ -107,7 +107,8 @@ public sealed class RommStreaming
     private readonly Func<HttpClient> _http;
     private readonly Func<DateTime> _clock;
     private readonly ConcurrentDictionary<string, Cached<RommStreamingConfig?>> _configs = new ConcurrentDictionary<string, Cached<RommStreamingConfig?>>();
-    private Cached<bool>? _versionOk;
+    private Cached<bool?>? _versionOk;
+    private readonly ConcurrentDictionary<string, string[]> _lastGoodSlugs = new ConcurrentDictionary<string, string[]>();
 
     public RommStreaming(RommSource source, Func<HttpClient> http, Func<DateTime>? clock = null)
     {
@@ -128,9 +129,10 @@ public sealed class RommStreaming
         {
             // Before the account is linked the game can't stream, but hiding the row hides the
             // whole feature. Offer the link instead, as long as RomM streams something here.
+            // Only for a game whose platform streams: linking can't make any other game playable.
             var admin = _source.Settings?.Token;
             if (admin == null ||
-                (await StreamableSlugsAsync(admin, cancellationToken).ConfigureAwait(false)).Count == 0)
+                !(await StreamableSlugsAsync(admin, cancellationToken).ConfigureAwait(false)).Contains(platform.Slug))
             {
                 return null;
             }
@@ -172,6 +174,15 @@ public sealed class RommStreaming
         // RomM claimed for the ROM's platform, which is the one the game was listed under.
         if (!string.Equals(claim.Platform, platform.Slug, StringComparison.OrdinalIgnoreCase))
         {
+            // The claim still holds a container: let it go before refusing, best effort.
+            try
+            {
+                await client.ExitStreamAsync(claim.Platform, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is RommRequestException || RommAccounts.IsRommFailure(e))
+            {
+            }
+
             throw new RommStreamException(502, "unreachable");
         }
 
@@ -190,7 +201,17 @@ public sealed class RommStreaming
     /// </summary>
     public async Task<bool> HasResumeAsync(Guid userId, int romId, RommPlatform platform, CancellationToken cancellationToken)
     {
-        var client = ClientFor(userId);
+        RommClient client;
+        try
+        {
+            client = ClientFor(userId);
+        }
+        catch (RommStreamException)
+        {
+            // Unlinked since the offer was read: no progress to show, and the page still loads.
+            return false;
+        }
+
         if (await ResumableStateIdAsync(client, romId, cancellationToken).ConfigureAwait(false) != null)
         {
             return true;
@@ -493,12 +514,25 @@ public sealed class RommStreaming
     /// The streaming config a token sees, cached for a minute. Null when RomM is too old for
     /// streaming or has it off.
     /// </summary>
-    private async Task<RommStreamingConfig?> ConfigForAsync(string token, CancellationToken cancellationToken)
+    private async Task<RommStreamingConfig?> ConfigForAsync(string token, CancellationToken cancellationToken) =>
+        (await LookupConfigAsync(token, cancellationToken).ConfigureAwait(false)).Config;
+
+    /// <summary>
+    /// The config, and whether asking for it failed (as opposed to RomM answering that it doesn't
+    /// stream). A failure is kept for the same minute, so RomM isn't asked on every detail.
+    /// </summary>
+    private async Task<(RommStreamingConfig? Config, bool Failed)> LookupConfigAsync(string token, CancellationToken cancellationToken)
     {
         var settings = _source.Settings;
-        if (settings == null || !await VersionOkAsync(settings, cancellationToken).ConfigureAwait(false))
+        if (settings == null)
         {
-            return null;
+            return (null, false);
+        }
+
+        var version = await VersionOkAsync(settings, cancellationToken).ConfigureAwait(false);
+        if (version != true)
+        {
+            return (null, version == null);
         }
 
         var now = _clock();
@@ -506,20 +540,21 @@ public sealed class RommStreaming
         if (!_configs.TryGetValue(key, out var cached) || cached.ExpiresUtc <= now)
         {
             RommStreamingConfig? config = null;
+            var failed = false;
             try
             {
                 config = await new RommClient(_http(), settings.BaseUrl, token).GetStreamingConfigAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (Exception e) when (RommAccounts.IsRommFailure(e) && !cancellationToken.IsCancellationRequested)
             {
-                // A failure is kept as "no streaming" for the same minute, so RomM isn't asked on every detail.
+                failed = true;
             }
 
-            cached = new Cached<RommStreamingConfig?>(config, now + ConfigLifetime);
+            cached = new Cached<RommStreamingConfig?>(config, now + ConfigLifetime, failed: failed);
             _configs[key] = cached;
         }
 
-        return cached.Value;
+        return (cached.Value, cached.Failed);
     }
 
     private async Task<RommStreamingPlatform?> PlatformRowAsync(string token, RommPlatform platform, CancellationToken cancellationToken) =>
@@ -532,12 +567,30 @@ public sealed class RommStreaming
     /// The platform slugs RomM streams for this token. The library keeps them even where Moonfin
     /// has no core, since their games run on RomM's containers instead.
     /// </summary>
-    public async Task<ICollection<string>> StreamableSlugsAsync(string token, CancellationToken cancellationToken) =>
-        await ConfigForAsync(token, cancellationToken).ConfigureAwait(false) is { Enabled: true } config
+    /// <remarks>
+    /// When asking fails, the last answer RomM gave stands: a refresh during a blip must not drop
+    /// the streaming-only platforms from the library until the next good one.
+    /// </remarks>
+    public async Task<ICollection<string>> StreamableSlugsAsync(string token, CancellationToken cancellationToken)
+    {
+        var key = (_source.Settings?.BaseUrl ?? string.Empty) + "\n" + token;
+        var (config, failed) = await LookupConfigAsync(token, cancellationToken).ConfigureAwait(false);
+        if (failed)
+        {
+            return _lastGoodSlugs.TryGetValue(key, out var lastGood)
+                ? new HashSet<string>(lastGood, StringComparer.OrdinalIgnoreCase)
+                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        var slugs = config is { Enabled: true }
             ? config.Platforms.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _lastGoodSlugs[key] = slugs.ToArray();
+        return slugs;
+    }
 
-    private async Task<bool> VersionOkAsync(RommSettings settings, CancellationToken cancellationToken)
+    /// <summary>Null when RomM couldn't be asked: unknown, and kept only briefly.</summary>
+    private async Task<bool?> VersionOkAsync(RommSettings settings, CancellationToken cancellationToken)
     {
         var now = _clock();
         var cached = _versionOk;
@@ -546,28 +599,34 @@ public sealed class RommStreaming
             return cached.Value;
         }
 
-        string? version = null;
+        string? version;
         try
         {
             version = await new RommClient(_http(), settings.BaseUrl, string.Empty).GetVersionAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception e) when (RommAccounts.IsRommFailure(e) && !cancellationToken.IsCancellationRequested)
         {
+            // An outage isn't an old RomM: ask again after a minute, not the version's ten.
+            _versionOk = new Cached<bool?>(null, now + ConfigLifetime, settings.BaseUrl);
+            return null;
         }
 
-        var ok = IsSupportedVersion(version);
-        _versionOk = new Cached<bool>(ok, now + VersionLifetime, settings.BaseUrl);
+        bool? ok = IsSupportedVersion(version);
+        _versionOk = new Cached<bool?>(ok, now + VersionLifetime, settings.BaseUrl);
         return ok;
     }
 
     private sealed class Cached<T>
     {
-        public Cached(T value, DateTime expiresUtc, string? key = null)
+        public Cached(T value, DateTime expiresUtc, string? key = null, bool failed = false)
         {
             Value = value;
             ExpiresUtc = expiresUtc;
             Key = key;
+            Failed = failed;
         }
+
+        public bool Failed { get; }
 
         public T Value { get; }
 
