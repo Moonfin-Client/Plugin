@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -41,10 +42,13 @@ public sealed class RommFavorites
             return new HashSet<int>();
         }
 
+        // Keyed by the link's token too, so relinking to another RomM account never shows the
+        // previous account's favorites.
+        var token = _source.Accounts?.TokenFor(userId);
         var now = _clock();
-        if (_cache.TryGetValue(userId, out var cached) && cached.ExpiresUtc > now)
+        if (_cache.TryGetValue(userId, out var cached) && cached.ExpiresUtc > now && cached.Token == token)
         {
-            return cached.Ids;
+            return new HashSet<int>(cached.Ids);
         }
 
         HashSet<int> ids;
@@ -58,17 +62,17 @@ public sealed class RommFavorites
 
             ids = (await client.FavoriteRomIdsAsync(cancellationToken).ConfigureAwait(false)).ToHashSet();
         }
-        catch (Exception e) when (RommAccounts.IsRommFailure(e) && !cancellationToken.IsCancellationRequested)
+        catch (Exception e) when ((RommAccounts.IsRommFailure(e) || e is IOException) && !cancellationToken.IsCancellationRequested)
         {
             return new HashSet<int>();
         }
 
-        _cache[userId] = new CachedIds(ids, now + Lifetime);
-        return ids;
+        _cache[userId] = new CachedIds(token, ids, now + Lifetime);
+        return new HashSet<int>(ids);
     }
 
     /// <summary>Drops a user's cached favorites after a change.</summary>
     public void Forget(Guid userId) => _cache.TryRemove(userId, out _);
 
-    private sealed record CachedIds(ISet<int> Ids, DateTime ExpiresUtc);
+    private sealed record CachedIds(string? Token, HashSet<int> Ids, DateTime ExpiresUtc);
 }

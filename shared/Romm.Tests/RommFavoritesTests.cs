@@ -83,6 +83,43 @@ public sealed class RommFavoritesTests : IDisposable
         Assert.Equal(2, _romm.Calls);
     }
 
+    [Fact]
+    public async Task ChangingTheReturnedSetLeavesTheCachedListAlone()
+    {
+        Link();
+        var favorites = Favorites();
+
+        (await favorites.IdsAsync(User, CancellationToken.None)).Clear();
+
+        Assert.Equal(new[] { 1, 2, 3 }, (await favorites.IdsAsync(User, CancellationToken.None)).OrderBy(id => id));
+        Assert.Equal(1, _romm.Calls);
+    }
+
+    [Fact]
+    public async Task PagesTheIdsWhenRommHasNoIndex()
+    {
+        Link();
+        _romm.NoIndex = true;
+
+        var ids = await Favorites().IdsAsync(User, CancellationToken.None);
+
+        Assert.Equal(new[] { 7, 8 }, ids.OrderBy(id => id));
+    }
+
+    [Fact]
+    public async Task ABrokenPageReadsAsNoneAndIsNotCached()
+    {
+        Link();
+        _romm.NoIndex = true;
+        _romm.BrokenPage = true;
+        var favorites = Favorites();
+
+        Assert.Empty(await favorites.IdsAsync(User, CancellationToken.None));
+
+        _romm.BrokenPage = false;
+        Assert.Equal(new[] { 7, 8 }, (await favorites.IdsAsync(User, CancellationToken.None)).OrderBy(id => id));
+    }
+
     private RommFavorites Favorites()
     {
         var source = new RommSource(
@@ -109,6 +146,10 @@ public sealed class RommFavoritesTests : IDisposable
     {
         public bool Fail { get; set; }
 
+        public bool NoIndex { get; set; }
+
+        public bool BrokenPage { get; set; }
+
         public int Calls { get; private set; }
 
         public string LastQuery { get; private set; } = string.Empty;
@@ -125,9 +166,13 @@ public sealed class RommFavoritesTests : IDisposable
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
             }
 
-            const string body = """
-                { "items": [], "total": 3, "rom_id_index": [3, 1, 2] }
-                """;
+            var body = !NoIndex
+                ? """{ "items": [], "total": 3, "rom_id_index": [3, 1, 2] }"""
+                : LastQuery.Contains("with_rom_id_index=true")
+                    ? """{ "items": [{ "id": 7 }] }"""
+                    : BrokenPage
+                        ? """[]"""
+                        : """{ "items": [{ "id": 7 }, { "id": 8 }] }""";
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(body, Encoding.UTF8, "application/json"),

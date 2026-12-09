@@ -109,6 +109,22 @@ namespace Emby.Plugins.Moonfin.Api
             return Json(recent);
         }
 
+        public async Task<object> Get(GetFavoriteGamesRequest request)
+        {
+            var games = Games();
+            var artwork = Artwork();
+            if (!GamesEnabled() || games == null || artwork == null) return Json(Array.Empty<object>());
+
+            var favorites = await games
+                .GetFavoriteGamesAsync(request.LibraryId, UserId(), Math.Clamp(request.Limit ?? 20, 1, 100), Request.CancellationToken)
+                .ConfigureAwait(false);
+            var artworkBySystem = await artwork
+                .GetSystemArtworkBatchAsync(request.LibraryId, favorites.Select(game => game.System).Distinct(StringComparer.Ordinal), Request.CancellationToken)
+                .ConfigureAwait(false);
+            GameArtworkApi.AttachBoxart(request.LibraryId, favorites, artworkBySystem);
+            return Json(favorites);
+        }
+
         public async Task<object> Get(GetGameDetailRequest request)
         {
             var games = Games();
