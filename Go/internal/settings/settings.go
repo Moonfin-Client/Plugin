@@ -116,10 +116,16 @@ func SaveEnvelope(existing, incoming M, mergeMode, clientID string, keys ServerK
 		}
 	}
 	delete(incoming, "hiddenContentBaselines")
+	// Only the admin marks tailored settings, and an app saving its whole file
+	// mustn't drop them.
+	delete(incoming, TailoredKey)
 	if _, ok := incoming["syncEnabled"].(bool); !ok {
 		incoming["syncEnabled"] = true
 	}
 	if mergeMode != "merge" || existing == nil {
+		if tailored, ok := existing[TailoredKey]; ok {
+			incoming[TailoredKey] = tailored
+		}
 		finish(incoming, clientID, keys, now, nil)
 		return incoming
 	}
@@ -164,6 +170,9 @@ func finish(env M, clientID string, keys ServerKeys, now time.Time, stored map[s
 	env["lastUpdatedBy"] = clientID
 	env["schemaVersion"] = 2
 	moveHidingToGlobal(env, stored)
+	// A mark only stands while its profile still holds the setting, whichever
+	// save removed it.
+	PruneTailored(env)
 }
 
 func stripServerKeys(env M, keys ServerKeys) {

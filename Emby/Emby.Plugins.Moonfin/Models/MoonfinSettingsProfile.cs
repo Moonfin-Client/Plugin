@@ -103,6 +103,7 @@ namespace Emby.Plugins.Moonfin.Models
         [JsonPropertyName("homeRowsImageTypeOverride")] public bool? HomeRowsImageTypeOverride { get; set; }
         [JsonPropertyName("homeRowsStyle")] public string? HomeRowsStyle { get; set; }
         [JsonPropertyName("modernCardsOnMyMediaRow")] public bool? ModernCardsOnMyMediaRow { get; set; }
+        [JsonPropertyName("homeRowTypes")] public string? HomeRowTypes { get; set; }
         [JsonPropertyName("modernHomeRowsPadding")] public int? ModernHomeRowsPadding { get; set; }
         [JsonPropertyName("classicHomeRowsPadding")] public int? ClassicHomeRowsPadding { get; set; }
         [JsonPropertyName("fullScreenRows")] public bool? FullScreenRows { get; set; }
@@ -215,6 +216,8 @@ namespace Emby.Plugins.Moonfin.Models
         [JsonPropertyName("preferSdhSubtitles")] public bool? PreferSdhSubtitles { get; set; }
         [JsonPropertyName("preferTextSubtitles")] public bool? PreferTextSubtitles { get; set; }
         [JsonPropertyName("preferExternalSubtitles")] public bool? PreferExternalSubtitles { get; set; }
+        [JsonPropertyName("quickSubtitleToggle")] public bool? QuickSubtitleToggle { get; set; }
+        [JsonPropertyName("quickSubtitleToggleToast")] public bool? QuickSubtitleToggleToast { get; set; }
         [JsonPropertyName("subtitlesUseEmbeddedStyles")] public bool? SubtitlesUseEmbeddedStyles { get; set; }
         [JsonPropertyName("subtitlesUseEmbeddedFontSizes")] public bool? SubtitlesUseEmbeddedFontSizes { get; set; }
         [JsonPropertyName("pgsDirectPlay")] public bool? PgsDirectPlay { get; set; }

@@ -619,6 +619,77 @@ public class MoonfinController : ControllerBase
         return Ok(new { success = true, replace = request.Replace, usersAffected });
     }
 
+    /// <summary>
+    /// Changes some settings of one user (admin only), on one device profile or, for global, on
+    /// every device. A value that differs from everyone's default becomes tailored, which applying
+    /// the defaults leaves alone.
+    /// </summary>
+    [HttpPost("Admin/UserSettings")]
+    [Authorize(Policy = "RequiresElevation")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult> SetUserSettings([FromBody] MoonfinUserSettingsRequest request)
+    {
+        var config = MoonfinPlugin.Instance?.Configuration;
+        if (config?.EnableSettingsSync != true)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "Settings sync is disabled" });
+        }
+
+        if (request.UserId == Guid.Empty)
+        {
+            return BadRequest(new { error = "A valid userId is required" });
+        }
+
+        var profile = (request.Profile ?? string.Empty).ToLowerInvariant();
+        if (!MoonfinUserSettings.ValidProfiles.Contains(profile))
+        {
+            return BadRequest(new { error = UnknownProfileError });
+        }
+
+        var set = request.Set ?? new Dictionary<string, JsonElement>();
+        var unset = request.Unset ?? new List<string>();
+        if (set.Count == 0 && unset.Count == 0)
+        {
+            return BadRequest(new { error = "At least one setting is required" });
+        }
+
+        var keyError = set.Keys.Concat(unset).Select(MoonfinSettingsService.UserSettingKeyError).FirstOrDefault(e => e != null);
+        if (keyError != null)
+        {
+            return BadRequest(new { error = keyError });
+        }
+
+        // A key both set and unset has no single meaning.
+        var both = unset.FirstOrDefault(key => set.Keys.Contains(key, StringComparer.OrdinalIgnoreCase));
+        if (both != null)
+        {
+            return BadRequest(new { error = both + " can't be both set and unset" });
+        }
+
+        MoonfinSettingsProfile values;
+        try
+        {
+            values = JsonSerializer.Deserialize<MoonfinSettingsProfile>(
+                JsonSerializer.Serialize(set),
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? new MoonfinSettingsProfile();
+        }
+        catch (JsonException ex)
+        {
+            return BadRequest(new { error = "A setting has the wrong kind of value: " + ex.Message });
+        }
+
+        var (settings, written) = await _settingsService.SetUserSettingsAsync(request.UserId, profile, values, unset, config);
+        if (settings == null)
+        {
+            return NotFound(new { error = "That user has no saved Moonfin settings" });
+        }
+
+        return Ok(new { success = true, profiles = written, settings });
+    }
+
     private static readonly string UnknownProfileError =
         "Unknown profile. Valid profiles: " + string.Join(", ", MoonfinUserSettings.ValidProfiles);
 
@@ -971,20 +1042,17 @@ public class MoonfinController : ControllerBase
         });
     }
 
-    private static int ResolveBackdropBlur(MoonfinSettingsProfile profile)
+    // detailsScreenBlur is the field every current app syncs. detailsBackdropBlur only comes
+    // from older clients, and Smart-TV still pushes a stale one.
+    internal static int ResolveBackdropBlur(MoonfinSettingsProfile profile)
     {
-        if (profile.DetailsBackdropBlur.HasValue)
-        {
-            return profile.DetailsBackdropBlur.Value;
-        }
-
         if (!string.IsNullOrWhiteSpace(profile.DetailsScreenBlur)
-            && int.TryParse(profile.DetailsScreenBlur, out var legacyBlur))
+            && int.TryParse(profile.DetailsScreenBlur, out var blur))
         {
-            return legacyBlur;
+            return blur;
         }
 
-        return 0;
+        return profile.DetailsBackdropBlur ?? 0;
     }
 
     /// <summary>
@@ -1775,6 +1843,21 @@ public class MoonfinApplyDefaultsRequest
 
     /// <summary>The settings to push, by JSON key. Null means every set default.</summary>
     public List<string>? Keys { get; set; }
+}
+
+public class MoonfinUserSettingsRequest
+{
+    /// <summary>The user whose settings change.</summary>
+    public Guid UserId { get; set; }
+
+    /// <summary>global for every device the user has, or tv, desktop or mobile.</summary>
+    public string? Profile { get; set; }
+
+    /// <summary>The settings to write, by JSON key.</summary>
+    public Dictionary<string, JsonElement>? Set { get; set; }
+
+    /// <summary>The settings to clear, by JSON key.</summary>
+    public List<string>? Unset { get; set; }
 }
 
 public class MoonfinCopySettingsRequest

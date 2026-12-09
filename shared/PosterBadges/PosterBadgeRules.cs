@@ -101,6 +101,12 @@ public class PosterBadgeDefaults
     /// a sticker sheet, and the admin's order decides which ones win.
     /// </summary>
     public int MaxPerCorner { get; set; } = 2;
+
+    /// <summary>
+    /// The look clients draw the anime pills over artwork in, so they match the poster
+    /// labels beside them.
+    /// </summary>
+    public object Look() => new { style = Style, opacity = Opacity, size = Size, shape = Shape };
 }
 
 /// <summary>

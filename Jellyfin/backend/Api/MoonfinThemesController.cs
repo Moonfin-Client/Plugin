@@ -25,13 +25,14 @@ public class MoonfinThemesController : ControllerBase
     }
 
     /// <summary>
-    /// Returns all uploaded custom themes for authenticated clients.
+    /// Returns all uploaded custom themes for authenticated clients. Apps that read version 2
+    /// themes ask with schemaVersion=2, and everyone else gets version 1 copies.
     /// </summary>
     [HttpGet("Themes")]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
-    public async Task<ActionResult> GetThemes()
+    public async Task<ActionResult> GetThemes([FromQuery] int? schemaVersion)
     {
         var config = MoonfinPlugin.Instance?.Configuration;
         if (config?.EnableSettingsSync != true)
@@ -39,7 +40,7 @@ public class MoonfinThemesController : ControllerBase
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "Settings sync is disabled" });
         }
 
-        var themes = await _themeStore.ListThemesAsync().ConfigureAwait(false);
+        var themes = await _themeStore.ListThemesAsync(asVersion1: !(schemaVersion >= 2)).ConfigureAwait(false);
         return Ok(themes);
     }
 
@@ -51,7 +52,7 @@ public class MoonfinThemesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
-    public async Task<ActionResult> GetThemeById([FromRoute] string themeId)
+    public async Task<ActionResult> GetThemeById([FromRoute] string themeId, [FromQuery] int? schemaVersion)
     {
         var config = MoonfinPlugin.Instance?.Configuration;
         if (config?.EnableSettingsSync != true)
@@ -59,7 +60,7 @@ public class MoonfinThemesController : ControllerBase
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "Settings sync is disabled" });
         }
 
-        var theme = await _themeStore.GetThemeAsync(themeId).ConfigureAwait(false);
+        var theme = await _themeStore.GetThemeAsync(themeId, asVersion1: !(schemaVersion >= 2)).ConfigureAwait(false);
         if (!theme.HasValue)
         {
             return NotFound(new { error = "Theme not found" });
@@ -86,8 +87,24 @@ public class MoonfinThemesController : ControllerBase
     [Authorize(Policy = "RequiresElevation")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<ActionResult> UploadTheme([FromBody] JsonElement themePayload)
+    public async Task<ActionResult> UploadTheme()
     {
+        // The body is read here rather than bound, so bad JSON gets the same error shape as a bad theme.
+        JsonElement themePayload;
+        try
+        {
+            using var doc = await JsonDocument.ParseAsync(Request.Body, cancellationToken: HttpContext.RequestAborted).ConfigureAwait(false);
+            themePayload = doc.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            return BadRequest(new
+            {
+                error = "Invalid JSON body.",
+                errors = new[] { "Invalid JSON body." }
+            });
+        }
+
         if (themePayload.ValueKind != JsonValueKind.Object)
         {
             return BadRequest(new
@@ -114,7 +131,8 @@ public class MoonfinThemesController : ControllerBase
         return Ok(new
         {
             success = true,
-            item = saveResult.Entry
+            item = saveResult.Entry,
+            warnings = saveResult.Warnings
         });
     }
 

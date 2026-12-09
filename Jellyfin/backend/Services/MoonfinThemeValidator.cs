@@ -10,8 +10,9 @@ namespace Moonfin.Server.Services;
 /// </summary>
 public sealed class MoonfinThemeValidator
 {
-    private static readonly Regex ThemeIdRegex = new("^[a-z0-9_-]{2,40}$", RegexOptions.Compiled);
-    private static readonly Regex HexColorRegex = new("^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$", RegexOptions.Compiled);
+    // \z rather than $, which would also match before a trailing newline.
+    private static readonly Regex ThemeIdRegex = new("^[a-z0-9_-]{2,40}\\z", RegexOptions.Compiled);
+    private static readonly Regex HexColorRegex = new("^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\\z", RegexOptions.Compiled);
 
     private static readonly string[] RequiredColorKeys =
     [
@@ -38,9 +39,61 @@ public sealed class MoonfinThemeValidator
 
     // Optional fields the lists above don't cover. A wrong type still breaks theme
     // loading, and the flags go through a hard cast, so they throw rather than fall back.
-    private static readonly string[] OptionalColorKeys = ["error", "card"];
+    private static readonly string[] OptionalColorKeys = ["error", "card", "accentSecondary"];
 
-    private static readonly string[] OptionalFlagKeys = ["transparentNavbarSurface", "isGlass", "isPixel"];
+    private static readonly string[] OptionalFlagKeys =
+    [
+        "transparentNavbarSurface", "isGlass", "isPixel", "accentTitles", "edgeGlow", "outlinePanels"
+    ];
+
+    private static readonly HashSet<string> ReservedThemeIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "moonfin",
+        "neon_pulse",
+        "glass",
+        "8bit_hero"
+    };
+
+    private static readonly string[] Fonts = ["Roboto", "ArchivoNarrow", "NeonPulseDisplay", "NeonPulseBody", "EightBitHero"];
+
+    private static readonly string[] NavSurfaces = ["solid", "translucent", "transparent", "glass"];
+
+    private static readonly string[] FocusEffects = ["ring", "glow"];
+
+    private static readonly string[] LayoutScopes = ["global", "tv", "mobile", "desktop"];
+
+    private static readonly Dictionary<string, string[]> LayoutValues = new()
+    {
+        ["navbarPosition"] = ["top", "left", "bottom"],
+        ["topNavbarStyle"] = ["classic", "tabline", "atlas"],
+        ["sidebarStyle"] = ["classic", "reel", "mosaic"],
+        ["bottomNavbarStyle"] = ["dock", "split", "strip"],
+        ["detailScreenStyle"] = ["classic", "modern", "spotlight", "nouveau", "minimalist", "stage", "premiere", "quickLook", "frost", "marquee"],
+        ["homeRowsStyle"] = ["v1", "v2", "carousel"],
+        ["libraryStyle"] = ["classic", "modern", "docked"],
+        ["musicLibraryStyle"] = ["classic", "quickAccess", "immersive"],
+        ["bookLibraryStyle"] = ["classic", "readingRoom", "bookstore"],
+        ["calendarStyle"] = ["agenda", "countdown"],
+        ["mediaBarMode"] = ["moonfin", "makd", "bookshelf", "gallery", "banner", "aya", "off"],
+        ["homeBackdropStyle"] = ["off", "fullScreen", "corner", "top"],
+        ["posterSize"] = ["small", "medium", "large", "extraLarge"],
+    };
+
+    private static readonly string[] LayoutFlagKeys = ["detailsBackdropEnabled", "detailExpandedTabs"];
+
+    private static readonly string[] LayoutBlurKeys = ["detailsScreenBlur", "browsingBlur"];
+
+    private static readonly Regex BlurTextRegex = new("^[0-9]{1,2}\\z", RegexOptions.Compiled);
+
+    /// <summary>
+    /// True when an id matches the theme id pattern, which also makes it safe to use as a file name.
+    /// </summary>
+    public static bool IsValidThemeId(string id) => ThemeIdRegex.IsMatch(id);
+
+    /// <summary>
+    /// True for the ids of the apps' built-in themes, which no uploaded theme may use.
+    /// </summary>
+    public static bool IsReservedThemeId(string id) => ReservedThemeIds.Contains(id);
 
     /// <summary>
     /// Validate a candidate theme JSON object.
@@ -57,20 +110,26 @@ public sealed class MoonfinThemeValidator
 
         if (TryGetProperty(payload, "schemaVersion", out var schemaVersionElement))
         {
-            if (schemaVersionElement.ValueKind != JsonValueKind.Number || !schemaVersionElement.TryGetInt32(out var schemaVersion))
+            if (schemaVersionElement.ValueKind != JsonValueKind.Number
+                || !schemaVersionElement.TryGetDouble(out var schemaVersion)
+                || schemaVersion != Math.Floor(schemaVersion))
             {
                 errors.Add("schemaVersion must be an integer.");
             }
-            else if (schemaVersion > 1)
+            else if (schemaVersion != 1 && schemaVersion != 2)
             {
-                errors.Add("schemaVersion must be 1 or lower.");
+                errors.Add("schemaVersion must be 1 or 2.");
             }
         }
 
-        var themeId = GetRequiredString(payload, "id", "id", errors).Trim();
+        var themeId = GetRequiredString(payload, "id", "id", errors);
         if (themeId.Length > 0 && !ThemeIdRegex.IsMatch(themeId))
         {
             errors.Add("id must match ^[a-z0-9_-]{2,40}$.");
+        }
+        else if (ReservedThemeIds.Contains(themeId))
+        {
+            errors.Add("id conflicts with a protected built-in theme.");
         }
 
         var displayName = GetRequiredString(payload, "displayName", "displayName", errors).Trim();
@@ -89,11 +148,44 @@ public sealed class MoonfinThemeValidator
             }
         }
 
+        ValidateOptionalString(payload, "author", "author", errors);
+        if (TryGetProperty(payload, "author", out var authorElement) && authorElement.ValueKind == JsonValueKind.String)
+        {
+            var author = authorElement.GetString() ?? string.Empty;
+            if (author.Length > 80)
+            {
+                errors.Add("author must be at most 80 characters.");
+            }
+
+            if (ContainsScriptTag(author))
+            {
+                errors.Add("author cannot contain script tags.");
+            }
+        }
+
         ValidateOptionalString(payload, "fontFamily", "fontFamily", errors);
+        ValidateOptionalString(payload, "bodyFontFamily", "bodyFontFamily", errors);
 
         foreach (var key in OptionalFlagKeys)
         {
             ValidateOptionalBool(payload, key, key, errors);
+        }
+
+        ValidateOptionalEnum(payload, "navSurface", "navSurface", NavSurfaces, errors);
+
+        if (GetOptionalObject(payload, "card", "card", errors) is { } card)
+        {
+            if (TryGetProperty(card, "focusScale", out var focusScale))
+            {
+                ValidateNumberElement(focusScale, "card.focusScale", 1, 1.15, errors);
+            }
+
+            ValidateOptionalEnum(card, "focusEffect", "card.focusEffect", FocusEffects, errors);
+        }
+
+        if (GetOptionalObject(payload, "layout", "layout", errors) is { } layout)
+        {
+            ValidateLayout(layout, errors);
         }
 
         var colors = GetRequiredObject(payload, "colors", "colors", errors);
@@ -218,7 +310,149 @@ public sealed class MoonfinThemeValidator
             errors.Count == 0,
             errors,
             themeId,
-            displayName);
+            displayName,
+            errors.Count == 0 ? CollectWarnings(payload) : []);
+    }
+
+    // Unknown scopes and keys pass, so a newer app can add them without breaking older servers.
+    private static void ValidateLayout(JsonElement layout, List<string> errors)
+    {
+        foreach (var scope in LayoutScopes)
+        {
+            if (GetOptionalObject(layout, scope, "layout." + scope, errors) is not { } scopeObject)
+            {
+                continue;
+            }
+
+            var scopePath = "layout." + scope + ".";
+            foreach (var (key, values) in LayoutValues)
+            {
+                ValidateOptionalEnum(scopeObject, key, scopePath + key, values, errors);
+            }
+
+            foreach (var key in LayoutFlagKeys)
+            {
+                ValidateOptionalBool(scopeObject, key, scopePath + key, errors);
+            }
+
+            foreach (var key in LayoutBlurKeys)
+            {
+                if (TryGetProperty(scopeObject, key, out var blur) && !IsBlurValue(blur))
+                {
+                    errors.Add(scopePath + key + " must be a whole number from 0 to 25.");
+                }
+            }
+        }
+    }
+
+    private static bool IsBlurValue(JsonElement element)
+    {
+        double value;
+        if (element.ValueKind == JsonValueKind.Number)
+        {
+            if (!element.TryGetDouble(out value))
+            {
+                return false;
+            }
+        }
+        else if (element.ValueKind == JsonValueKind.String && BlurTextRegex.IsMatch(element.GetString() ?? string.Empty))
+        {
+            value = int.Parse(element.GetString()!, CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            return false;
+        }
+
+        return value >= 0 && value <= 25 && value == Math.Floor(value);
+    }
+
+    /// <summary>
+    /// The warnings SCHEMA.md lists for a theme that is otherwise valid. They never refuse an upload.
+    /// </summary>
+    private static List<string> CollectWarnings(JsonElement theme)
+    {
+        var warnings = new List<string>();
+        var colors = theme.GetProperty("colors");
+        string Color(string key) => colors.GetProperty(key).GetString()!;
+
+        var background = Composite(ParseColor(Color("background")), [0, 0, 0, 1]);
+        var pairs = new (string Text, string TextColor, string Fill, string FillColor, double Min)[]
+        {
+            ("colors.onBackground", Color("onBackground"), "colors.background", Color("background"), 4.5),
+            ("colors.onSurface", Color("onSurface"), "colors.surface", Color("surface"), 4.5),
+            ("colors.onAccent", Color("onAccent"), "colors.accent", Color("accent"), 3),
+            ("colors.onButtonNormal", Color("onButtonNormal"), "colors.buttonNormal", Color("buttonNormal"), 3),
+            ("colors.onButtonFocused", Color("onButtonFocused"), "colors.buttonFocused", Color("buttonFocused"), 3),
+            ("borders.focusBorder.color", theme.GetProperty("borders").GetProperty("focusBorder").GetProperty("color").GetString()!,
+                "colors.background", Color("background"), 3),
+        };
+
+        foreach (var pair in pairs)
+        {
+            var under = Composite(ParseColor(pair.FillColor), background);
+            var ratio = ContrastRatio(Composite(ParseColor(pair.TextColor), under), under);
+            if (ratio < pair.Min)
+            {
+                warnings.Add(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{0} on {1} has a contrast of {2:0.00}:1, below {3}:1.",
+                    pair.Text,
+                    pair.Fill,
+                    ratio,
+                    pair.Min));
+            }
+        }
+
+        if (RelativeLuminance(background) > 0.5)
+        {
+            warnings.Add("Light backgrounds aren't supported yet. Parts of the apps would draw white text on them.");
+        }
+
+        foreach (var key in new[] { "fontFamily", "bodyFontFamily" })
+        {
+            if (TryGetProperty(theme, key, out var font) && !Fonts.Contains(font.GetString()))
+            {
+                warnings.Add(key + " should be one of " + string.Join(", ", Fonts) + ". Apps use their default font for any other name.");
+            }
+        }
+
+        return warnings;
+    }
+
+    // Colors as r, g, b and a, each 0 to 1. Hex is #RRGGBB or #AARRGGBB.
+    private static double[] ParseColor(string hex)
+    {
+        var digits = hex[1..];
+        double Channel(int index) => Convert.ToInt32(digits.Substring(index, 2), 16) / 255.0;
+        return digits.Length == 6
+            ? [Channel(0), Channel(2), Channel(4), 1]
+            : [Channel(2), Channel(4), Channel(6), Channel(0)];
+    }
+
+    private static double[] Composite(double[] foreground, double[] background)
+    {
+        var alpha = foreground[3];
+        return
+        [
+            (foreground[0] * alpha) + (background[0] * (1 - alpha)),
+            (foreground[1] * alpha) + (background[1] * (1 - alpha)),
+            (foreground[2] * alpha) + (background[2] * (1 - alpha)),
+            1
+        ];
+    }
+
+    private static double RelativeLuminance(double[] color)
+    {
+        static double Linear(double channel) => channel <= 0.04045 ? channel / 12.92 : Math.Pow((channel + 0.055) / 1.055, 2.4);
+        return (0.2126 * Linear(color[0])) + (0.7152 * Linear(color[1])) + (0.0722 * Linear(color[2]));
+    }
+
+    internal static double ContrastRatio(double[] first, double[] second)
+    {
+        var a = RelativeLuminance(first);
+        var b = RelativeLuminance(second);
+        return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
     }
 
     private static void ValidateShadowArray(JsonElement arrayElement, string fieldPath, bool allowSpread, List<string> errors)
@@ -391,6 +625,31 @@ public sealed class MoonfinThemeValidator
         {
             errors.Add(fieldPath + " must be true or false.");
         }
+    }
+
+    private static void ValidateOptionalEnum(JsonElement owner, string propertyName, string fieldPath, string[] values, List<string> errors)
+    {
+        if (TryGetProperty(owner, propertyName, out var valueElement)
+            && (valueElement.ValueKind != JsonValueKind.String || !values.Contains(valueElement.GetString())))
+        {
+            errors.Add(fieldPath + " must be one of " + string.Join(", ", values) + ".");
+        }
+    }
+
+    private static JsonElement? GetOptionalObject(JsonElement owner, string propertyName, string fieldPath, List<string> errors)
+    {
+        if (!TryGetProperty(owner, propertyName, out var valueElement))
+        {
+            return null;
+        }
+
+        if (valueElement.ValueKind != JsonValueKind.Object)
+        {
+            errors.Add(fieldPath + " must be an object.");
+            return null;
+        }
+
+        return valueElement;
     }
 
     private static void ValidateOptionalString(JsonElement owner, string propertyName, string fieldPath, List<string> errors)

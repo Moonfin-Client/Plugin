@@ -459,4 +459,18 @@ func TestTheSettingsStreamCarriesEvents(t *testing.T) {
 	if err != nil && err != io.EOF || line != `data: {"title":"yours","type":"seerrNotification"}`+"\n" {
 		t.Fatalf("event line = %q %v", line, err)
 	}
+
+	// Every account hears that the themes changed, so its apps fetch the list again.
+	for _, step := range []struct{ method, path, body string }{
+		{"POST", "/Moonfin/Admin/Themes", theme(t, "dusk", "Dusk")},
+		{"DELETE", "/Moonfin/Admin/Themes/dusk", ""},
+	} {
+		if code, _ := call(t, s, adminMain, step.method, step.path, step.body, nil); code != 200 {
+			t.Fatalf("%s %s = %d", step.method, step.path, code)
+		}
+		_, _ = lines.ReadString('\n')
+		if line, err := lines.ReadString('\n'); err != nil || line != `data: {"type":"themesChanged"}`+"\n" {
+			t.Fatalf("after %s the event line = %q %v", step.method, line, err)
+		}
+	}
 }

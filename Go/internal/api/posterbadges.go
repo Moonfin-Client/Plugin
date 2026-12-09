@@ -126,6 +126,12 @@ func parseBadgeConfig(rawRules, rawDefaults any) ([]badgeRule, badgeDefaults) {
 
 func (d badgeDefaults) perCorner() int { return max(1, d.MaxPerCorner) }
 
+// look is the admin's default look for a label. Clients draw the anime pills over artwork
+// in it, so they match the poster labels beside them.
+func (d badgeDefaults) look() M {
+	return M{"style": d.Style, "opacity": d.Opacity, "size": d.Size, "shape": d.Shape}
+}
+
 func (s *Server) handleBadgeItems(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	all, defaults := s.badgeConfig(ctx)
@@ -135,11 +141,11 @@ func (s *Server) handleBadgeItems(w http.ResponseWriter, r *http.Request) {
 	catalog, ok := s.catalog.(BadgeCatalog)
 	if len(rules) == 0 || !ok {
 		// Lets a client stop asking while this viewer has no rules.
-		writeJSON(w, http.StatusOK, M{"enabled": false, "version": version, "items": M{}})
+		writeJSON(w, http.StatusOK, M{"enabled": false, "version": version, "defaults": defaults.look(), "items": M{}})
 		return
 	}
 	items := M{}
-	answer := M{"enabled": true, "version": version, "maxPerCorner": defaults.perCorner(), "items": items}
+	answer := M{"enabled": true, "version": version, "maxPerCorner": defaults.perCorner(), "defaults": defaults.look(), "items": items}
 
 	// No ids asks only whether this viewer gets any label, so a client can
 	// hide a setting that would do nothing.

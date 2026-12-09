@@ -156,6 +156,12 @@ namespace Emby.Plugins.Moonfin
         /// </summary>
         public string SmartSearchModel { get; set; } = "english";
 
+        /// <summary>
+        /// Adds TV episodes to the smart search index, so a plot like "the episode where Homer becomes a
+        /// bodyguard" finds the episode. Off by default, since big TV libraries make the build much longer.
+        /// </summary>
+        public bool SmartSearchEpisodes { get; set; }
+
         /// <summary>Classifies anime episodes as canon, mixed or filler from animefillerlist.com, which needs no account or key.</summary>
         public bool AnimeMarkersEnabled { get; set; }
 

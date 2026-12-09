@@ -1,5 +1,6 @@
 using System.Reflection;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
@@ -56,6 +57,7 @@ public class ItemCardDtoMapper
         }
 
         var backdropTags = item.GetImages(ImageType.Backdrop).Select(GetTag).ToList();
+        var episode = item as Episode;
 
         return new
         {
@@ -71,6 +73,10 @@ public class ItemCardDtoMapper
             item.CriticRating,
             ImageTags = imageTags,
             BackdropImageTags = backdropTags,
+            // Episode cards are labelled with their show, season and number.
+            episode?.SeriesName,
+            episode?.ParentIndexNumber,
+            episode?.IndexNumber,
             UserData = BuildUserData(item, user)
         };
     }

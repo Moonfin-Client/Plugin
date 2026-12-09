@@ -1,6 +1,7 @@
 using Jellyfin.Data.Events.Users;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Events;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Plugins;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -78,6 +79,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             accountsFolder: Path.Combine(MoonfinPlugin.ResolveDataFolderPath(), "romm-accounts")));
         serviceCollection.AddSingleton(provider => new RommSaveSync(provider.GetRequiredService<RommSource>()));
         serviceCollection.AddSingleton<GamesService>();
+        serviceCollection.AddSingleton(provider => JellyfinGameLibraryAccess.Create(provider.GetRequiredService<ILibraryManager>(), provider));
         serviceCollection.AddSingleton<GameSavesService>();
         // MoonfinPlugin.ResolveDataFolderPath() must be called INSIDE each factory lambda, not
         // hoisted to a shared local: RegisterServices runs while the IServiceCollection is still
