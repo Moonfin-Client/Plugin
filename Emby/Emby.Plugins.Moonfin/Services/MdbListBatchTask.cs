@@ -83,20 +83,12 @@ namespace Emby.Plugins.Moonfin.Services
 
             var freshKeys = CacheService.GetFreshKeys(CacheMaxAge);
             var uncachedItems = new List<LibraryItemInfo>();
-            var startIndex = 0;
-
-            while (true)
+            foreach (var item in GetLibraryItems(_libraryManager, cancellationToken))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var page = GetLibraryItemsPage(startIndex, LibraryPageSize);
-                if (page.Count == 0) break;
-
-                foreach (var item in page)
-                    if (!freshKeys.Contains(item.CacheKey))
-                        uncachedItems.Add(item);
-
-                startIndex += page.Count;
-                if (page.Count < LibraryPageSize) break;
+                if (!freshKeys.Contains(item.CacheKey))
+                {
+                    uncachedItems.Add(item);
+                }
             }
 
             if (uncachedItems.Count == 0)
@@ -140,35 +132,40 @@ namespace Emby.Plugins.Moonfin.Services
             progress.Report(100);
         }
 
-        private List<LibraryItemInfo> GetLibraryItemsPage(int startIndex, int limit)
+        internal static IEnumerable<LibraryItemInfo> GetLibraryItems(ILibraryManager libraryManager, CancellationToken cancellationToken)
         {
-            var items = new List<LibraryItemInfo>();
-
-            var query = new InternalItemsQuery
+            for (var start = 0; ; start += LibraryPageSize)
             {
-                IncludeItemTypes = new[] { "Movie", "Series" },
-                IsVirtualItem = false,
-                Recursive = true,
-                StartIndex = startIndex,
-                Limit = limit
-            };
-
-            var results = _libraryManager.GetItemsResult(query);
-            foreach (var item in results.Items)
-            {
-                string? tmdbId = null;
-                item.ProviderIds?.TryGetValue("Tmdb", out tmdbId);
-                if (string.IsNullOrEmpty(tmdbId)) continue;
-
-                var type = item.GetType().Name == "Movie" ? "movie" : "show";
-                items.Add(new LibraryItemInfo
+                cancellationToken.ThrowIfCancellationRequested();
+                var query = new InternalItemsQuery
                 {
-                    TmdbId = tmdbId,
-                    Type = type,
-                    CacheKey = $"{type}:{tmdbId}"
-                });
+                    IncludeItemTypes = new[] { "Movie", "Series" },
+                    IsVirtualItem = false,
+                    Recursive = true,
+                    StartIndex = start,
+                    Limit = LibraryPageSize
+                };
+                var page = libraryManager.GetItemsResult(query).Items;
+                foreach (var item in page)
+                {
+                    string? tmdbId = null;
+                    item.ProviderIds?.TryGetValue("Tmdb", out tmdbId);
+                    if (string.IsNullOrEmpty(tmdbId)) continue;
+
+                    var type = item.GetType().Name == "Movie" ? "movie" : "show";
+                    yield return new LibraryItemInfo
+                    {
+                        TmdbId = tmdbId,
+                        Type = type,
+                        CacheKey = $"{type}:{tmdbId}"
+                    };
+                }
+
+                if (page.Length < LibraryPageSize)
+                {
+                    yield break;
+                }
             }
-            return items;
         }
 
         private async Task<int> FetchBatchesAsync(List<LibraryItemInfo> items, string type, string apiKey,
@@ -270,7 +267,7 @@ namespace Emby.Plugins.Moonfin.Services
             return chunks;
         }
 
-        private class LibraryItemInfo
+        internal class LibraryItemInfo
         {
             public string TmdbId { get; set; } = string.Empty;
             public string Type { get; set; } = string.Empty;

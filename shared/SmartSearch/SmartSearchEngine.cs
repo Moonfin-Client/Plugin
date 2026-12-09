@@ -18,6 +18,10 @@ public sealed class SmartSearchEngine
 {
     private const float RelativeCutoff = 0.35f;
 
+    // Every visibility check is a lookup, so a user who can't see any of this many matches gets no
+    // library row. Otherwise a Movies-only user asking for an episode would have every episode checked.
+    internal const int MaxHiddenChecked = 500;
+
     private readonly string _folder;
     private readonly Func<SmartModel> _model;
     private readonly SemaphoreSlim _modelGate = new SemaphoreSlim(1, 1);
@@ -35,7 +39,7 @@ public sealed class SmartSearchEngine
     }
 
     /// <summary>
-    /// True once the picked model has built a library index. The catalog is optional, it needs a
+    /// True once the picked model has built a library index, even an empty one. The catalog needs a
     /// TMDB key. After the admin switches models this is false until the next build.
     /// </summary>
     public bool Ready
@@ -43,7 +47,7 @@ public sealed class SmartSearchEngine
         get
         {
             var model = _model();
-            return _snapshot.Library.Entries.Count > 0 && _snapshot.Library.Model == model.Id
+            return _snapshot.Library.Model == model.Id
                 && File.Exists(Path.Combine(ModelFolder(model), "model.safetensors"));
         }
     }
@@ -118,15 +122,16 @@ public sealed class SmartSearchEngine
     }
 
     /// <summary>Replaces the library index, reusing vectors of entries whose text didn't change.</summary>
-    public void RebuildLibrary(IReadOnlyList<(SmartEntry Entry, string Text)> items, IProgress<double>? progress, CancellationToken cancellationToken)
+    public SmartRebuildCounts RebuildLibrary(IReadOnlyList<(SmartEntry Entry, string Text)> items, IProgress<double>? progress, CancellationToken cancellationToken)
     {
-        var index = Embed(items, _snapshot.Library, progress, cancellationToken);
+        var (index, counts) = Embed(items, _snapshot.Library, progress, cancellationToken);
         index.Save(LibraryPath);
         _snapshot = Snapshot.Create(index, _snapshot.Catalog);
+        return counts;
     }
 
     /// <summary>Refreshes the TMDB catalog. A fetch that comes back far smaller than before keeps the old one.</summary>
-    public async Task RebuildCatalogAsync(HttpClient http, string apiKey, IProgress<double>? progress, CancellationToken cancellationToken)
+    public async Task<SmartRebuildCounts> RebuildCatalogAsync(HttpClient http, string apiKey, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         var items = await TmdbCatalog.FetchAsync(http, apiKey, Path.Combine(_folder, "catalog-details.json"), progress, cancellationToken).ConfigureAwait(false);
         if (items.Count < _snapshot.Catalog.Entries.Count / 2)
@@ -135,30 +140,61 @@ public sealed class SmartSearchEngine
         }
 
         var embedProgress = progress == null ? null : new Progress<double>(p => progress.Report(0.5 + 0.5 * p));
-        var index = Embed(items, _snapshot.Catalog, embedProgress, cancellationToken);
+        var (index, counts) = Embed(items, _snapshot.Catalog, embedProgress, cancellationToken);
         index.Save(CatalogPath);
         _snapshot = Snapshot.Create(_snapshot.Library, index);
+        return counts;
     }
 
-    /// <summary>The best library and catalog candidates for the text. Catalog titles already in the library are left out.</summary>
-    public SmartResults Search(string text, int candidates)
+    /// <summary>
+    /// The best library and catalog candidates for the text. Catalog titles already in the library are left out.
+    /// <paramref name="visible"/> says whether the caller can see a library entry.
+    /// </summary>
+    public SmartResults Search(string text, int candidates, Func<SmartEntry, bool>? visible = null)
     {
         var snapshot = _snapshot;
         var model = _model();
         var query = SmartQuery.Parse(text, snapshot.People, DateTime.Today);
         var vector = Encoder(model).Embed(model.QueryPrefix + text);
-        var library = For(model, snapshot.Library).Rank(vector, query, model, true, snapshot.Votes, snapshot.Credits).Take(candidates).ToList();
+        var library = For(model, snapshot.Library).Rank(vector, query, model, true, snapshot.Votes, snapshot.Credits);
         var catalog = For(model, snapshot.Catalog).Rank(vector, query, model, false)
             .Where(h => !snapshot.LibraryTitles.Contains(SmartIndex.TitleKey(h.Entry.Kind, h.Entry.TmdbId)))
             .Take(candidates)
             .ToList();
+        var (libraryHits, catalogHits) = Cut(library, catalog, candidates, visible);
+        return new SmartResults(query, libraryHits, catalogHits);
+    }
+
+    /// <summary>
+    /// Drops hits in either row that are far below the best match the caller can see. The library row
+    /// checks <paramref name="visible"/> as it's read, so titles the caller can't see don't crowd out
+    /// the ones they can, and no more are checked than the caller reads.
+    /// </summary>
+    internal static (IEnumerable<SmartHit> Library, List<SmartHit> Catalog) Cut(List<SmartHit> rankedLibrary, List<SmartHit> catalog, int candidates, Func<SmartEntry, bool>? visible)
+    {
+        var hidden = 0;
+        bool Visible(SmartHit h)
+        {
+            if (visible == null || visible(h.Entry))
+            {
+                return true;
+            }
+
+            hidden++;
+            return false;
+        }
 
         // Anything far below the best match in either row is noise, so "breaking bad" on a server
         // without it shows the Seerr hit and no stand-ins. People named in the query score high
-        // on purpose, so they don't set the bar for the titles they're in.
-        var best = library.Concat(catalog).Where(h => h.Entry.Kind != SmartQuery.Person).Select(h => h.Score).DefaultIfEmpty(float.MinValue).Max();
-        var floor = best - RelativeCutoff;
-        return new SmartResults(query, library.Where(h => h.Score >= floor).ToList(), catalog.Where(h => h.Score >= floor).ToList());
+        // on purpose, so they don't set the bar for the titles they're in. Hits come best first,
+        // so the first title the caller can see is the best one in the library.
+        var best = catalog.Where(h => h.Entry.Kind != SmartQuery.Person).Select(h => h.Score).DefaultIfEmpty(float.MinValue).Max();
+        var top = rankedLibrary.TakeWhile(_ => hidden < MaxHiddenChecked)
+            .Where(h => h.Score <= best || (h.Entry.Kind != SmartQuery.Person && Visible(h)))
+            .Select(h => h.Score).DefaultIfEmpty(best).First();
+        var floor = Math.Max(best, top) - RelativeCutoff;
+        hidden = 0;
+        return (rankedLibrary.TakeWhile(h => h.Score >= floor && hidden < MaxHiddenChecked).Where(Visible).Take(candidates), catalog.Where(h => h.Score >= floor).ToList());
     }
 
     /// <summary>Catalog titles the person is in the top cast of, most voted first, so a person's text can say what they're known for.</summary>
@@ -186,12 +222,14 @@ public sealed class SmartSearchEngine
         }
     }
 
-    private SmartIndex Embed(IReadOnlyList<(SmartEntry Entry, string Text)> items, SmartIndex previous, IProgress<double>? progress, CancellationToken cancellationToken)
+    private (SmartIndex Index, SmartRebuildCounts Counts) Embed(IReadOnlyList<(SmartEntry Entry, string Text)> items, SmartIndex previous, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         var model = _model();
         var encoder = Encoder(model);
         var old = For(model, previous).Entries.GroupBy(e => e.Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var done = 0;
+        var reused = 0;
+        var reEmbedded = 0;
         var options = new ParallelOptions
         {
             CancellationToken = cancellationToken,
@@ -202,9 +240,20 @@ public sealed class SmartSearchEngine
         {
             var (entry, text) = items[i];
             entry.Hash = SmartIndex.HashText(text);
-            entry.Vector = old.TryGetValue(entry.Key, out var prior) && prior.Hash == entry.Hash
-                ? prior.Vector
-                : encoder.Embed(model.PassagePrefix + text);
+            var known = old.TryGetValue(entry.Key, out var prior);
+            if (known && prior.Hash == entry.Hash)
+            {
+                entry.Vector = prior.Vector;
+                Interlocked.Increment(ref reused);
+            }
+            else
+            {
+                entry.Vector = encoder.Embed(model.PassagePrefix + text);
+                if (known)
+                {
+                    Interlocked.Increment(ref reEmbedded);
+                }
+            }
             var n = Interlocked.Increment(ref done);
             if (n % 100 == 0)
             {
@@ -214,7 +263,9 @@ public sealed class SmartSearchEngine
 
         var index = new SmartIndex { Model = model.Id };
         index.Entries.AddRange(items.Select(i => i.Entry));
-        return index;
+        var keys = new HashSet<string>(items.Select(i => i.Entry.Key), StringComparer.Ordinal);
+        var counts = new SmartRebuildCounts(reused, reEmbedded, items.Count - reused - reEmbedded, old.Keys.Count(k => !keys.Contains(k)));
+        return (index, counts);
     }
 
     private static SmartIndex SafeLoad(string path)
@@ -275,12 +326,15 @@ public sealed class SmartSearchEngine
         public static Snapshot Create(SmartIndex library, SmartIndex catalog)
         {
             var s = new Snapshot(library, catalog);
+            var catalogTitles = new Dictionary<string, SmartEntry>(StringComparer.Ordinal);
             foreach (var e in catalog.Entries.OrderByDescending(e => e.Votes))
             {
-                e.MatchTitle = SmartQuery.NormalizeName(e.Title);
+                var key = SmartIndex.TitleKey(e.Kind, e.TmdbId);
+                e.SetMatchTitles(e.AltTitles);
+                catalogTitles[key] = e;
                 s.People.AddTitleWords(e.MatchTitle);
                 s.Credit(e);
-                s.Votes[SmartIndex.TitleKey(e.Kind, e.TmdbId)] = e.Votes;
+                s.Votes[key] = e.Votes;
                 foreach (var p in e.People)
                 {
                     s.People.Add(p);
@@ -295,10 +349,18 @@ public sealed class SmartSearchEngine
 
             foreach (var e in library.Entries)
             {
-                e.MatchTitle = SmartQuery.NormalizeName(e.Title);
+                // A title the library has is left out of the catalog row, so it takes the catalog's names with it.
+                e.SetMatchTitles(e.TmdbId.Length > 0 && catalogTitles.TryGetValue(SmartIndex.TitleKey(e.Kind, e.TmdbId), out var known)
+                    ? known.MatchTitles.Select(t => t.Title)
+                    : e.AltTitles);
                 if (e.Kind != SmartQuery.Person)
                 {
-                    s.People.AddTitleWords(e.MatchTitle);
+                    // Episode titles would rule out too many surnames, since a big TV library has thousands.
+                    if (e.Kind != SmartQuery.Episode)
+                    {
+                        s.People.AddTitleWords(e.MatchTitle);
+                    }
+
                     s.Credit(e);
                 }
                 if (e.TmdbId.Length > 0)
@@ -319,7 +381,7 @@ public sealed class SmartSearchEngine
 
 public sealed class SmartResults
 {
-    public SmartResults(SmartQuery query, List<SmartHit> library, List<SmartHit> catalog)
+    public SmartResults(SmartQuery query, IEnumerable<SmartHit> library, List<SmartHit> catalog)
     {
         Query = query;
         Library = library;
@@ -328,7 +390,30 @@ public sealed class SmartResults
 
     public SmartQuery Query { get; }
 
-    public List<SmartHit> Library { get; }
+    /// <summary>Best first. Read it once: it checks what the caller can see as it goes.</summary>
+    public IEnumerable<SmartHit> Library { get; }
 
     public List<SmartHit> Catalog { get; }
+}
+
+/// <summary>What a rebuild did with each entry, so a slow one shows whether texts keep changing.</summary>
+public sealed class SmartRebuildCounts
+{
+    internal SmartRebuildCounts(int reused, int reEmbedded, int added, int removed)
+    {
+        Reused = reused;
+        ReEmbedded = reEmbedded;
+        Added = added;
+        Removed = removed;
+    }
+
+    public int Reused { get; }
+
+    public int ReEmbedded { get; }
+
+    public int Added { get; }
+
+    public int Removed { get; }
+
+    public override string ToString() => $"{Reused} reused, {ReEmbedded} re-embedded, {Added} new, {Removed} removed";
 }

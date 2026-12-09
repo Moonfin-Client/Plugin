@@ -1613,17 +1613,18 @@
         }
 
         #MoonfinConfigPage .moonfinProfileSwitch {
-            display: flex;
-            flex-wrap: wrap;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
             gap: 10px;
             margin: 0 0 10px;
         }
 
         #MoonfinConfigPage .moonfinProfileBtn {
-            flex: 1 1 150px;
-            display: flex;
+            display: grid;
+            grid-template-columns: auto minmax(0, 1fr);
+            min-width: 0;
             align-items: center;
-            gap: 12px;
+            gap: 6px 12px;
             min-height: 60px;
             padding: 10px 14px;
             border: 1px solid rgba(128, 128, 128, 0.22);
@@ -1683,7 +1684,15 @@
             opacity: 0.7;
         }
 
+        #MoonfinConfigPage .moonfinProfileLabel {
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+        }
+
         #MoonfinConfigPage .moonfinProfileCount {
+            grid-column: 2;
+            justify-self: start;
             flex-shrink: 0;
             padding: 2px 9px;
             border-radius: 999px;
@@ -1941,6 +1950,165 @@
         #MoonfinConfigPage .moonfinModeOnlyAll {
             margin-top: 4px;
             font-size: 0.85em;
+        }
+
+        #MoonfinConfigPage.is-editing-user .moonfinDefaultsOnly,
+        #MoonfinConfigPage.is-editing-user .moonfinCategory:has(> h4.moonfinDefaultsOnly) {
+            display: none !important;
+        }
+
+        #MoonfinConfigPage .moonfinScope {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 12px 14px;
+            margin: 0 0 12px;
+            padding: 14px 16px;
+            border: 1px solid rgba(128, 128, 128, 0.22);
+            border-radius: 14px;
+            background: rgba(128, 128, 128, 0.04);
+        }
+
+        #MoonfinConfigPage.is-editing-user .moonfinScope {
+            border-color: rgba(0, 164, 220, 0.6);
+            background: rgba(0, 164, 220, 0.1);
+        }
+
+        #MoonfinConfigPage .moonfinScopeAvatar {
+            display: flex;
+            flex-shrink: 0;
+            align-items: center;
+            justify-content: center;
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            background: rgba(128, 128, 128, 0.16);
+            font-weight: 700;
+            font-size: 1.05em;
+        }
+
+        #MoonfinConfigPage.is-editing-user .moonfinScopeAvatar {
+            background: #00a4dc;
+            color: #fff;
+        }
+
+        #MoonfinConfigPage .moonfinScope svg {
+            width: 22px;
+            height: 22px;
+            flex-shrink: 0;
+            fill: currentColor;
+        }
+
+        #MoonfinConfigPage .moonfinScopeText {
+            display: flex;
+            flex: 1 1 200px;
+            flex-direction: column;
+            min-width: 0;
+        }
+
+        #MoonfinConfigPage .moonfinScopeEyebrow {
+            font-size: 0.72em;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: #00a4dc;
+        }
+
+        #MoonfinConfigPage .moonfinScopeTitle {
+            font-size: 1.15em;
+            font-weight: 600;
+        }
+
+        #MoonfinConfigPage .moonfinScopeSub {
+            font-size: 0.85em;
+            opacity: 0.75;
+        }
+
+        #MoonfinConfigPage .moonfinScopeSub.is-error {
+            color: #d9534f;
+            opacity: 1;
+        }
+
+        #MoonfinConfigPage .moonfinScopePick {
+            position: relative;
+            display: flex;
+            flex: 0 1 220px;
+            min-width: 0;
+        }
+
+        #MoonfinConfigPage .moonfinScopePick select {
+            width: 100%;
+            padding: 9px 36px 9px 14px;
+            border: 1px solid rgba(128, 128, 128, 0.35);
+            border-radius: 999px;
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            appearance: none;
+            cursor: pointer;
+        }
+
+        #MoonfinConfigPage .moonfinScopePick select:focus-visible {
+            outline: 2px solid #00a4dc;
+            outline-offset: 2px;
+        }
+
+        #MoonfinConfigPage .moonfinScopePick svg {
+            position: absolute;
+            top: 50%;
+            right: 10px;
+            transform: translateY(-50%);
+            pointer-events: none;
+        }
+
+        #MoonfinConfigPage .moonfinScopeBack {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 8px 14px;
+            border: 1px solid rgba(128, 128, 128, 0.35);
+            border-radius: 999px;
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            font-size: 0.9em;
+            cursor: pointer;
+        }
+
+        #MoonfinConfigPage .moonfinScopeBack svg {
+            width: 18px;
+            height: 18px;
+        }
+
+        #MoonfinConfigPage .moonfinScopeBack:hover {
+            background: rgba(128, 128, 128, 0.12);
+        }
+
+        #MoonfinConfigPage .is-tailored {
+            position: relative;
+            padding-left: 12px;
+            border-left: 3px solid #9b6dff;
+        }
+
+        #MoonfinConfigPage .moonfinTailoredBadge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            margin: 0 0 4px;
+            padding: 2px 9px;
+            border-radius: 999px;
+            background: rgba(155, 109, 255, 0.18);
+            color: #8a5cf0;
+            font-size: 0.75em;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+        }
+
+        #MoonfinConfigPage .moonfinTailoredBadge svg {
+            width: 14px;
+            height: 14px;
+            fill: currentColor;
         }
 
         #MoonfinConfigPage .moonfinActionFoot {
@@ -2705,7 +2873,7 @@
 
                     </section>
                     <section class="moonfinTabPanel is-active" data-tab="defaults">
-                    <div class="verticalSection moonfinSyncCard is-off" id="MoonfinSyncStatusCard">
+                    <div class="moonfinDefaultsOnly verticalSection moonfinSyncCard is-off" id="MoonfinSyncStatusCard">
                         <div class="checkboxContainer moonfinSyncStatus">
                             <svg class="moonfinSyncIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
                             <label class="emby-checkbox-label">
@@ -2729,14 +2897,30 @@
 
                     <div class="verticalSection">
                         <h3 class="sectionTitle">Default User Settings</h3>
-                        <div class="fieldDescription" style="margin-bottom: 1em;">
+                        <div class="fieldDescription moonfinDefaultsOnly" style="margin-bottom: 1em;">
                             Configure default Moonfin settings for all users. New users and users who haven't customized
                             a setting will see these values. Users can always override defaults in their own Moonfin settings panel.
                         </div>
 
-                        <div style="background-color: rgba(0, 164, 220, 0.1); border: 1px solid rgba(0, 164, 220, 0.3); border-radius: 10px; padding: 0.8em 1.2em; margin-bottom: 1.2em; font-size: 0.9em;">
+                        <div class="moonfinDefaultsOnly" style="background-color: rgba(0, 164, 220, 0.1); border: 1px solid rgba(0, 164, 220, 0.3); border-radius: 10px; padding: 0.8em 1.2em; margin-bottom: 1.2em; font-size: 0.9em;">
                             <strong>How it works:</strong> These are the lowest-priority fallback. Resolution order:
                             User's device profile &gt; User's global settings &gt; <strong>These admin defaults</strong>, the device's own before Global &gt; Built-in defaults.
+                        </div>
+
+                        <div class="moonfinScope">
+                            <span class="moonfinScopeAvatar" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12.75c1.63 0 3.07.39 4.24.9 1.08.48 1.76 1.56 1.76 2.73V18H6v-1.61c0-1.18.68-2.26 1.76-2.73 1.17-.52 2.61-.91 4.24-.91zM4 13c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm1.13 1.1c-.37-.06-.74-.1-1.13-.1-.99 0-1.93.21-2.78.58C.48 14.9 0 15.62 0 16.43V18h4.5v-1.61c0-.83.23-1.61.63-2.29zM20 13c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm4 3.43c0-.81-.48-1.53-1.22-1.85-.85-.37-1.79-.58-2.78-.58-.39 0-.76.04-1.13.1.4.68.63 1.46.63 2.29V18H24v-1.57zM12 6c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3z"/></svg></span>
+                            <span class="moonfinScopeText">
+                                <label class="moonfinScopeEyebrow" for="DefaultsUser">Editing</label>
+                                <span class="moonfinScopeTitle">Defaults for everyone</span>
+                                <span id="DefaultsUserNote" class="moonfinScopeSub" role="status">Pick a user to change their own settings instead.</span>
+                            </span>
+                            <span class="moonfinScopePick">
+                                <select id="DefaultsUser" aria-label="Whose settings to edit"><option value="">Everyone</option></select>
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg>
+                            </span>
+                            <button type="button" class="moonfinScopeBack" data-scope-back hidden>
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.4L17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg><span>Done</span>
+                            </button>
                         </div>
 
                         <div id="DefaultsProfileSwitch" class="moonfinProfileSwitch" role="group" aria-label="Which defaults to edit">
@@ -2763,7 +2947,7 @@
                         </div>
                         <div id="DefaultsProfileHint" class="moonfinProfileHint"></div>
 
-                        <div style="background-color: rgba(255, 193, 7, 0.1); border: 1px solid rgba(255, 193, 7, 0.3); border-radius: 10px; padding: 0.8em 1.2em; margin-bottom: 1.2em; font-size: 0.9em;">
+                        <div class="moonfinDefaultsOnly" style="background-color: rgba(255, 193, 7, 0.1); border: 1px solid rgba(255, 193, 7, 0.3); border-radius: 10px; padding: 0.8em 1.2em; margin-bottom: 1.2em; font-size: 0.9em;">
                             <strong>Important:</strong> New nullable settings use <strong>Not set / Yes / No</strong> style inputs.
                             <strong>Not set</strong> means "do not force this value" so users keep their own choice.
                         </div>
@@ -2935,7 +3119,7 @@
 
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Navigation Bar Buttons</h4>
                             <div class="inputContainer">
-                                <label class="inputLabel inputLabelUnfocused" for="DefaultShowShuffleButton">Show Shuffle Button</label>
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultShowShuffleButton">Show Surprise Me Button</label>
                                 <select id="DefaultShowShuffleButton" is="emby-select">
                                     <option value="">Not set (user decides)</option>
                                     <option value="true">Yes</option>
@@ -3805,6 +3989,16 @@
                                     <option value="releaseDateAsc">Release Date (Oldest First)</option>
                                 </select>
                             </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="default">Source Default</option>
+                                    <option value="random">Random</option>
+                                    <option value="dateAddedDesc">Date Added (Newest First)</option>
+                                    <option value="dateAddedAsc">Date Added (Oldest First)</option>
+                                    <option value="releaseDateDesc">Release Date (Newest First)</option>
+                                    <option value="releaseDateAsc">Release Date (Oldest First)</option>
+                                </select>
+                            </div>
                             <div id="DefaultLibraryPickerSection">
                                 <div class="inputContainer">
                                     <label class="inputLabel inputLabelUnfocused">Default Libraries</label>
@@ -4393,15 +4587,15 @@
                                     By default, Moonfin uses book items' metadata to determine series information. Enabling this will use the folders the books sit in as series instead. Check your book library's folder structure and metadata before setting this. 
                                 </div>
                             </div>
-                            <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Library Visibility</h4>
-                            <div class="inputContainer">
+                            <h4 class="moonfinDefaultsOnly" style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Library Visibility</h4>
+                            <div class="moonfinDefaultsOnly inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Hidden libraries</label>
                                 <div id="DefaultHiddenLibraryPicker" style="max-height:200px;overflow-y:auto;border:1px solid rgba(128,128,128,0.3);border-radius:4px;padding:4px;"></div>
                                 <div class="fieldDescription">
                                     Hidden from the home screen in Moonfin for new users, the same as switching them off in Library Visibility. Emby's own apps still show them. Users keep access and can show them again. To hide them for existing users, Save and then use Apply Defaults To All Users Now on the Actions tab.
                                 </div>
                             </div>
-                            <div class="inputContainer">
+                            <div class="moonfinDefaultsOnly inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Hidden from recently added</label>
                                 <div id="DefaultHiddenFromLatestLibraryPicker" style="max-height:200px;overflow-y:auto;border:1px solid rgba(128,128,128,0.3);border-radius:4px;padding:4px;"></div>
                                 <div class="fieldDescription">
@@ -4453,6 +4647,13 @@
                                     <option value="">Not set (user decides)</option>
                                     <option value="true">Yes</option>
                                     <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="off">Off</option>
+                                    <option value="replace">Show Original Title</option>
+                                    <option value="parentheses">Show in Parentheses</option>
                                 </select>
                             </div>
                             <div class="inputContainer">
@@ -4642,6 +4843,7 @@
                                     <option value="premiere">Premiere</option>
                                     <option value="quickLook">Quick Look</option>
                                     <option value="frost">Frost</option>
+                                    <option value="marquee">Marquee</option>
                                 </select>
                                 <div class="fieldDescription">Default layout for item detail pages. Keep Not set to let users choose.</div>
                             </div>
@@ -4727,6 +4929,25 @@
                                 <div class="fieldDescription">Check which action buttons to show on detail pages and use the arrows to set their order.</div>
                                 <div id="DefaultDetailButtonsList" style="max-height:260px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:6px;margin-top:6px;"></div>
                             </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultDetailButtonsMaxVisible">Action Buttons on Screen</label>
+                                <select id="DefaultDetailButtonsMaxVisible" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="0">Auto (Theme Default)</option>
+                                    <option value="1">1 (Play only)</option>
+                                    <option value="2">2</option>
+                                    <option value="3">3</option>
+                                    <option value="4">4</option>
+                                    <option value="5">5</option>
+                                    <option value="6">6</option>
+                                    <option value="7">7</option>
+                                    <option value="8">8</option>
+                                    <option value="9">9</option>
+                                    <option value="10">10</option>
+                                    <option value="-1">All (Horizontal Scroll)</option>
+                                </select>
+                                <div class="fieldDescription">How many action buttons show before the rest fold into More. Stage shows at most 5, and Quick Look and Frost at most 6.</div>
+                            </div>
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Metadata Row</h4>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Default Metadata Row &amp; Order</label>
@@ -4758,6 +4979,22 @@
                                 </select>
                             </div>
                             <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">Show the full release or air date instead of only the year.</div>
+                            </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="off">Off</option>
+                                    <option value="replace">Show Original Title</option>
+                                    <option value="subtitle">Show as Sub-Title</option>
+                                    <option value="parentheses">Show in Parentheses</option>
+                                </select>
+                                <div class="fieldDescription">Shows the original title on detail pages when it differs from the localized one.</div>
+                            </div>
+                            <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultDetailShowFullDate">Show Full Date</label>
                                 <select id="DefaultDetailShowFullDate" is="emby-select">
                                     <option value="">Not set (user decides)</option>
@@ -4778,6 +5015,36 @@
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultHideDetailsMediaDescription">Hide Description (Legacy)</label>
                                 <select id="DefaultHideDetailsMediaDescription" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
                                     <option value="">Not set (user decides)</option>
                                     <option value="true">Yes</option>
                                     <option value="false">No</option>
@@ -5081,6 +5348,22 @@
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultPreferExternalSubtitles">Prefer External Subtitles</label>
                                 <select id="DefaultPreferExternalSubtitles" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultQuickSubtitleToggle">Quick Subtitle Toggle</label>
+                                <select id="DefaultQuickSubtitleToggle" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultQuickSubtitleToggleToast">Subtitle Toggle Notification</label>
+                                <select id="DefaultQuickSubtitleToggleToast" is="emby-select">
                                     <option value="">Not set (user decides)</option>
                                     <option value="true">Yes</option>
                                     <option value="false">No</option>
@@ -5523,6 +5806,15 @@
                                 After that, nightly updates only index what changed and searches are about as fast with either model. Changing this rebuilds the index, which starts with the next search.
                             </div>
                         </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input type="checkbox" id="SmartSearchEpisodes" is="emby-checkbox" />
+                                <span>Include TV episodes</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Finds single episodes by their plot, like "the episode where Homer becomes a bodyguard". Big TV libraries make the build much longer and the index larger. Takes effect the next time the Moonfin Smart Search Index task runs.
+                            </div>
+                        </div>
                     </div>
                     </section>
                     <section class="moonfinTabPanel" data-tab="labels">
@@ -5748,6 +6040,8 @@
                             </select>
                             <div class="fieldDescription">
                                 Full wording is longer while on Phones and Tablets a shorter label fits better.
+                                Where poster labels show, pills over posters and thumbnails take the default
+                                poster label look, so they match labels that use it.
                             </div>
                         </div>
                         <div class="inputContainer">
@@ -6088,11 +6382,11 @@
                             <div class="moonfinActionBody moonfinModeCards">
                                 <label class="moonfinModeCard">
                                     <input type="radio" name="ApplyMode" value="merge" checked />
-                                    <span class="moonfinModeText"><span class="moonfinModeTitle">Merge</span><span class="moonfinModeDesc">The pushed settings replace the user's own. Everything else they chose stays.</span></span>
+                                    <span class="moonfinModeText"><span class="moonfinModeTitle">Merge</span><span class="moonfinModeDesc">The pushed settings replace the user's own. Everything else they chose stays, and so do settings you tailored for someone.</span></span>
                                 </label>
                                 <label class="moonfinModeCard is-danger">
                                     <input type="radio" name="ApplyMode" value="reset" />
-                                    <span class="moonfinModeText"><span class="moonfinModeTitle">Full reset</span><span class="moonfinModeDesc">Erases each user's settings, device profiles included, and starts them over from the defaults. For all users it also removes settings left behind by deleted users.</span><span class="moonfinModeOnlyAll" hidden>Only works with every set default, not a pick.</span></span>
+                                    <span class="moonfinModeText"><span class="moonfinModeTitle">Full reset</span><span class="moonfinModeDesc">Erases each user's settings, device profiles and tailored settings included, and starts them over from the defaults. For all users it also removes settings left behind by deleted users.</span><span class="moonfinModeOnlyAll" hidden>Only works with every set default, not a pick.</span></span>
                                 </label>
                             </div>
                         </div>

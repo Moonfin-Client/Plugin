@@ -331,6 +331,14 @@ public class AnimeMarkerResolver
         return TrustsSelectedLibraries || LooksLikeAnime(item);
     }
 
+    /// <summary>
+    /// True when no libraries are selected, or the item sits in one of them. A series
+    /// outside the selection gets no markers at all, so a library of Japanese dramas or
+    /// any other show the admin left out is never matched against the site.
+    /// </summary>
+    public bool IsInLibrarySelection(BaseItem item) =>
+        GetSelectedLibraryFolderIds() is not { } libraryIds || IsInSelectedLibrary(item, libraryIds);
+
     private static bool TrustsSelectedLibraries =>
         MoonfinPlugin.Instance?.Configuration?.AnimeAudioTrustSelectedLibraries == true;
 

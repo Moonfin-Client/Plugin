@@ -45,6 +45,20 @@ public sealed class SmartLibraryTests
     }
 
     [Fact]
+    public void AnEpisodeNamesItsShow()
+    {
+        var library = new SmartLibrary();
+        library.AddEpisode("e1", "Earthfall", 2010, "Pioneer One", "An object from space spreads radiation.");
+        library.AddEpisode("e2", "Pilot", 2020, null, null);
+
+        var built = library.Build((_, _) => NoTitles);
+
+        Assert.Equal("Earthfall (2010). Episode of Pioneer One. An object from space spreads radiation.", built.Single(b => b.Entry.Key == "e1").Text);
+        Assert.Equal("Pilot (2020). Episode.", built.Single(b => b.Entry.Key == "e2").Text);
+        Assert.Equal(SmartQuery.Episode, built.Single(b => b.Entry.Key == "e1").Entry.Kind);
+    }
+
+    [Fact]
     public void EachBuildMakesFreshEntries()
     {
         var library = new SmartLibrary();

@@ -1,4 +1,7 @@
+using System;
+using System.Buffers;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
@@ -19,7 +22,8 @@ namespace Emby.Plugins.Moonfin.Api
             PropertyNamingPolicy = null,
             PropertyNameCaseInsensitive = true,
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-            NumberHandling = JsonNumberHandling.AllowReadingFromString
+            NumberHandling = JsonNumberHandling.AllowReadingFromString,
+            Converters = { new NumberAsTextConverter() }
         };
 
         /// <summary>Serializes the body and returns it as an Emby JSON result, preserving any status code already set on the response.</summary>
@@ -27,6 +31,25 @@ namespace Emby.Plugins.Moonfin.Api
         {
             var bytes = JsonSerializer.SerializeToUtf8Bytes(body ?? new { }, Options);
             return resultFactory.GetResult(request, new MemoryStream(bytes), "application/json", null);
+        }
+
+        /// <summary>
+        /// Reads a JSON number into a string property as its text, as Jellyfin's own options do.
+        /// Apps push some text settings as numbers, such as Smart-TV's browsingBlur, and without
+        /// this the whole body fails to parse. Anything else that isn't a string still fails.
+        /// </summary>
+        internal sealed class NumberAsTextConverter : JsonConverter<string?>
+        {
+            public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            {
+                if (reader.TokenType == JsonTokenType.String) return reader.GetString();
+                if (reader.TokenType != JsonTokenType.Number)
+                    throw new JsonException("Expected a string or a number, got " + reader.TokenType + ".");
+                return Encoding.UTF8.GetString(reader.HasValueSequence ? reader.ValueSequence.ToArray() : reader.ValueSpan.ToArray());
+            }
+
+            public override void Write(Utf8JsonWriter writer, string? value, JsonSerializerOptions options) =>
+                writer.WriteStringValue(value);
         }
 
         /// <summary>

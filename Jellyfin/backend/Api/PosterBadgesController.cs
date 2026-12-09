@@ -58,14 +58,14 @@ public class PosterBadgesController : ControllerBase
         if (rules.Count == 0)
         {
             // Lets a client stop asking while this viewer has no rules.
-            return Ok(new { enabled = false, version, items = new Dictionary<string, object>() });
+            return Ok(new { enabled = false, version, defaults = defaults.Look(), items = new Dictionary<string, object>() });
         }
 
         // No ids asks only whether this viewer gets any label, so a client can hide a
         // setting that would do nothing.
         if (string.IsNullOrWhiteSpace(ids))
         {
-            return Ok(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), items = new Dictionary<string, object>() });
+            return Ok(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = defaults.Look(), items = new Dictionary<string, object>() });
         }
 
         // Capped so one request cant be turned into an unbounded amount of work.
@@ -80,7 +80,7 @@ public class PosterBadgesController : ControllerBase
         var viewer = userId.HasValue ? UserReflection.ResolveUser(HttpContext.RequestServices, userId.Value) : null;
         if (viewer == null)
         {
-            return Ok(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), items = answer });
+            return Ok(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = defaults.Look(), items = answer });
         }
 
         var clock = Stopwatch.StartNew();
@@ -131,7 +131,7 @@ public class PosterBadgesController : ControllerBase
             }
         }
 
-        return Ok(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), items = answer });
+        return Ok(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = defaults.Look(), items = answer });
     }
 
     /// <summary>

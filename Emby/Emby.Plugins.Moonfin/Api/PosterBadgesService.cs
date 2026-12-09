@@ -56,14 +56,14 @@ namespace Emby.Plugins.Moonfin.Api
             if (rules.Count == 0)
             {
                 // Lets a client stop asking while this viewer has no rules.
-                return Json(new { enabled = false, version, items = new Dictionary<string, object>() });
+                return Json(new { enabled = false, version, defaults = defaults.Look(), items = new Dictionary<string, object>() });
             }
 
             // No ids asks only whether this viewer gets any label, so a client can hide a
             // setting that would do nothing.
             if (string.IsNullOrWhiteSpace(request.Ids))
             {
-                return Json(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), items = new Dictionary<string, object>() });
+                return Json(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = defaults.Look(), items = new Dictionary<string, object>() });
             }
 
             // Capped so one request cant be turned into an unbounded amount of work.
@@ -79,7 +79,7 @@ namespace Emby.Plugins.Moonfin.Api
             // Without a user there is no telling, so nothing is answered.
             if (viewer == null)
             {
-                return Json(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), items = answer });
+                return Json(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = defaults.Look(), items = answer });
             }
 
             var clock = Stopwatch.StartNew();
@@ -123,7 +123,7 @@ namespace Emby.Plugins.Moonfin.Api
                 }
             }
 
-            return Json(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), items = answer });
+            return Json(new { enabled = true, version, maxPerCorner = Math.Max(1, defaults.MaxPerCorner), defaults = defaults.Look(), items = answer });
         }
 
         /// <summary>

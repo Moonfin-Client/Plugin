@@ -24,15 +24,10 @@ import (
 // take one of the plugin's 256 keys however many there are.
 const (
 	keyThemes = "s/themes"
-	// maxThemeBytes is the Jellyfin plugin's limit for one theme's JSON.
-	maxThemeBytes = 256 << 10
 	// maxThemes leaves room under the key's limit, and keeps the list the
 	// apps download well inside Silo's 4 MiB for a plugin response.
 	maxThemes = 5
 )
-
-// reservedThemeIDs are the apps' built-in themes.
-var reservedThemeIDs = []string{"moonfin", "neon_pulse"}
 
 type themeEntry struct {
 	ID               string    `json:"id"`
@@ -108,6 +103,17 @@ func sortedThemes(items []themeEntry) []themeEntry {
 	return out
 }
 
+// servedTheme is a theme as an app gets it. Apps that read version 2 ask with
+// schemaVersion=2, and everyone else gets the version 1 copy.
+func servedTheme(r *http.Request, t json.RawMessage) json.RawMessage {
+	if queryInt(r, "schemaVersion") >= 2 {
+		return t
+	}
+	return themes.ToVersion1(t)
+}
+
+// An upload from before an id was reserved stays listed for admins to delete,
+// but apps never get it.
 func (s *Server) handleListThemes(w http.ResponseWriter, r *http.Request) {
 	set, err := s.loadThemes(r.Context())
 	if err != nil {
@@ -116,8 +122,8 @@ func (s *Server) handleListThemes(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []json.RawMessage{}
 	for _, e := range sortedThemes(set.Items) {
-		if t, ok := set.Themes[e.ID]; ok {
-			out = append(out, t)
+		if t, ok := set.Themes[e.ID]; ok && !themes.IsReserved(e.ID) {
+			out = append(out, servedTheme(r, t))
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -129,12 +135,13 @@ func (s *Server) handleGetTheme(w http.ResponseWriter, r *http.Request) {
 		storageFailed(w, r, err)
 		return
 	}
-	t, ok := set.Themes[strings.ToLower(strings.TrimSpace(r.PathValue("themeId")))]
-	if !ok {
+	id := strings.ToLower(strings.TrimSpace(r.PathValue("themeId")))
+	t, ok := set.Themes[id]
+	if !ok || themes.IsReserved(id) {
 		writeJSON(w, http.StatusNotFound, M{"error": "Theme not found"})
 		return
 	}
-	writeJSON(w, http.StatusOK, t)
+	writeJSON(w, http.StatusOK, servedTheme(r, t))
 }
 
 func (s *Server) handleAdminThemes(w http.ResponseWriter, r *http.Request) {
@@ -151,29 +158,15 @@ func themeRejected(w http.ResponseWriter, errs ...string) {
 }
 
 func (s *Server) handleUploadTheme(w http.ResponseWriter, r *http.Request) {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxThemeBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(r.Body, themes.MaxBytes+1))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "The theme couldn't be read")
+		themeRejected(w, "The theme couldn't be read.")
 		return
 	}
 	raw = bytes.TrimSpace(raw)
-	if len(raw) > maxThemeBytes {
-		themeRejected(w, fmt.Sprintf("Theme JSON exceeds max size (%d bytes).", maxThemeBytes))
-		return
-	}
-	var theme M
-	if json.Unmarshal(raw, &theme) != nil || theme == nil {
-		writeJSON(w, http.StatusBadRequest, M{"error": "Theme payload must be a JSON object.",
-			"errors": []string{"Theme payload must be a JSON object."}})
-		return
-	}
-	id, name, errs := themes.Validate(theme)
-	switch {
-	case len(errs) > 0:
+	id, name, errs, warns := themes.ValidateBytes(raw)
+	if len(errs) > 0 {
 		themeRejected(w, errs...)
-		return
-	case slices.Contains(reservedThemeIDs, id):
-		themeRejected(w, "id conflicts with a protected built-in theme.")
 		return
 	}
 
@@ -210,7 +203,8 @@ func (s *Server) handleUploadTheme(w http.ResponseWriter, r *http.Request) {
 		storageFailed(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, M{"success": true, "item": entry})
+	s.notifyAll(M{"type": "themesChanged"})
+	writeJSON(w, http.StatusOK, M{"success": true, "item": entry, "warnings": warns})
 }
 
 func (s *Server) handleDeleteTheme(w http.ResponseWriter, r *http.Request) {
@@ -234,5 +228,6 @@ func (s *Server) handleDeleteTheme(w http.ResponseWriter, r *http.Request) {
 		storageFailed(w, r, err)
 		return
 	}
+	s.notifyAll(M{"type": "themesChanged"})
 	writeJSON(w, http.StatusOK, M{"success": true})
 }

@@ -113,16 +113,30 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request) {
 // notifyUser sends an event to the account's open settings streams. A stream
 // that has fallen too far behind misses it.
 func (s *Server) notifyUser(userID int, event any) {
+	s.notifyWhere(event, func(id int) bool { return id == userID })
+}
+
+// notifyAll sends an event to every open settings stream.
+func (s *Server) notifyAll(event any) {
+	s.notifyWhere(event, func(int) bool { return true })
+}
+
+func (s *Server) notifyWhere(event any, wanted func(userID int) bool) {
 	payload, err := json.Marshal(event)
 	if err != nil {
 		return
 	}
 	s.notify.mu.Lock()
 	defer s.notify.mu.Unlock()
-	for events := range s.notify.streams[userID] {
-		select {
-		case events <- payload:
-		default:
+	for userID, streams := range s.notify.streams {
+		if !wanted(userID) {
+			continue
+		}
+		for events := range streams {
+			select {
+			case events <- payload:
+			default:
+			}
 		}
 	}
 }

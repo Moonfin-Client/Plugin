@@ -361,6 +361,13 @@ public class MoonfinSettingsProfile
     [JsonPropertyName("modernCardsOnMyMediaRow")]
     public bool? ModernCardsOnMyMediaRow { get; set; }
 
+    /// <summary>
+    /// Each Home row's own type, details and image type, as a JSON string keyed by "all" and the
+    /// row names. The clients still send homeRowsStyle and the other old fields for older clients.
+    /// </summary>
+    [JsonPropertyName("homeRowTypes")]
+    public string? HomeRowTypes { get; set; }
+
     [JsonPropertyName("modernHomeRowsPadding")]
     public int? ModernHomeRowsPadding { get; set; }
 
@@ -625,6 +632,12 @@ public class MoonfinSettingsProfile
 
     [JsonPropertyName("preferExternalSubtitles")]
     public bool? PreferExternalSubtitles { get; set; }
+
+    [JsonPropertyName("quickSubtitleToggle")]
+    public bool? QuickSubtitleToggle { get; set; }
+
+    [JsonPropertyName("quickSubtitleToggleToast")]
+    public bool? QuickSubtitleToggleToast { get; set; }
 
     [JsonPropertyName("subtitlesUseEmbeddedStyles")]
     public bool? SubtitlesUseEmbeddedStyles { get; set; }

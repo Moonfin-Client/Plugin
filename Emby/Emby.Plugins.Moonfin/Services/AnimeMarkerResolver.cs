@@ -339,6 +339,17 @@ namespace Emby.Plugins.Moonfin.Services
             return TrustsSelectedLibraries || LooksLikeAnime(item);
         }
 
+        /// <summary>
+        /// True when no libraries are selected, or the item sits in one of them. A series
+        /// outside the selection gets no markers at all, so a library of Japanese dramas or
+        /// any other show the admin left out is never matched against the site.
+        /// </summary>
+        public bool IsInLibrarySelection(BaseItem item)
+        {
+            var libraryIds = GetSelectedLibraryFolderIds();
+            return libraryIds == null || IsInSelectedLibrary(item, libraryIds);
+        }
+
         private static bool TrustsSelectedLibraries =>
             Plugin.Instance?.Configuration?.AnimeAudioTrustSelectedLibraries == true;
 

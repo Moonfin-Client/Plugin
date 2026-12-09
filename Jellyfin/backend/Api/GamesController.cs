@@ -18,17 +18,13 @@ namespace Moonfin.Server.Api;
 /// because they are not indexed by Jellyfin as media items.
 /// </summary>
 /// <remarks>
-/// Accepted risk (M18, reviewed 2026-08-04): per-user library ACL is not enforced on the
-/// Games/Artwork endpoints in this controller. Any authenticated user can reach any game
-/// library's systems, games, ROM streams, and artwork, regardless of Jellyfin's per-user
-/// library access grants. This is pre-existing, was reviewed as part of the MAME emulator
-/// prototype branch review, and was consciously accepted rather than fixed as part of that
-/// work. Adding a new endpoint to this controller does not change the decision, but it does
-/// extend its blast radius - any addition should raise the ACL question with the repo owner
-/// rather than silently inheriting the gap.
+/// Every route with a <c>{libraryId}</c> answers 404 when the caller can't see that library in
+/// Jellyfin (<see cref="GameLibraryAccessFilter"/>), and <see cref="GetLibraries"/> lists only
+/// the libraries the caller can see.
 /// </remarks>
 [ApiController]
 [Route("Moonfin/Games")]
+[TypeFilter(typeof(GameLibraryAccessFilter))]
 public class GamesController : ControllerBase
 {
     private readonly GamesService _gamesService;
@@ -37,6 +33,7 @@ public class GamesController : ControllerBase
     private readonly GameArtworkDeliveryLimiter _artworkDeliveryLimiter;
     private readonly ArcadeCompatibilityService _arcadeCompatibility;
     private readonly RommSource _romm;
+    private readonly GameLibraryAccess _access;
 
     public GamesController(
         GamesService gamesService,
@@ -44,7 +41,8 @@ public class GamesController : ControllerBase
         GameArtworkReconciliationService artwork,
         GameArtworkDeliveryLimiter artworkDeliveryLimiter,
         ArcadeCompatibilityService arcadeCompatibility,
-        RommSource romm)
+        RommSource romm,
+        GameLibraryAccess access)
     {
         _gamesService = gamesService;
         _coresService = coresService;
@@ -52,6 +50,7 @@ public class GamesController : ControllerBase
         _artworkDeliveryLimiter = artworkDeliveryLimiter;
         _arcadeCompatibility = arcadeCompatibility;
         _romm = romm;
+        _access = access;
     }
 
     /// <summary>Diagnostic dump for troubleshooting library detection (admin only).</summary>
@@ -64,7 +63,7 @@ public class GamesController : ControllerBase
         return Ok(_gamesService.GetDiagnostics());
     }
 
-    /// <summary>Lists the libraries Moonbase treats as game (ROM) libraries.</summary>
+    /// <summary>Lists the game (ROM) libraries the caller can see.</summary>
     [HttpGet("Libraries")]
     [Authorize]
     [Produces(MediaTypeNames.Application.Json)]
@@ -76,7 +75,7 @@ public class GamesController : ControllerBase
             return Ok(Array.Empty<GameLibrary>());
         }
 
-        return Ok(_gamesService.GetGameLibraries());
+        return Ok(_access.Visible(this.GetUserIdFromClaims(), _gamesService.GetGameLibraries()));
     }
 
     /// <summary>Lists the top-level system folders inside a game library.</summary>

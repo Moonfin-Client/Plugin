@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/Moonfin-Client/Plugin/Go/internal/store"
+	"github.com/Moonfin-Client/Plugin/Go/internal/themes"
 )
 
 type fakeCatalog struct{}
@@ -472,6 +473,15 @@ func TestDetailsBlurRoundTrip(t *testing.T) {
 	if code, _ := call(t, s, userMain, "POST", "/Moonfin/Settings/detailsScreenBlur", `{"detailsScreenBlur":"lots"}`, nil); code != 400 {
 		t.Fatalf("non-numeric blur = %d", code)
 	}
+	// Smart-TV still pushes the old int field, so the string field every app syncs wins.
+	call(t, s, userMain, "POST", "/Moonfin/Settings/Profile/mobile", `{"profile":{"detailsScreenBlur":"5","detailsBackdropBlur":30}}`, nil)
+	if _, got := call(t, s, userMain, "GET", "/Moonfin/Settings/detailsScreenBlur/mobile", "", nil); got["DetailsScreenBlur"] != "5" {
+		t.Fatalf("detailsScreenBlur must win over detailsBackdropBlur: %v", got)
+	}
+	call(t, s, userMain, "POST", "/Moonfin/Settings/Profile/desktop", `{"profile":{"detailsBackdropBlur":15}}`, nil)
+	if _, got := call(t, s, userMain, "GET", "/Moonfin/Settings/detailsScreenBlur/desktop", "", nil); got["DetailsScreenBlur"] != "15" {
+		t.Fatalf("an old client's detailsBackdropBlur must still be read: %v", got)
+	}
 	if _, got := call(t, s, userMain, "GET", "/Moonfin/Settings/detailsScreenOpacity", "", nil); got["DetailsScreenOpacity"] != 90.0 {
 		t.Fatalf("default opacity = %v", got)
 	}
@@ -722,7 +732,7 @@ func TestThemes(t *testing.T) {
 	if code, _ := call(t, s, adminMain, "POST", "/Moonfin/Admin/Themes", theme(t, "moonfin", "Mine"), nil); code != 400 {
 		t.Fatal("a built-in theme id must be refused")
 	}
-	big := `{"id":"big","displayName":"` + strings.Repeat("x", maxThemeBytes) + `"}`
+	big := `{"id":"big","displayName":"` + strings.Repeat("x", themes.MaxBytes) + `"}`
 	if code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/Themes", big, nil); code != 400 || !strings.Contains(fmt.Sprint(got["errors"]), "exceeds max size") {
 		t.Fatalf("an oversized theme must say it's too big: %d %v", code, got)
 	}
@@ -763,6 +773,75 @@ func TestThemes(t *testing.T) {
 	}
 	if code, _ := call(t, s, adminMain, "DELETE", "/Moonfin/Admin/Themes/t3", "", nil); code != 404 {
 		t.Fatal("deleting a missing theme must answer 404")
+	}
+}
+
+func TestThemeVersions(t *testing.T) {
+	s := newTestServer()
+	var m map[string]any
+	_ = json.Unmarshal([]byte(theme(t, "dusk", "Dusk")), &m)
+	m["schemaVersion"], m["navSurface"], m["edgeGlow"] = 2, "glass", true
+	m["layout"] = map[string]any{"tv": map[string]any{"navbarPosition": "left"}}
+	body, _ := json.Marshal(m)
+	code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/Themes", string(body), nil)
+	if _, isList := got["warnings"].([]any); code != 200 || !isList {
+		t.Fatalf("a version 2 upload must pass and list its warnings: %d %v", code, got)
+	}
+	if code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/Themes", "{nope", nil); code != 400 || got["error"] == nil || len(got["errors"].([]any)) == 0 {
+		t.Fatalf("bad JSON must answer with error and errors: %d %v", code, got)
+	}
+
+	list := func(query map[string]any) map[string]any {
+		var out []map[string]any
+		if err := json.Unmarshal(readAll(t, serve(context.Background(), s, userMain, "GET", "/Moonfin/Themes", "", query)), &out); err != nil || len(out) != 1 {
+			t.Fatalf("themes = %v %v", out, err)
+		}
+		return out[0]
+	}
+	byID := func(query map[string]any) map[string]any {
+		_, got := call(t, s, userMain, "GET", "/Moonfin/Themes/dusk", "", query)
+		return got
+	}
+	for name, got := range map[string]map[string]any{"list": list(nil), "by id": byID(nil)} {
+		if got["schemaVersion"] != 1.0 || got["transparentNavbarSurface"] != true || got["edgeGlow"] != true || got["layout"] == nil {
+			t.Errorf("%s: a 3.1 app must get the version 1 copy with every key kept, got %v", name, got)
+		}
+	}
+	for name, got := range map[string]map[string]any{"list": list(map[string]any{"schemaVersion": 2}), "by id": byID(map[string]any{"schemaVersion": "2"})} {
+		if _, added := got["transparentNavbarSurface"]; got["schemaVersion"] != 2.0 || added {
+			t.Errorf("%s: schemaVersion=2 must get the stored file, got %v", name, got)
+		}
+	}
+}
+
+func TestReservedThemeIDs(t *testing.T) {
+	s := newTestServer()
+	for _, id := range []string{"moonfin", "neon_pulse", "glass", "8bit_hero"} {
+		if code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/Themes", theme(t, id, "Mine"), nil); code != 400 || !strings.Contains(fmt.Sprint(got["errors"]), "built-in") {
+			t.Fatalf("%s must be refused as a built-in id: %d %v", id, code, got)
+		}
+	}
+
+	// A glass theme uploaded before the id was reserved.
+	ctx := context.Background()
+	set, _ := s.loadThemes(ctx)
+	set.Items = append(set.Items, themeEntry{ID: "glass", DisplayName: "Old Glass", FileName: "glass.json"})
+	set.Themes["glass"] = json.RawMessage(theme(t, "glass", "Old Glass"))
+	if err := s.saveThemes(ctx, set); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := call(t, s, userMain, "GET", "/Moonfin/Themes/glass", "", nil); code != 404 {
+		t.Fatalf("apps must never get a theme under a reserved id, got %d", code)
+	}
+	resp := serve(ctx, s, userMain, "GET", "/Moonfin/Themes", "", nil)
+	if body := strings.TrimSpace(string(readAll(t, resp))); body != "[]" {
+		t.Fatalf("the list must leave out a reserved id, got %s", body)
+	}
+	if _, admin := call(t, s, adminMain, "GET", "/Moonfin/Admin/Themes", "", nil); len(admin["items"].([]any)) != 1 {
+		t.Fatalf("admins must still see it so they can delete it: %v", admin)
+	}
+	if code, _ := call(t, s, adminMain, "DELETE", "/Moonfin/Admin/Themes/glass", "", nil); code != 200 {
+		t.Fatalf("an old upload under a reserved id must stay deletable, got %d", code)
 	}
 }
 
@@ -911,6 +990,217 @@ func TestAdminUsersWithoutProfiles(t *testing.T) {
 	}
 }
 
+func TestUserSettingsChangesOneUserOnOneDeviceOrAll(t *testing.T) {
+	s := newTestServer()
+	for _, p := range []string{"tv", "mobile"} {
+		call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/"+p, `{"profile":{"posterSize":"small","theme":"dark"}}`, nil)
+	}
+	call(t, s, other, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"posterSize":"small"}}`, nil)
+	size := func(c caller, profile string) any {
+		_, got := call(t, s, c, "GET", "/Moonfin/Settings/Resolved/"+profile, "", nil)
+		return got["posterSize"]
+	}
+	post := func(body string) int {
+		code, _ := call(t, s, adminMain, "POST", "/Moonfin/Admin/UserSettings", body, nil)
+		return code
+	}
+
+	if code := post(`{"userId":"3~31","profile":"tv","set":{"posterSize":"grandparents"}}`); code != 200 {
+		t.Fatalf("one device = %d", code)
+	}
+	if size(userKids, "tv") != "grandparents" || size(userKids, "mobile") != "small" || size(other, "tv") != "small" {
+		t.Fatal("a device change must reach only that user's device")
+	}
+	if code := post(`{"userId":"3~31","profile":"global","set":{"posterSize":"large"}}`); code != 200 {
+		t.Fatalf("all devices = %d", code)
+	}
+	for _, p := range []string{"tv", "mobile", "desktop"} {
+		if size(userKids, p) != "large" {
+			t.Errorf("a global change must reach %s, got %v", p, size(userKids, p))
+		}
+	}
+	if code := post(`{"userId":"3~31","profile":"tv","unset":["posterSize"],"set":{"theme":"light"}}`); code != 200 {
+		t.Fatalf("unset = %d", code)
+	}
+	if code := post(`{"userId":"3~31","profile":"global","unset":["posterSize"]}`); code != 200 || size(userKids, "mobile") != nil {
+		t.Fatalf("unset everywhere = %d %v", code, size(userKids, "mobile"))
+	}
+	for _, body := range []string{`{}`, `{"userId":"3~31","profile":"phone","set":{"a":1}}`, `{"userId":"3~31","profile":"tv"}`, `{"userId":"3~31","profile":"tv","set":{"tmdbApiKey":"x"}}`} {
+		if code := post(body); code != 400 {
+			t.Errorf("%s must be refused, got %d", body, code)
+		}
+	}
+	if code, _ := call(t, s, userMain, "POST", "/Moonfin/Admin/UserSettings", `{}`, nil); code != 403 {
+		t.Errorf("a user must not change settings for others, got %d", code)
+	}
+}
+
+func TestTailoredSettingsSurviveApplyDefaults(t *testing.T) {
+	s := newTestServer()
+	for _, p := range []string{"tv", "mobile"} {
+		call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/"+p, `{"profile":{"posterSize":"small","clockBehavior":"always"}}`, nil)
+	}
+	saveConfig(t, s, map[string]any{"DefaultUserSettings": map[string]any{"posterSize": "large", "clockBehavior": "never"}})
+	admin := func(path, body string) map[string]any {
+		code, got := call(t, s, adminMain, "POST", path, body, nil)
+		if code != 200 {
+			t.Fatalf("%s %s = %d %v", path, body, code, got)
+		}
+		return got
+	}
+	resolved := func(profile string) map[string]any {
+		_, got := call(t, s, userKids, "GET", "/Moonfin/Settings/Resolved/"+profile, "", nil)
+		return got
+	}
+	tailored := func() any {
+		_, env := call(t, s, userKids, "GET", "/Moonfin/Settings", "", nil)
+		return env["tailoredSettings"]
+	}
+
+	// Large is everyone's default, so only extraLarge on TV is tailored.
+	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","set":{"posterSize":"extraLarge"}}`)
+	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"mobile","set":{"posterSize":"large"}}`)
+	if got := tailored(); !reflect.DeepEqual(got, map[string]any{"tv": []any{"posterSize"}}) {
+		t.Fatalf("tailored = %v", got)
+	}
+	// The app saving its whole file keeps the marks.
+	call(t, s, userKids, "POST", "/Moonfin/Settings", `{"settings":{"tv":{"posterSize":"extraLarge"}},"mergeMode":"replace"}`, nil)
+	if tailored() == nil {
+		t.Fatal("a whole-file save from the app must keep the tailored settings")
+	}
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"posterSize":"extraLarge","clockBehavior":"always"}}`, nil)
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/mobile", `{"profile":{"posterSize":"small"}}`, nil)
+
+	admin("/Moonfin/Admin/ApplyDefaults", `{}`)
+	if tv := resolved("tv"); tv["posterSize"] != "extraLarge" || tv["clockBehavior"] != "never" {
+		t.Errorf("merge must keep the tailored setting and push the rest: %v %v", tv["posterSize"], tv["clockBehavior"])
+	}
+	if m := resolved("mobile"); m["posterSize"] != "large" {
+		t.Errorf("a setting that isn't tailored gets the default: %v", m["posterSize"])
+	}
+	// Back to everyone's value, or Not set, it's an ordinary setting again.
+	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","set":{"posterSize":"large"}}`)
+	if tailored() != nil {
+		t.Errorf("a value matching the default must clear the mark: %v", tailored())
+	}
+
+	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","set":{"posterSize":"extraLarge"}}`)
+	admin("/Moonfin/Admin/ApplyDefaults", `{"overwrite":true}`)
+	if tv := resolved("tv"); tv["posterSize"] != "large" || tailored() != nil {
+		t.Errorf("a full reset must drop tailored settings: %v %v", tv["posterSize"], tailored())
+	}
+}
+
+func TestTailoredMarksFollowTheValues(t *testing.T) {
+	s := newTestServer()
+	for _, p := range []string{"tv", "mobile"} {
+		call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/"+p, `{"profile":{"posterSize":"small"}}`, nil)
+	}
+	admin := func(body string) {
+		if code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/UserSettings", body, nil); code != 200 {
+			t.Fatalf("%s = %d %v", body, code, got)
+		}
+	}
+	tailored := func() any {
+		_, env := call(t, s, userKids, "GET", "/Moonfin/Settings", "", nil)
+		return env["tailoredSettings"]
+	}
+	admin(`{"userId":"3~31","profile":"global","set":{"clockBehavior":"inMenus"}}`)
+	// The app saves its whole file without the mobile profile: its marks go with it.
+	call(t, s, userKids, "POST", "/Moonfin/Settings", `{"settings":{"tv":{"clockBehavior":"inMenus"}},"mergeMode":"replace"}`, nil)
+	if got := tailored(); !reflect.DeepEqual(got, map[string]any{"tv": []any{"clockBehavior"}}) {
+		t.Fatalf("marks after a whole-file save = %v", got)
+	}
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/mobile", `{"profile":{"clockBehavior":"always"}}`, nil)
+	admin(`{"userId":"3~31","profile":"global","unset":["clockBehavior"]}`)
+	if got := tailored(); got != nil {
+		t.Fatalf("Not set on all devices must clear every mark: %v", got)
+	}
+	// One key both set and unset is refused, whatever its casing.
+	if code, _ := call(t, s, adminMain, "POST", "/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"global","set":{"posterSize":"extraLarge"},"unset":["PosterSize"]}`, nil); code != 400 {
+		t.Errorf("set and unset of one key = %d, want 400", code)
+	}
+}
+
+// A copied value is the other user's, so Apply Defaults no longer leaves it alone.
+func TestCopySettingsEndsTailoring(t *testing.T) {
+	s := newTestServer()
+	call(t, s, adminMain, "POST", "/Moonfin/Settings/Profile/global", `{"profile":{"clockBehavior":"always"}}`, nil)
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/global", `{"profile":{"posterSize":"small"}}`, nil)
+	if code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"global","set":{"clockBehavior":"inMenus","posterSize":"large"}}`, nil); code != 200 {
+		t.Fatalf("tailor = %d %v", code, got)
+	}
+	if code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/CopySettings", `{"fromUserId":"2~20","toUserIds":["3~31"],"profiles":["global"],"keys":["clockBehavior"]}`, nil); code != 200 {
+		t.Fatalf("copy = %d %v", code, got)
+	}
+	_, env := call(t, s, userKids, "GET", "/Moonfin/Settings", "", nil)
+	if got := env["global"].(map[string]any)["clockBehavior"]; got != "always" {
+		t.Fatalf("copied clockBehavior = %v", got)
+	}
+	if want := map[string]any{"global": []any{"posterSize"}}; !reflect.DeepEqual(env["tailoredSettings"], want) {
+		t.Fatalf("marks after the copy = %v, want %v", env["tailoredSettings"], want)
+	}
+}
+
+func TestTailoredReviewCases(t *testing.T) {
+	s := newTestServer()
+	saveConfig(t, s, map[string]any{"DefaultUserSettings": map[string]any{
+		"posterSize": "large", "homeSections": []any{"resume"}, "homeRowOrder": []any{"resume"}}})
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"posterSize":"small"}}`, nil)
+	admin := func(path, body string) map[string]any {
+		code, got := call(t, s, adminMain, "POST", path, body, nil)
+		if code != 200 {
+			t.Fatalf("%s %s = %d %v", path, body, code, got)
+		}
+		return got
+	}
+	resolved := func(profile string) map[string]any {
+		_, got := call(t, s, userKids, "GET", "/Moonfin/Settings/Resolved/"+profile, "", nil)
+		return got
+	}
+
+	// All devices: protects a device profile that appears later.
+	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"global","set":{"posterSize":"extraLarge"}}`)
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/desktop", `{"profile":{"posterSize":"extraLarge"}}`, nil)
+	admin("/Moonfin/Admin/ApplyDefaults", `{}`)
+	if got := resolved("desktop")["posterSize"]; got != "extraLarge" {
+		t.Errorf("a setting tailored for all devices must hold on a new device: %v", got)
+	}
+
+	// The home layout moves as a whole: a tailored homeSections keeps its order too.
+	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","set":{"homeSections":["nextup"],"homeRowOrder":["resume"]}}`)
+	admin("/Moonfin/Admin/ApplyDefaults", `{}`)
+	if got := resolved("tv")["homeSections"]; !reflect.DeepEqual(got, []any{"nextup"}) {
+		t.Errorf("Apply Defaults must keep a tailored home layout: %v", got)
+	}
+
+	// A deleted profile takes its marks with it.
+	call(t, s, userKids, "DELETE", "/Moonfin/Settings/Profile/tv", "", nil)
+	_, env := call(t, s, userKids, "GET", "/Moonfin/Settings", "", nil)
+	if marks, _ := env["tailoredSettings"].(map[string]any); marks["tv"] != nil {
+		t.Errorf("marks of a deleted profile must go: %v", marks)
+	}
+
+	// A full reset repairs settings that don't decode instead of failing on them.
+	key := settingsKey(Identity{UserID: 3, ProfileID: "31"})
+	if err := s.kv.Put(context.Background(), key, []byte("{not json")); err != nil {
+		t.Fatal(err)
+	}
+	if got := admin("/Moonfin/Admin/ApplyDefaults", `{"overwrite":true}`); got["usersAffected"] == 0.0 {
+		t.Errorf("a reset must rewrite unreadable settings: %v", got)
+	}
+	if got := resolved("tv")["posterSize"]; got != "large" {
+		t.Errorf("after the reset: %v", got)
+	}
+
+	// Not set matches keys the way set does.
+	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","set":{"posterSize":"small"}}`)
+	admin("/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","unset":["PosterSize"]}`)
+	if got := resolved("tv")["posterSize"]; got != "large" {
+		t.Errorf("unset PosterSize must clear posterSize: %v", got)
+	}
+}
+
 func TestApplyDefaultsPicksProfilesTargetsAndKeys(t *testing.T) {
 	s := newTestServer()
 	call(t, s, userMain, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"clockBehavior":"inMenus"}}`, nil)
@@ -1024,5 +1314,88 @@ func TestPingCarriesADevicesDefaults(t *testing.T) {
 	_, shared := call(t, s, userMain, "GET", "/Moonfin/Ping", "", nil)
 	if !reflect.DeepEqual(tv["defaultSettings"], map[string]any{"a": 2.0, "b": 1.0}) || shared["defaultSettings"].(map[string]any)["a"] != 1.0 {
 		t.Fatalf("ping must lay the device's defaults over the shared ones: tv %v shared %v", tv["defaultSettings"], shared["defaultSettings"])
+	}
+}
+
+// The user changing a tailored setting in the app takes it back: the mark goes,
+// and a change synced to Global reaches every device.
+func TestAppChangeEndsTheTailoring(t *testing.T) {
+	s := newTestServer()
+	saveConfig(t, s, map[string]any{"DefaultUserSettings": map[string]any{"focusColor": "blue"}})
+	for _, p := range []string{"tv", "mobile"} {
+		call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/"+p, `{"profile":{"focusColor":"eightBitGold"}}`, nil)
+	}
+	admin := func(body string) {
+		if code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/UserSettings", body, nil); code != 200 {
+			t.Fatalf("%s = %d %v", body, code, got)
+		}
+	}
+	tailored := func() any {
+		_, env := call(t, s, userKids, "GET", "/Moonfin/Settings", "", nil)
+		return env["tailoredSettings"]
+	}
+	focus := func(profile string) any {
+		_, got := call(t, s, userKids, "GET", "/Moonfin/Settings/Resolved/"+profile, "", nil)
+		return got["focusColor"]
+	}
+
+	admin(`{"userId":"3~31","profile":"global","set":{"focusColor":"charcoal"}}`)
+	// Unchanged values in the app's push don't count.
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/global", `{"profile":{"focusColor":"charcoal"}}`, nil)
+	if tailored() == nil {
+		t.Fatal("a push with the tailored value unchanged must keep the mark")
+	}
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/global", `{"profile":{"focusColor":"indigo"}}`, nil)
+	if got := tailored(); got != nil {
+		t.Errorf("marks after the user changed it on Global = %v", got)
+	}
+	for _, p := range []string{"global", "tv", "mobile"} {
+		if got := focus(p); got != "indigo" {
+			t.Errorf("%s focus = %v, want the user's indigo", p, got)
+		}
+	}
+
+	admin(`{"userId":"3~31","profile":"tv","set":{"focusColor":"charcoal"}}`)
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"focusColor":"teal"}}`, nil)
+	if got := tailored(); got != nil {
+		t.Errorf("marks after the user changed it on TV = %v", got)
+	}
+	if got := focus("tv"); got != "teal" {
+		t.Errorf("tv focus = %v, want teal", got)
+	}
+
+	marks := func() map[string]any {
+		got, _ := tailored().(map[string]any)
+		return got
+	}
+	// Tailored for all devices, changed on TV: only TV is the user's again. Apply Defaults then
+	// reaches TV, while Global, mobile and a device that appears later keep the admin's value.
+	admin(`{"userId":"3~31","profile":"global","set":{"focusColor":"charcoal"}}`)
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/tv", `{"profile":{"focusColor":"indigo"}}`, nil)
+	if got := marks(); !reflect.DeepEqual(got, map[string]any{"global": []any{"focusColor"}, "mobile": []any{"focusColor"}}) {
+		t.Errorf("marks after a TV change of an all-devices setting = %v", got)
+	}
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/desktop", `{"profile":{"clockBehavior":"always"}}`, nil)
+	if code, got := call(t, s, adminMain, "POST", "/Moonfin/Admin/ApplyDefaults", `{}`, nil); code != 200 {
+		t.Fatalf("apply = %d %v", code, got)
+	}
+	for p, want := range map[string]string{"tv": "blue", "global": "charcoal", "mobile": "charcoal", "desktop": "charcoal"} {
+		if got := focus(p); got != want {
+			t.Errorf("%s focus after Apply Defaults = %v, want %s", p, got, want)
+		}
+	}
+
+	// A value tailored for TV alone survives the user's Global change.
+	admin(`{"userId":"3~31","profile":"global","set":{"focusColor":"charcoal"}}`)
+	admin(`{"userId":"3~31","profile":"tv","set":{"focusColor":"teal"}}`)
+	call(t, s, userKids, "POST", "/Moonfin/Settings/Profile/global", `{"profile":{"focusColor":"indigo"}}`, nil)
+	if got := focus("tv"); got != "teal" {
+		t.Errorf("tv focus after a Global change = %v, want the admin's TV-only teal", got)
+	}
+	if got := focus("mobile"); got != "indigo" {
+		t.Errorf("mobile focus after a Global change = %v, want indigo", got)
+	}
+	if got := marks(); !reflect.DeepEqual(got, map[string]any{"tv": []any{"focusColor"}}) {
+		t.Errorf("marks after a Global change = %v", got)
 	}
 }
