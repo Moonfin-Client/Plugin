@@ -374,13 +374,20 @@ public sealed class RommStreamingTests : IDisposable
     }
 
     [Fact]
-    public async Task StillAcceptsASessionIdWithoutAClaimStamp()
+    public async Task RefusesASessionIdWithoutAClaimStamp()
     {
         Link();
-        var legacy = RommStreaming.EncodeSessionId(User, "psx");
+        var streaming = Streaming();
+        await streaming.StartAsync(User, Game, Psx, CancellationToken.None);
+        // An id with no stamp names no claim; ending it would save and stop whatever game the
+        // user is now playing on the platform.
+        var unstamped = Convert.ToBase64String(Encoding.UTF8.GetBytes("psx\n" + User.ToString("N")))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-        Assert.Equal("starting", (await Streaming().StatusAsync(User, Psx, legacy, CancellationToken.None)).State);
-        Assert.Equal(string.Empty, _romm.SessionQueries.Single());
+        var refused = await Assert.ThrowsAsync<RommStreamException>(() => streaming.ExitAsync(User, Psx, unstamped, CancellationToken.None));
+
+        Assert.Equal(400, refused.StatusCode);
+        Assert.Equal(0, _romm.Exits);
     }
 
     [Fact]
