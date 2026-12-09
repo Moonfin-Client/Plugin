@@ -54,6 +54,8 @@ public sealed class RommFavorites
         HashSet<int> ids;
         try
         {
+            // The captured link's own token: ForUser falls back to the admin's source once a link
+            // is gone, and an unlink mid-lookup must not show the admin's favorites as the user's.
             var client = ClientFor(token);
             if (client == null)
             {
