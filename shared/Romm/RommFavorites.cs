@@ -54,11 +54,15 @@ public sealed class RommFavorites
         HashSet<int> ids;
         try
         {
-            var client = _source.ForUser(userId).CreateClient();
-            if (client == null)
+            // The captured link's own token: ForUser falls back to the admin's source once a link
+            // is gone, and an unlink mid-lookup must not show the admin's favorites as the user's.
+            var baseUrl = _source.Settings?.BaseUrl;
+            if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(baseUrl))
             {
                 return new HashSet<int>();
             }
+
+            var client = _source.ClientFor(baseUrl, token);
 
             ids = (await client.FavoriteRomIdsAsync(cancellationToken).ConfigureAwait(false)).ToHashSet();
         }
