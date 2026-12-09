@@ -76,6 +76,13 @@ public sealed class RommStreamingTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadsNoResumeForAUserWhoIsNotLinked()
+    {
+        // An unlink between the offer and the resume lookup must not fail the game's page.
+        Assert.False(await Streaming().HasResumeAsync(User, Game.Id, Psx, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task OffersNoLinkForAGameWhosePlatformDoesNotStream()
     {
         // Linking can't make a SNES game stream when RomM only streams PlayStation.

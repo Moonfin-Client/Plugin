@@ -201,7 +201,17 @@ public sealed class RommStreaming
     /// </summary>
     public async Task<bool> HasResumeAsync(Guid userId, int romId, RommPlatform platform, CancellationToken cancellationToken)
     {
-        var client = ClientFor(userId);
+        RommClient client;
+        try
+        {
+            client = ClientFor(userId);
+        }
+        catch (RommStreamException)
+        {
+            // Unlinked since the offer was read: no progress to show, and the page still loads.
+            return false;
+        }
+
         if (await ResumableStateIdAsync(client, romId, cancellationToken).ConfigureAwait(false) != null)
         {
             return true;
