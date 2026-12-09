@@ -97,8 +97,12 @@ public sealed class RommStreamException : Exception
 /// </summary>
 public sealed class RommStreaming
 {
-    /// <summary>The first RomM release with the claim, status and heartbeat API used here.</summary>
-    public static readonly Version MinimumVersion = new Version(5, 3, 0);
+    /// <summary>
+    /// The first RomM release whose session status carries the room's <c>host</c>. 5.3.0 has the
+    /// claim, status and heartbeat API, but sends the room URL only over its socket, so a session
+    /// polled here would never leave "starting".
+    /// </summary>
+    public static readonly Version MinimumVersion = new Version(5, 4, 0);
 
     private static readonly TimeSpan ConfigLifetime = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan VersionLifetime = TimeSpan.FromMinutes(10);
