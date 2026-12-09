@@ -119,6 +119,7 @@ namespace Emby.Plugins.Moonfin.Api
 
         public async Task<object> Get(GetFavoriteGamesRequest request)
         {
+            if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var games = Games();
             var artwork = Artwork();
             if (!GamesEnabled() || games == null || artwork == null) return Json(Array.Empty<object>());
