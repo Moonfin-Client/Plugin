@@ -377,16 +377,15 @@ public sealed class RommStreaming
     /// <summary>RomM's own bound on a claim stamp.</summary>
     private const int MaxClaimedAtLength = 64;
 
-    internal static string EncodeSessionId(Guid userId, string platform, string? claimedAt = null) =>
+    internal static string EncodeSessionId(Guid userId, string platform, string claimedAt) =>
         Convert.ToBase64String(Encoding.UTF8.GetBytes(
-                platform + "\n" + userId.ToString("N") + (string.IsNullOrEmpty(claimedAt) ? string.Empty : "\n" + claimedAt)))
+                platform + "\n" + userId.ToString("N") + "\n" + claimedAt))
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     /// <summary>
     /// A session id names its platform and the user it was issued to, so a caller can't poll or
     /// end a game on another platform, or another user's session. It also carries the claim's
     /// stamp, so RomM ignores a late call for a game the user has since replaced with another.
-    /// An id without a stamp (issued before this) still works, unbound.
     /// </summary>
     internal static StreamSessionId DecodeSessionId(string? sessionId, RommPlatform platform, Guid userId)
     {
@@ -406,20 +405,22 @@ public sealed class RommStreaming
         {
         }
 
-        if (parts == null || parts.Length < 2 || parts.Length > 3 ||
+        // The claim stamp is required: without it, a late call would act on whatever game
+        // the user started next on the same platform.
+        if (parts == null || parts.Length != 3 ||
             !string.Equals(parts[0], platform.Slug, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(parts[1], userId.ToString("N"), StringComparison.OrdinalIgnoreCase) ||
-            (parts.Length == 3 && (parts[2].Length == 0 || parts[2].Length > MaxClaimedAtLength)))
+            parts[2].Length == 0 || parts[2].Length > MaxClaimedAtLength)
         {
             throw new RommStreamException(400, "unavailable");
         }
 
-        return new StreamSessionId(parts[0], parts.Length == 3 ? parts[2] : null);
+        return new StreamSessionId(parts[0], parts[2]);
     }
 
     internal readonly struct StreamSessionId
     {
-        public StreamSessionId(string platform, string? claimedAt)
+        public StreamSessionId(string platform, string claimedAt)
         {
             Platform = platform;
             ClaimedAt = claimedAt;
@@ -427,7 +428,7 @@ public sealed class RommStreaming
 
         public string Platform { get; }
 
-        public string? ClaimedAt { get; }
+        public string ClaimedAt { get; }
     }
 
     private async Task<RommStreamState> SessionCallAsync(
