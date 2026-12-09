@@ -171,6 +171,7 @@ namespace Emby.Plugins.Moonfin.Api
         /// <summary>Sets or clears the current user's RomM favorite for a game.</summary>
         public async Task<object> Put(PutGameFavoriteRequest request)
         {
+            if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var games = Games();
             if (!GamesEnabled() || games == null) return NotFound();
             var userId = UserId();
