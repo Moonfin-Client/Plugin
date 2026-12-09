@@ -58,6 +58,27 @@ public sealed class RommFavoritesTests : IDisposable
     }
 
     [Fact]
+    public async Task RelinkingToAnotherAccountReadsItsFavoritesAtOnce()
+    {
+        // Reported on #445: unlink, then link the same user to another RomM account inside the
+        // 30-second window, and the games page must not keep showing the first account's list.
+        Link();
+        var source = Source();
+        var favorites = new RommFavorites(source, () => _now);
+        await favorites.IdsAsync(User, CancellationToken.None);
+        Assert.Equal("Bearer rmm_user", _romm.LastAuthorization);
+
+        source.Accounts!.Unlink(User);
+        await source.Accounts.StartLinkAsync(User, CancellationToken.None);
+        Assert.True((await source.Accounts.StatusAsync(User, CancellationToken.None)).Linked);
+        _now = _now.AddSeconds(5);
+        await favorites.IdsAsync(User, CancellationToken.None);
+
+        Assert.Equal(2, _romm.Calls);
+        Assert.Equal("Bearer rmm_other", _romm.LastAuthorization);
+    }
+
+    [Fact]
     public async Task ReadsNothingWithoutALink()
     {
         var favorites = Favorites();
@@ -120,15 +141,14 @@ public sealed class RommFavoritesTests : IDisposable
         Assert.Equal(new[] { 7, 8 }, (await favorites.IdsAsync(User, CancellationToken.None)).OrderBy(id => id));
     }
 
-    private RommFavorites Favorites()
-    {
-        var source = new RommSource(
+    private RommFavorites Favorites() => new RommFavorites(Source(), () => _now);
+
+    private RommSource Source() =>
+        new RommSource(
             () => RommSettings.From(BaseUrl, "rmm_admin", LibraryId),
             () => new HttpClient(_romm),
             RommTestRules.Rules,
             accountsFolder: _folder);
-        return new RommFavorites(source, () => _now);
-    }
 
     private void Link()
     {
@@ -156,8 +176,22 @@ public sealed class RommFavoritesTests : IDisposable
 
         public string? LastAuthorization { get; private set; }
 
+        /// <summary>The token RomM's device flow hands out when the user approves a new link.</summary>
+        public string LinkToken { get; set; } = "rmm_other";
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            // RomM's device flow, so a test can link again; it isn't a favorites read.
+            switch (request.RequestUri!.AbsolutePath)
+            {
+                case "/api/auth/device/init":
+                    return Json("""{ "device_code": "dev", "user_code": "ABCD1234", "verification_path": "/pair/device", "verification_path_complete": "/pair/device?code=ABCD1234", "expires_in": 600, "interval": 5 }""");
+                case "/api/auth/device/token":
+                    return Json($$"""{ "access_token": "{{LinkToken}}", "device_id": "d1", "scopes": ["roms.read"] }""");
+                case "/api/users/me":
+                    return Json("""{ "username": "other" }""");
+            }
+
             Calls++;
             LastQuery = request.RequestUri!.Query;
             LastAuthorization = request.Headers.Authorization?.ToString();
@@ -173,10 +207,13 @@ public sealed class RommFavoritesTests : IDisposable
                     : BrokenPage
                         ? """[]"""
                         : """{ "items": [{ "id": 7 }, { "id": 8 }] }""";
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            return Json(body);
+        }
+
+        private static Task<HttpResponseMessage> Json(string body) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(body, Encoding.UTF8, "application/json"),
             });
-        }
     }
 }
