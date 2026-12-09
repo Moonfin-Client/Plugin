@@ -134,6 +134,12 @@ public static class RommParser
         Phase = Text(root, "extraction_phase"),
     };
 
+    /// <summary>RomM's <c>released</c> on save-and-exit; an answer without one counts as released.</summary>
+    public static bool ParseStreamReleased(JsonElement root) =>
+        root.ValueKind != JsonValueKind.Object ||
+        !root.TryGetProperty("released", out var released) ||
+        released.ValueKind != JsonValueKind.False;
+
     public static List<RommGame> ParseRoms(
         JsonElement items,
         IReadOnlyDictionary<int, RommPlatform> platforms,
