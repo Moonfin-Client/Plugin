@@ -13,14 +13,15 @@ namespace Moonfin.Server.Services;
 
 /// <summary>
 /// Feeds the shared smart search engine from this Jellyfin library: movies, shows, the people
-/// credited on them, music artists and albums, and books.
+/// credited on them, music artists and albums, books and, when turned on, episodes.
 /// </summary>
 public class SmartSearchService
 {
     private const int PageSize = 1000;
 
-    // GetPeople returns List on 10.10 and IReadOnlyList from 10.11, so it's bound by name.
+    // GetPeople and GetItemIds return List on 10.10 and IReadOnlyList from 10.11, so they're bound by name.
     private static readonly MethodInfo? _getPeople = typeof(ILibraryManager).GetMethod("GetPeople", [typeof(BaseItem)]);
+    private static readonly MethodInfo? _getItemIds = typeof(ILibraryManager).GetMethod("GetItemIds", [typeof(InternalItemsQuery)]);
 
     private readonly ILibraryManager _libraryManager;
     private readonly GamesService _games;
@@ -62,8 +63,14 @@ public class SmartSearchService
             var started = DateTime.UtcNow;
             var library = CollectLibrary(cancellationToken);
             var items = library.Build(Engine.KnownFor);
-            Engine.RebuildLibrary(items, new Progress<double>(p => progress.Report(5 + 45 * p)), cancellationToken);
-            _logger.LogInformation("Smart search: library index has {Count} entries ({Seconds:F0}s)", items.Count, (DateTime.UtcNow - started).TotalSeconds);
+            var collected = DateTime.UtcNow;
+            var counts = Engine.RebuildLibrary(items, new Progress<double>(p => progress.Report(5 + 45 * p)), cancellationToken);
+            _logger.LogInformation(
+                "Smart search: library index has {Count} entries ({ReadSeconds:F0}s reading the library, {EmbedSeconds:F0}s embedding): {Counts:l}",
+                items.Count,
+                (collected - started).TotalSeconds,
+                (DateTime.UtcNow - collected).TotalSeconds,
+                counts);
             progress.Report(50);
 
             var apiKey = MoonfinPlugin.Instance?.Configuration?.TmdbApiKey;
@@ -74,12 +81,14 @@ public class SmartSearchService
             else
             {
                 started = DateTime.UtcNow;
-                await Engine.RebuildCatalogAsync(http, apiKey, new Progress<double>(p => progress.Report(50 + 45 * p)), cancellationToken).ConfigureAwait(false);
-                _logger.LogInformation("Smart search: catalog index has {Count} titles ({Seconds:F0}s)", Engine.CatalogCount, (DateTime.UtcNow - started).TotalSeconds);
+                counts = await Engine.RebuildCatalogAsync(http, apiKey, new Progress<double>(p => progress.Report(50 + 45 * p)), cancellationToken).ConfigureAwait(false);
+                _logger.LogInformation("Smart search: catalog index has {Count} titles ({Seconds:F0}s): {Counts:l}", Engine.CatalogCount, (DateTime.UtcNow - started).TotalSeconds, counts);
 
                 // People's texts name what the catalog says they're known for, so they're redone
                 // against the fresh catalog. Unchanged entries keep their vectors, so this is quick.
-                Engine.RebuildLibrary(library.Build(Engine.KnownFor), null, cancellationToken);
+                started = DateTime.UtcNow;
+                counts = Engine.RebuildLibrary(library.Build(Engine.KnownFor), null, cancellationToken);
+                _logger.LogInformation("Smart search: people redone against the fresh catalog ({Seconds:F0}s): {Counts:l}", (DateTime.UtcNow - started).TotalSeconds, counts);
             }
 
             progress.Report(100);
@@ -110,6 +119,22 @@ public class SmartSearchService
     {
         var library = new SmartLibrary();
         var gameRoots = _games.GetGameLibraries().SelectMany(l => l.Locations).ToList();
+        var peopleFailures = 0;
+        (BaseItem Item, Exception Error)? firstPeopleFailure = null;
+        IReadOnlyList<PersonInfo> People(BaseItem item)
+        {
+            try
+            {
+                return GetPeople(item);
+            }
+            catch (Exception ex)
+            {
+                peopleFailures++;
+                firstPeopleFailure ??= (item, ex.InnerException ?? ex);
+                return Array.Empty<PersonInfo>();
+            }
+        }
+
         foreach (var item in Page([BaseItemKind.Movie, BaseItemKind.Series], cancellationToken))
         {
             // ROMs in a game library are stored as movies, but they aren't something to watch.
@@ -118,7 +143,7 @@ public class SmartSearchService
                 continue;
             }
 
-            var people = GetPeople(item);
+            var people = People(item);
             library.AddTitle(
                 item.Id.ToString("N"),
                 item is Series,
@@ -148,49 +173,56 @@ public class SmartSearchService
         // books themselves already come through as albums by their author.
         foreach (var book in Page([BaseItemKind.Book], cancellationToken))
         {
-            library.AddBook(book.Id.ToString("N"), book.Name, book.ProductionYear ?? 0, GetPeople(book).Select(p => p.Name), book.Genres, book.Overview);
+            library.AddBook(book.Id.ToString("N"), book.Name, book.ProductionYear ?? 0, People(book).Select(p => p.Name), book.Genres, book.Overview);
+        }
+
+        if (MoonfinPlugin.Instance?.Configuration?.SmartSearchEpisodes == true)
+        {
+            foreach (var episode in Page([BaseItemKind.Episode], cancellationToken).OfType<Episode>())
+            {
+                library.AddEpisode(episode.Id.ToString("N"), episode.Name, episode.ProductionYear ?? 0, episode.SeriesName, episode.Overview);
+            }
+        }
+
+        if (firstPeopleFailure is { } failure)
+        {
+            _logger.LogWarning(
+                failure.Error,
+                "Smart search: couldn't read the cast of {Count} titles, so they're indexed without it until the next rebuild. The first was {Name} ({ItemId})",
+                peopleFailures,
+                failure.Item.Name,
+                failure.Item.Id);
         }
 
         return library;
     }
 
+    /// <summary>Reads the ids once up front, so items added or removed during the walk can't shift a page and skip a title.</summary>
     private IEnumerable<BaseItem> Page(BaseItemKind[] kinds, CancellationToken cancellationToken)
     {
-        for (var start = 0; ; start += PageSize)
+        InternalItemsQuery Query() => new() { IncludeItemTypes = kinds, Recursive = true, IsVirtualItem = false };
+
+        var ids = (_getItemIds?.Invoke(_libraryManager, [Query()]) as IEnumerable<Guid>
+            ?? throw new MissingMethodException("ILibraryManager.GetItemIds isn't available on this server")).ToArray();
+        for (var start = 0; start < ids.Length; start += PageSize)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var page = _libraryManager.GetItemsResult(new InternalItemsQuery
+            var batch = ids[start..Math.Min(start + PageSize, ids.Length)];
+            var query = Query();
+            query.ItemIds = batch;
+            var found = _libraryManager.GetItemsResult(query).Items.ToDictionary(i => i.Id);
+            foreach (var id in batch)
             {
-                IncludeItemTypes = kinds,
-                Recursive = true,
-                IsVirtualItem = false,
-                StartIndex = start,
-                Limit = PageSize,
-            }).Items;
-            foreach (var item in page)
-            {
-                yield return item;
-            }
-
-            if (page.Count < PageSize)
-            {
-                yield break;
+                if (found.TryGetValue(id, out var item))
+                {
+                    yield return item;
+                }
             }
         }
     }
 
-    private IReadOnlyList<PersonInfo> GetPeople(BaseItem item)
-    {
-        try
-        {
-            return _getPeople?.Invoke(_libraryManager, [item]) is IEnumerable<PersonInfo> people
-                ? people as IReadOnlyList<PersonInfo> ?? people.ToList()
-                : Array.Empty<PersonInfo>();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Smart search: could not read people for {ItemId}", item.Id);
-            return Array.Empty<PersonInfo>();
-        }
-    }
+    private IReadOnlyList<PersonInfo> GetPeople(BaseItem item) =>
+        _getPeople?.Invoke(_libraryManager, [item]) is IEnumerable<PersonInfo> people
+            ? people as IReadOnlyList<PersonInfo> ?? people.ToList()
+            : Array.Empty<PersonInfo>();
 }

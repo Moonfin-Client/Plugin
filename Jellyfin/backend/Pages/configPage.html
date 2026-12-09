@@ -1347,17 +1347,18 @@
             }
 
             #MoonfinConfigPage .moonfinProfileSwitch {
-                display: flex;
-                flex-wrap: wrap;
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
                 gap: 10px;
                 margin: 0 0 10px;
             }
 
             #MoonfinConfigPage .moonfinProfileBtn {
-                flex: 1 1 150px;
-                display: flex;
+                display: grid;
+                grid-template-columns: auto minmax(0, 1fr);
+                min-width: 0;
                 align-items: center;
-                gap: 12px;
+                gap: 6px 12px;
                 min-height: 60px;
                 padding: 10px 14px;
                 border: 1px solid rgba(255, 255, 255, 0.1);
@@ -1412,7 +1413,15 @@
                 color: rgba(255, 255, 255, 0.65);
             }
 
+            #MoonfinConfigPage .moonfinProfileLabel {
+                overflow: hidden;
+                white-space: nowrap;
+                text-overflow: ellipsis;
+            }
+
             #MoonfinConfigPage .moonfinProfileCount {
+                grid-column: 2;
+                justify-self: start;
                 flex-shrink: 0;
                 padding: 2px 9px;
                 border-radius: 999px;
@@ -1671,6 +1680,162 @@
             #MoonfinConfigPage .moonfinModeOnlyAll {
                 margin-top: 4px;
                 font-size: 0.85em;
+            }
+
+            #MoonfinConfigPage.is-editing-user .moonfinDefaultsOnly,
+            #MoonfinConfigPage.is-editing-user .moonfinCategory:has(> h4.moonfinDefaultsOnly) {
+                display: none !important;
+            }
+
+            #MoonfinConfigPage .moonfinScope {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 12px 14px;
+                margin: 0 0 12px;
+                padding: 14px 16px;
+                border: 1px solid rgba(255, 255, 255, 0.1);
+                border-radius: 14px;
+                background: rgba(255, 255, 255, 0.03);
+                transition: border-color 0.2s, background 0.2s;
+            }
+
+            #MoonfinConfigPage.is-editing-user .moonfinScope {
+                border-color: rgba(55, 211, 230, 0.55);
+                background: linear-gradient(90deg, rgba(0, 164, 220, 0.18), rgba(0, 164, 220, 0.05));
+            }
+
+            #MoonfinConfigPage .moonfinScopeAvatar {
+                display: flex;
+                flex-shrink: 0;
+                align-items: center;
+                justify-content: center;
+                width: 44px;
+                height: 44px;
+                border-radius: 50%;
+                background: rgba(255, 255, 255, 0.08);
+                color: rgba(255, 255, 255, 0.75);
+                font-weight: 700;
+                font-size: 1.05em;
+            }
+
+            #MoonfinConfigPage.is-editing-user .moonfinScopeAvatar {
+                background: #00a4dc;
+                color: #fff;
+            }
+
+            #MoonfinConfigPage .moonfinScopeText {
+                display: flex;
+                flex: 1 1 200px;
+                flex-direction: column;
+                min-width: 0;
+            }
+
+            #MoonfinConfigPage .moonfinScopeEyebrow {
+                font-size: 0.72em;
+                font-weight: 700;
+                letter-spacing: 0.08em;
+                text-transform: uppercase;
+                color: #7fd6f2;
+            }
+
+            #MoonfinConfigPage .moonfinScopeTitle {
+                font-size: 1.15em;
+                font-weight: 600;
+                color: #f0f6fc;
+            }
+
+            #MoonfinConfigPage .moonfinScopeSub {
+                font-size: 0.85em;
+                color: rgba(255, 255, 255, 0.65);
+            }
+
+            #MoonfinConfigPage .moonfinScopeSub.is-error {
+                color: #f87171;
+            }
+
+            #MoonfinConfigPage .moonfinScopePick {
+                position: relative;
+                display: flex;
+                flex: 0 1 220px;
+                min-width: 0;
+            }
+
+            #MoonfinConfigPage .moonfinScopePick select {
+                width: 100%;
+                padding: 9px 36px 9px 14px;
+                border: 1px solid rgba(255, 255, 255, 0.18);
+                border-radius: 999px;
+                background: rgba(0, 0, 0, 0.3);
+                color: #f0f6fc;
+                font: inherit;
+                appearance: none;
+                cursor: pointer;
+            }
+
+            #MoonfinConfigPage .moonfinScopePick select:focus-visible {
+                outline: 2px solid #37d3e6;
+                outline-offset: 2px;
+            }
+
+            #MoonfinConfigPage .moonfinScopePick option {
+                background: #1c1c1e;
+            }
+
+            #MoonfinConfigPage .moonfinScopePick .material-icons {
+                position: absolute;
+                top: 50%;
+                right: 10px;
+                transform: translateY(-50%);
+                pointer-events: none;
+                color: rgba(255, 255, 255, 0.7);
+            }
+
+            #MoonfinConfigPage .moonfinScopeBack {
+                display: inline-flex;
+                align-items: center;
+                gap: 4px;
+                padding: 8px 14px;
+                border: 1px solid rgba(255, 255, 255, 0.2);
+                border-radius: 999px;
+                background: transparent;
+                color: #f0f6fc;
+                font: inherit;
+                font-size: 0.9em;
+                cursor: pointer;
+            }
+
+            #MoonfinConfigPage .moonfinScopeBack .material-icons {
+                font-size: 18px;
+            }
+
+            #MoonfinConfigPage .moonfinScopeBack:hover {
+                background: rgba(255, 255, 255, 0.08);
+            }
+
+            #MoonfinConfigPage .is-tailored {
+                position: relative;
+                padding-left: 12px;
+                border-left: 3px solid #b48cff;
+            }
+
+            #MoonfinConfigPage .moonfinTailoredBadge {
+                display: inline-flex;
+                align-items: center;
+                gap: 4px;
+                margin: 0 0 4px;
+                padding: 2px 9px;
+                border-radius: 999px;
+                background: rgba(180, 140, 255, 0.18);
+                color: #d4bfff;
+                font-size: 0.75em;
+                font-weight: 700;
+                letter-spacing: 0.04em;
+                text-transform: uppercase;
+            }
+
+            #MoonfinConfigPage .moonfinTailoredBadge .material-icons {
+                font-size: 14px;
             }
 
             #MoonfinConfigPage .moonfinActionFoot {
@@ -2504,10 +2669,19 @@
                                 After that, nightly updates only index what changed and searches are about as fast with either model. Changing this rebuilds the index, which starts with the next search.
                             </div>
                         </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input type="checkbox" id="SmartSearchEpisodes" is="emby-checkbox" />
+                                <span>Include TV episodes</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Finds single episodes by their plot, like "the episode where Homer becomes a bodyguard". Big TV libraries make the build much longer and the index larger. Takes effect the next time the Moonfin Smart Search Index task runs.
+                            </div>
+                        </div>
                     </div>
                     </section>
                     <section class="moonfinTabPanel is-active" data-tab="defaults">
-                    <div class="verticalSection moonfinSyncCard is-off" id="MoonfinSyncStatusCard">
+                    <div class="moonfinDefaultsOnly verticalSection moonfinSyncCard is-off" id="MoonfinSyncStatusCard">
                         <div class="checkboxContainer moonfinSyncStatus">
                             <span class="material-icons moonfinSyncIcon" aria-hidden="true">sync</span>
                             <label class="emby-checkbox-label">
@@ -2531,14 +2705,30 @@
 
                     <div class="verticalSection">
                         <h3 class="sectionTitle">Default User Settings</h3>
-                        <div class="fieldDescription" style="margin-bottom: 1em;">
+                        <div class="fieldDescription moonfinDefaultsOnly" style="margin-bottom: 1em;">
                             Configure default Moonfin settings for all users. New users and users who haven't customized
                             a setting will see these values. Users can always override defaults in their own Moonfin settings panel.
                         </div>
 
-                        <div style="background-color: rgba(0, 164, 220, 0.1); border: 1px solid rgba(0, 164, 220, 0.3); border-radius: 10px; padding: 0.8em 1.2em; margin-bottom: 1.2em; font-size: 0.9em;">
+                        <div class="moonfinDefaultsOnly" style="background-color: rgba(0, 164, 220, 0.1); border: 1px solid rgba(0, 164, 220, 0.3); border-radius: 10px; padding: 0.8em 1.2em; margin-bottom: 1.2em; font-size: 0.9em;">
                             <strong>How it works:</strong> These are the lowest-priority fallback. Resolution order:
                             User's device profile &gt; User's global settings &gt; <strong>These admin defaults</strong>, the device's own before Global &gt; Built-in defaults.
+                        </div>
+
+                        <div class="moonfinScope">
+                            <span class="moonfinScopeAvatar" aria-hidden="true"><span class="material-icons">groups</span></span>
+                            <span class="moonfinScopeText">
+                                <label class="moonfinScopeEyebrow" for="DefaultsUser">Editing</label>
+                                <span class="moonfinScopeTitle">Defaults for everyone</span>
+                                <span id="DefaultsUserNote" class="moonfinScopeSub" role="status">Pick a user to change their own settings instead.</span>
+                            </span>
+                            <span class="moonfinScopePick">
+                                <select id="DefaultsUser" aria-label="Whose settings to edit"><option value="">Everyone</option></select>
+                                <span class="material-icons" aria-hidden="true">expand_more</span>
+                            </span>
+                            <button type="button" class="moonfinScopeBack" data-scope-back hidden>
+                                <span class="material-icons" aria-hidden="true">close</span><span>Done</span>
+                            </button>
                         </div>
 
                         <div id="DefaultsProfileSwitch" class="moonfinProfileSwitch" role="group" aria-label="Which defaults to edit">
@@ -2565,7 +2755,7 @@
                         </div>
                         <div id="DefaultsProfileHint" class="moonfinProfileHint"></div>
 
-                        <div style="background-color: rgba(255, 193, 7, 0.1); border: 1px solid rgba(255, 193, 7, 0.3); border-radius: 10px; padding: 0.8em 1.2em; margin-bottom: 1.2em; font-size: 0.9em;">
+                        <div class="moonfinDefaultsOnly" style="background-color: rgba(255, 193, 7, 0.1); border: 1px solid rgba(255, 193, 7, 0.3); border-radius: 10px; padding: 0.8em 1.2em; margin-bottom: 1.2em; font-size: 0.9em;">
                             <strong>Important:</strong> New nullable settings use <strong>Not set / Yes / No</strong> style inputs.
                             <strong>Not set</strong> means "do not force this value" so users keep their own choice.
                         </div>
@@ -2737,7 +2927,7 @@
 
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Navigation Bar Buttons</h4>
                             <div class="inputContainer">
-                                <label class="inputLabel inputLabelUnfocused" for="DefaultShowShuffleButton">Show Shuffle Button</label>
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultShowShuffleButton">Show Surprise Me Button</label>
                                 <select id="DefaultShowShuffleButton" is="emby-select">
                                     <option value="">Not set (user decides)</option>
                                     <option value="true">Yes</option>
@@ -3616,6 +3806,16 @@
                                     <option value="releaseDateAsc">Release Date (Oldest First)</option>
                                 </select>
                             </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="default">Source Default</option>
+                                    <option value="random">Random</option>
+                                    <option value="dateAddedDesc">Date Added (Newest First)</option>
+                                    <option value="dateAddedAsc">Date Added (Oldest First)</option>
+                                    <option value="releaseDateDesc">Release Date (Newest First)</option>
+                                    <option value="releaseDateAsc">Release Date (Oldest First)</option>
+                                </select>
+                            </div>
                             <div id="DefaultLibraryPickerSection">
                                 <div class="inputContainer">
                                     <label class="inputLabel inputLabelUnfocused">Default Libraries</label>
@@ -4204,15 +4404,15 @@
                                     By default, Moonfin uses book items' metadata to determine series information. Enabling this will use the folders the books sit in as series instead. Check your book library's folder structure and metadata before setting this. 
                                 </div>
                             </div>
-                            <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Library Visibility</h4>
-                            <div class="inputContainer">
+                            <h4 class="moonfinDefaultsOnly" style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Library Visibility</h4>
+                            <div class="moonfinDefaultsOnly inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Hidden libraries</label>
                                 <div id="DefaultHiddenLibraryPicker" style="max-height:200px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:4px;"></div>
                                 <div class="fieldDescription">
                                     Hidden from the home screen for new users, the same as switching them off in Library Visibility. Jellyfin's own home screen hides them too. Users keep access and can show them again. To hide them for existing users, Save and then use Apply Defaults To All Users Now on the Actions tab.
                                 </div>
                             </div>
-                            <div class="inputContainer">
+                            <div class="moonfinDefaultsOnly inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Hidden from recently added</label>
                                 <div id="DefaultHiddenFromLatestLibraryPicker" style="max-height:200px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:4px;"></div>
                                 <div class="fieldDescription">
@@ -4264,6 +4464,13 @@
                                     <option value="">Not set (user decides)</option>
                                     <option value="true">Yes</option>
                                     <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="off">Off</option>
+                                    <option value="replace">Show Original Title</option>
+                                    <option value="parentheses">Show in Parentheses</option>
                                 </select>
                             </div>
                             <div class="inputContainer">
@@ -4453,6 +4660,7 @@
                                     <option value="premiere">Premiere</option>
                                     <option value="quickLook">Quick Look</option>
                                     <option value="frost">Frost</option>
+                                    <option value="marquee">Marquee</option>
                                 </select>
                                 <div class="fieldDescription">Default layout for item detail pages. Keep Not set to let users choose.</div>
                             </div>
@@ -4538,6 +4746,25 @@
                                 <div class="fieldDescription">Check which action buttons to show on detail pages and use the arrows to set their order.</div>
                                 <div id="DefaultDetailButtonsList" style="max-height:260px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:6px;margin-top:6px;"></div>
                             </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultDetailButtonsMaxVisible">Action Buttons on Screen</label>
+                                <select id="DefaultDetailButtonsMaxVisible" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="0">Auto (Theme Default)</option>
+                                    <option value="1">1 (Play only)</option>
+                                    <option value="2">2</option>
+                                    <option value="3">3</option>
+                                    <option value="4">4</option>
+                                    <option value="5">5</option>
+                                    <option value="6">6</option>
+                                    <option value="7">7</option>
+                                    <option value="8">8</option>
+                                    <option value="9">9</option>
+                                    <option value="10">10</option>
+                                    <option value="-1">All (Horizontal Scroll)</option>
+                                </select>
+                                <div class="fieldDescription">How many action buttons show before the rest fold into More. Stage shows at most 5, and Quick Look and Frost at most 6.</div>
+                            </div>
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Metadata Row</h4>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Default Metadata Row &amp; Order</label>
@@ -4569,6 +4796,22 @@
                                 </select>
                             </div>
                             <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">Show the full release or air date instead of only the year.</div>
+                            </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="off">Off</option>
+                                    <option value="replace">Show Original Title</option>
+                                    <option value="subtitle">Show as Sub-Title</option>
+                                    <option value="parentheses">Show in Parentheses</option>
+                                </select>
+                                <div class="fieldDescription">Shows the original title on detail pages when it differs from the localized one.</div>
+                            </div>
+                            <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultDetailShowFullDate">Show Full Date</label>
                                 <select id="DefaultDetailShowFullDate" is="emby-select">
                                     <option value="">Not set (user decides)</option>
@@ -4589,6 +4832,36 @@
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultHideDetailsMediaDescription">Hide Description (Legacy)</label>
                                 <select id="DefaultHideDetailsMediaDescription" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
                                     <option value="">Not set (user decides)</option>
                                     <option value="true">Yes</option>
                                     <option value="false">No</option>
@@ -4892,6 +5165,22 @@
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultPreferExternalSubtitles">Prefer External Subtitles</label>
                                 <select id="DefaultPreferExternalSubtitles" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultQuickSubtitleToggle">Quick Subtitle Toggle</label>
+                                <select id="DefaultQuickSubtitleToggle" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultQuickSubtitleToggleToast">Subtitle Toggle Notification</label>
+                                <select id="DefaultQuickSubtitleToggleToast" is="emby-select">
                                     <option value="">Not set (user decides)</option>
                                     <option value="true">Yes</option>
                                     <option value="false">No</option>
@@ -5490,6 +5779,8 @@
                             </select>
                             <div class="fieldDescription">
                                 Full wording is longer while on Phones and Tablets a shorter label fits better.
+                                Where poster labels show, pills over posters and thumbnails take the default
+                                poster label look, so they match labels that use it.
                             </div>
                         </div>
                         <div class="inputContainer">
@@ -5840,11 +6131,11 @@
                             <div class="moonfinActionBody moonfinModeCards">
                                 <label class="moonfinModeCard">
                                     <input type="radio" name="ApplyMode" value="merge" checked />
-                                    <span class="moonfinModeText"><span class="moonfinModeTitle">Merge</span><span class="moonfinModeDesc">The pushed settings replace the user's own. Everything else they chose stays.</span></span>
+                                    <span class="moonfinModeText"><span class="moonfinModeTitle">Merge</span><span class="moonfinModeDesc">The pushed settings replace the user's own. Everything else they chose stays, and so do settings you tailored for someone.</span></span>
                                 </label>
                                 <label class="moonfinModeCard is-danger">
                                     <input type="radio" name="ApplyMode" value="reset" />
-                                    <span class="moonfinModeText"><span class="moonfinModeTitle">Full reset</span><span class="moonfinModeDesc">Erases each user's settings, device profiles included, and starts them over from the defaults. For all users it also removes settings left behind by deleted users.</span><span class="moonfinModeOnlyAll" hidden>Only works with every set default, not a pick.</span></span>
+                                    <span class="moonfinModeText"><span class="moonfinModeTitle">Full reset</span><span class="moonfinModeDesc">Erases each user's settings, device profiles and tailored settings included, and starts them over from the defaults. For all users it also removes settings left behind by deleted users.</span><span class="moonfinModeOnlyAll" hidden>Only works with every set default, not a pick.</span></span>
                                 </label>
                             </div>
                         </div>
@@ -6426,6 +6717,7 @@
                         panel.classList.toggle('is-active', panel.getAttribute('data-tab') === tabId);
                     });
                     try { window.localStorage.setItem('moonfinAdminActiveTab', tabId); } catch (e) {}
+                    refreshSaveLabel();
                 }
 
                 navItems.forEach(function(item) {
@@ -6503,7 +6795,7 @@
                 { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'ArrInclude4kServers', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
                 { parent: 'StuckDownloadNotify', fields: ['StuckDownloadStalledHours'] },
                 { parent: 'MdblistOfficialListsEnabled', fields: ['MdblistOfficialListsMaxItems'] },
-                { parent: 'SmartSearchEnabled', fields: ['SmartSearchModel'] },
+                { parent: 'SmartSearchEnabled', fields: ['SmartSearchModel', 'SmartSearchEpisodes'] },
                 { parent: 'WatchPartiesEnabled', fields: ['WatchPartyEveryoneControl', 'WatchPartyChat', 'WatchPartyReactions', 'WatchPartyAlerts', 'WatchPartyMaxMembers'] },
                 { parent: 'LiveTvDetectIncompleteRecordings', fields: ['LiveTvAutoRecordCompleteShowing', 'LiveTvDeleteIncompleteCopies', 'LiveTvIncompleteThresholdPercent'] },
                 { parent: 'AnimeMarkersEnabled', fields: ['AnimeMarkerRecapLookup', 'AnimeMarkerShowFiller', 'AnimeMarkerMaxAgeDays'] },
@@ -6946,6 +7238,7 @@
                                 '<div style="flex:1;min-width:0;"><div style="font-size:0.9em;color:rgba(255,255,255,0.9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(gName) + '</div></div></label>';
                         }
                         picker.innerHTML = html;
+                        if (defaultsState.pickerLoaded) defaultsState.pickerLoaded();
                     })
                     .catch(function() {
                         picker.innerHTML = '<div style="padding:8px;color:rgba(255,255,255,0.5);font-size:0.9em;">Failed to load genres.</div>';
@@ -6962,6 +7255,8 @@
                         '<div style="flex:1;min-width:0;"><div style="font-size:0.9em;color:rgba(255,255,255,0.9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(entry.label) + '</div></div></label>';
                 }
                 picker.innerHTML = html;
+                // Every picker that draws its rows here loads after the form was filled.
+                if (defaultsState.pickerLoaded) defaultsState.pickerLoaded();
             }
 
             function loadMediaLibraryPicker(pickerSelector, checkboxClass, selectedIds) {
@@ -7146,7 +7441,7 @@
             ];
 
             // Fallback pickers leave auto out because an empty value already means no fallback.
-            function fillLanguageSelect(selector, excludeAuto) {
+            function fillLanguageSelect(selector, excludeAuto, includeOriginal) {
                 var select = document.querySelector(selector);
                 if (!select || select.dataset.filled) return;
                 select.dataset.filled = 'true';
@@ -7157,6 +7452,9 @@
                     var label = LANGUAGE_OPTIONS[i][1];
                     html += '<option value="' + esc(code) + '">'
                         + esc(code === 'auto' ? label : label + ' (' + code + ')') + '</option>';
+                    if (code === 'auto' && includeOriginal) {
+                        html += '<option value="originallanguage">Original Language</option>';
+                    }
                 }
                 select.innerHTML = html;
             }
@@ -7291,6 +7589,7 @@
                 var isConfigured = !!((order && order.length) || (hidden && hidden.length));
 
                 container.innerHTML = '';
+                container.dataset.edited = 'false';
 
                 var bar = document.createElement('div');
                 bar.className = 'detailButtonPickerBar';
@@ -7324,6 +7623,7 @@
                         if (e.target.closest('.detailButtonClearBtn')) {
                             // Back to not set, so the push stops carrying a layout at all.
                             loadButtonPicker(selector, buttons, null, null, fixedOrder);
+                            container.dataset.edited = 'true';
                             return;
                         }
 
@@ -7335,15 +7635,18 @@
                             && row.previousElementSibling.classList.contains('detailButtonItem')) {
                             container.insertBefore(row, row.previousElementSibling);
                             setButtonPickerConfigured(container, true);
+                            container.dataset.edited = 'true';
                         } else if (btn.dataset.dir === 'down' && row.nextElementSibling) {
                             container.insertBefore(row.nextElementSibling, row);
                             setButtonPickerConfigured(container, true);
+                            container.dataset.edited = 'true';
                         }
                     });
 
                     container.addEventListener('change', function(e) {
                         if (e.target && e.target.type === 'checkbox') {
                             setButtonPickerConfigured(container, true);
+                            container.dataset.edited = 'true';
                         }
                     });
                 }
@@ -7361,6 +7664,19 @@
                 if (clear) {
                     clear.style.display = configured ? '' : 'none';
                 }
+            }
+
+            // One picker stands in for the Tv, Mobile and Desktop keys, and shows whichever is set
+            // first. Until the admin changes it, each key keeps the value it has, so differing
+            // layouts aren't flattened into one.
+            function collectFormFactorPicker(ds, selector, orderKey, hiddenKey) {
+                var container = document.querySelector(selector);
+                if (!container || container.dataset.edited !== 'true') return;
+                var value = getButtonPickerValue(selector);
+                ['Tv', 'Mobile', 'Desktop'].forEach(function(formFactor) {
+                    if (orderKey) ds[orderKey + formFactor] = value.order;
+                    ds[hiddenKey + formFactor] = value.hidden;
+                });
             }
 
             function getButtonPickerValue(selector) {
@@ -8692,6 +9008,7 @@
 
                 result.style.display = '';
                 result.style.color = color || 'rgba(255,255,255,0.85)';
+                result.style.whiteSpace = 'pre-line';
                 result.textContent = message;
             }
 
@@ -8725,7 +9042,23 @@
                 return [];
             }
 
+            // The App Theme default's built-in options, with the reserved id each one also writes as
+            // customThemeId so every app reads the pick.
+            var BUILT_IN_THEME_IDS = { moonfin: 'moonfin', neonPulse: 'neon_pulse', glass: 'glass', eightbitHero: '8bit_hero' };
+
+            function builtInThemeFor(id) {
+                return Object.keys(BUILT_IN_THEME_IDS).filter(function(key) { return BUILT_IN_THEME_IDS[key] === id; })[0] || null;
+            }
+
+            // The select value for a stored pick. A reserved customThemeId is a built-in pick.
+            function themeSelectValue(defaults) {
+                var id = defaults.customThemeId;
+                if (!id) return defaults.visualTheme;
+                return builtInThemeFor(id) || 'custom:' + id;
+            }
+
             // Uploaded themes join the App Theme default as "custom:<id>", stored as customThemeId.
+            // One under a reserved id can't be picked, since apps load the built-in theme instead.
             function fillUploadedThemes(items) {
                 var select = document.querySelector('#DefaultVisualTheme');
                 var group = document.querySelector('#MoonfinUploadedThemes');
@@ -8743,6 +9076,10 @@
                     var option = document.createElement('option');
                     option.value = 'custom:' + id;
                     option.textContent = item.displayName || item.DisplayName || id;
+                    if (builtInThemeFor(id)) {
+                        option.disabled = true;
+                        option.textContent += ' (id taken by a built-in theme)';
+                    }
                     group.appendChild(option);
                 });
                 group.hidden = !group.children.length;
@@ -8775,6 +9112,9 @@
                         + '<strong style="font-size:0.95em;color:rgba(255,255,255,0.95);">' + esc(displayName) + '</strong>'
                         + '</div>'
                         + '<div style="font-size:0.8em;color:rgba(255,255,255,0.65);margin-top:4px;">ID: <code>' + esc(id) + '</code></div>'
+                        + (builtInThemeFor(id)
+                            ? '<div style="font-size:0.8em;color:#f0ad4e;margin-top:4px;">This id now belongs to a built-in theme, so apps never load this upload. Delete it, then upload it again under another id.</div>'
+                            : '')
                         + '<div style="font-size:0.78em;color:rgba(255,255,255,0.52);margin-top:3px;">'
                         + 'Uploaded: ' + esc(formatThemeUploadedAt(uploadedAt))
                         + ' • Size: ' + esc(formatThemeSize(sizeBytes))
@@ -8860,7 +9200,12 @@
                     .then(function(payload) {
                         var item = payload.item || payload.Item || {};
                         var displayName = item.displayName || item.DisplayName || 'Theme';
-                        setThemeUploadResult('Uploaded "' + displayName + '" successfully.', '#52b54b');
+                        var warnings = Array.isArray(payload.warnings) ? payload.warnings : [];
+                        if (warnings.length) {
+                            setThemeUploadResult('Uploaded "' + displayName + '", with warnings. Apps still load it.\n- ' + warnings.join('\n- '), '#f0ad4e');
+                        } else {
+                            setThemeUploadResult('Uploaded "' + displayName + '" successfully.', '#52b54b');
+                        }
                         clearSelectedThemeFile();
                         loadAdminThemesList();
                     })
@@ -11060,7 +11405,13 @@
 
             // profiles holds each profile's defaults as the form last read them. baseline is what an
             // untouched device profile reads back as, and globalLabels what each select shows on Global.
-            var defaultsState = { profiles: {}, active: 'global', generation: 0, baseline: null, globalLabels: {} };
+            var defaultsState = { profiles: {}, active: 'global', generation: 0, baseline: null, globalLabels: {}, user: null, userRequest: 0 };
+
+            // While one user's settings are being edited, defaultsState.profiles holds theirs and
+            // defaultsState.user keeps the admin's own defaults.
+            function adminDefaults() {
+                return defaultsState.user ? defaultsState.user.defaults : defaultsState.profiles;
+            }
 
             // The Actions tab's Apply Defaults and Copy Settings choices. users are the accounts, targets
             // what the user lists offer, and off marks the profiles unticked.
@@ -11148,9 +11499,17 @@
                 inheritOptions().forEach(function(entry) {
                     var fallback = defaultsState.globalLabels[entry.select.id];
                     entry.option.textContent = device
-                        ? 'Same as Global (' + (fallback || 'user decides') + ')'
+                        ? (defaultsState.user ? 'Not set here (' : 'Same as Global (') + (fallback || 'user decides') + ')'
                         : entry.option.dataset.globalText;
                 });
+            }
+
+            // Save writes to the picked user only from the User defaults tab, so only there does it say so.
+            function refreshSaveLabel() {
+                var user = defaultsState && defaultsState.user;
+                var panel = document.querySelector('.moonfinTabPanel[data-tab="defaults"]');
+                var label = document.querySelector('.moonfinSaveBar .button-submit span');
+                if (label) label.textContent = user && panel && panel.classList.contains('is-active') ? 'Save to ' + user.name : 'Save';
             }
 
             function refreshProfileSwitcher() {
@@ -11163,7 +11522,22 @@
                     button.querySelector('.moonfinProfileCount').textContent = count ? count + ' set' : 'None set';
                 });
                 var label = DEFAULTS_PROFILE_LABELS[defaultsState.active];
-                document.querySelector('#DefaultsProfileHint').textContent = defaultsState.active === 'global'
+                var user = defaultsState.user;
+                document.querySelector('#MoonfinConfigPage').classList.toggle('is-editing-user', !!user);
+                document.querySelector('.moonfinScopeTitle').textContent = user ? user.name + '\'s settings' : 'Defaults for everyone';
+                refreshSaveLabel();
+                document.querySelector('.moonfinScopeAvatar').innerHTML = user
+                    ? esc(user.name.replace(/\s*\(.*$/, '').split(/[\s>]+/).filter(Boolean).slice(0, 2).map(function(word) { return word.charAt(0).toUpperCase(); }).join(''))
+                    : '<span class="material-icons">groups</span>';
+                document.querySelector('[data-scope-back]').hidden = !user;
+                // The badges live with the page's other user-edit code.
+                if (defaultsState.renderTailoredBadges) defaultsState.renderTailoredBadges();
+                document.querySelector('.moonfinProfileBtn[data-profile="global"] .moonfinProfileLabel').textContent = user ? 'All devices' : 'Global';
+                document.querySelector('#DefaultsProfileHint').textContent = user ? (defaultsState.active === 'global'
+                    ? 'A change here reaches every device ' + user.name + ' uses. A setting that differs between their devices shows as Not set.'
+                    : 'A change here reaches only ' + user.name + '\'s ' + label + ' devices.') +
+                    ' A value that differs from everyone\'s default becomes Tailored: Apply Defaults leaves it alone, and ' + user.name + ' can still change it.'
+                    : defaultsState.active === 'global'
                     ? 'Global defaults cover every device. Not set means the user decides.'
                     : label + ' defaults sit on top of the Global defaults on ' + label + ' devices. Leave a setting on Same as Global to use the Global default there.';
             }
@@ -11652,6 +12026,7 @@
                     document.querySelector('#LiveTvRecordingOwners').checked = config.LiveTvRecordingOwners !== false;
                     document.querySelector('#SmartSearchEnabled').checked = config.SmartSearchEnabled === true;
                     document.querySelector('#SmartSearchModel').value = config.SmartSearchModel || 'english';
+                    document.querySelector('#SmartSearchEpisodes').checked = config.SmartSearchEpisodes === true;
                     document.querySelector('#WatchPartiesEnabled').checked = config.WatchPartiesEnabled !== false;
                     document.querySelector('#WatchPartyEveryoneControl').checked = config.WatchPartyEveryoneControl !== false;
                     document.querySelector('#WatchPartyChat').checked = config.WatchPartyChat !== false;
@@ -11700,6 +12075,10 @@
                         defaultsState.profiles[name] = (name === 'global' ? config.DefaultUserSettings : deviceDefaults[name]) || {};
                     });
                     defaultsState.active = 'global';
+                    defaultsState.user = null;
+                    defaultsState.userRequest++;
+                    document.querySelector('#DefaultsUser').value = '';
+                    showDefaultsUserNote('', true);
                     fillUploadedThemes(config.UploadedThemes);
                     populateDefaults(defaultsState.profiles.global);
                     refreshDefaultsActions();
@@ -11712,10 +12091,11 @@
                 function populateDefaults(defaults) {
                     defaultsState.generation++;
                     setSelectValue('#DefaultInterfaceStyle', defaults.interfaceStyle, 'Configured style');
-                    setSelectValue('#DefaultVisualTheme', defaults.customThemeId ? 'custom:' + defaults.customThemeId : defaults.visualTheme, 'Configured theme');
+                    setSelectValue('#DefaultVisualTheme', themeSelectValue(defaults), 'Configured theme');
                     setSelectValue('#DefaultDetailScreenStyle', defaults.detailScreenStyle, 'Configured style');
                     setSelectValue('#DefaultDetailOriginalTitleMode', defaults.detailOriginalTitleMode, 'Configured mode');
                     setSelectValue('#DefaultLibraryOriginalTitleMode', defaults.libraryOriginalTitleMode, 'Configured mode');
+                    setSelectValue('#DefaultDetailButtonsMaxVisible', defaults.detailButtonsMaxVisible != null ? String(defaults.detailButtonsMaxVisible) : '', 'Configured count');
                     setNullableBoolSelect('#DefaultDetailExpandedTabs', defaults.detailExpandedTabs);
                     setNullableBoolSelect('#DefaultDetailShowTechnicalDetails', defaults.detailShowTechnicalDetails);
                     setNullableBoolSelect('#DefaultDetailShowFullDate', defaults.detailShowFullDate);
@@ -11884,7 +12264,7 @@
                     setSelectValue('#DefaultControlsHideDelay', defaults.controlsHideDelay != null ? String(defaults.controlsHideDelay) : '', 'Configured delay');
                     setSelectValue('#DefaultHdrControlsDimming', defaults.hdrControlsDimming != null ? String(defaults.hdrControlsDimming) : '', 'Configured dimming');
 
-                    fillLanguageSelect('#DefaultDefaultAudioLanguage');
+                    fillLanguageSelect('#DefaultDefaultAudioLanguage', false, true);
                     fillLanguageSelect('#DefaultDefaultSubtitleLanguage');
                     fillLanguageSelect('#DefaultFallbackAudioLanguage', true);
                     fillLanguageSelect('#DefaultFallbackSubtitleLanguage', true);
@@ -11899,6 +12279,8 @@
                     setNullableBoolSelect('#DefaultPreferSdhSubtitles', defaults.preferSdhSubtitles);
                     setNullableBoolSelect('#DefaultPreferTextSubtitles', defaults.preferTextSubtitles);
                     setNullableBoolSelect('#DefaultPreferExternalSubtitles', defaults.preferExternalSubtitles);
+                    setNullableBoolSelect('#DefaultQuickSubtitleToggle', defaults.quickSubtitleToggle);
+                    setNullableBoolSelect('#DefaultQuickSubtitleToggleToast', defaults.quickSubtitleToggleToast);
 
                     setNullableBoolSelect('#DefaultCinemaModeEnabled', defaults.cinemaModeEnabled);
                     setNullableBoolSelect('#DefaultCinemaModeSkipEnabled', defaults.cinemaModeSkipEnabled);
@@ -12083,6 +12465,7 @@
                                 '<div style="font-size:0.78em;color:rgba(255,255,255,0.4);">' + typeBadge + '</div></div></label>';
                         }
                         picker.innerHTML = html;
+                        if (defaultsState.pickerLoaded) defaultsState.pickerLoaded();
                     });
                 }
 
@@ -12115,6 +12498,7 @@
                                 '</div></label>';
                         }
                         picker.innerHTML = html;
+                        if (defaultsState.pickerLoaded) defaultsState.pickerLoaded();
                     });
                 }
 
@@ -12609,6 +12993,7 @@
                         config.LiveTvRecordingOwners = document.querySelector('#LiveTvRecordingOwners').checked;
                         config.SmartSearchEnabled = document.querySelector('#SmartSearchEnabled').checked;
                         config.SmartSearchModel = document.querySelector('#SmartSearchModel').value || 'english';
+                        config.SmartSearchEpisodes = document.querySelector('#SmartSearchEpisodes').checked;
                         config.WatchPartiesEnabled = document.querySelector('#WatchPartiesEnabled').checked;
                         config.WatchPartyEveryoneControl = document.querySelector('#WatchPartyEveryoneControl').checked;
                         config.WatchPartyChat = document.querySelector('#WatchPartyChat').checked;
@@ -12665,14 +13050,17 @@
                         config.GamesRommLibraryId = document.querySelector('#GamesRommLibraryId').value || null;
 
                         collectActiveDefaults();
-                        config.DefaultUserSettings = defaultsState.profiles.global;
+                        var defaults = adminDefaults();
+                        config.DefaultUserSettings = defaults.global;
                         config.DefaultDeviceSettings = {};
                         DEFAULTS_PROFILE_NAMES.slice(1).forEach(function(name) {
-                            var profile = defaultsState.profiles[name];
+                            var profile = defaults[name];
                             // A built-in theme for a device has to clear an uploaded one set for all
-                            // devices, or the uploaded one would still win.
+                            // devices, or the uploaded one would still win. Its reserved id does that,
+                            // for a pick saved before built-in picks wrote one.
                             if (profile.visualTheme && !profile.customThemeId) {
-                                profile.customThemeId = defaultsState.profiles.global.customThemeId ? '' : null;
+                                profile.customThemeId = BUILT_IN_THEME_IDS[profile.visualTheme]
+                                    || (defaults.global.customThemeId ? '' : null);
                             }
                             config.DefaultDeviceSettings[name] = countSetDefaults(profile) > 0 ? profile : null;
                         });
@@ -12700,34 +13088,19 @@
                     var theme = document.querySelector('#DefaultVisualTheme').value;
                     var uploadedTheme = theme.indexOf('custom:') === 0;
                     ds.visualTheme = uploadedTheme ? null : theme || null;
-                    ds.customThemeId = uploadedTheme ? theme.slice(7) : null;
+                    ds.customThemeId = uploadedTheme ? theme.slice(7) : BUILT_IN_THEME_IDS[theme] || null;
                     ds.detailScreenStyle = document.querySelector('#DefaultDetailScreenStyle').value || null;
                     ds.detailOriginalTitleMode = document.querySelector('#DefaultDetailOriginalTitleMode').value || null;
                     ds.libraryOriginalTitleMode = document.querySelector('#DefaultLibraryOriginalTitleMode').value || null;
                     ds.detailExpandedTabs = getNullableBoolSelect('#DefaultDetailExpandedTabs');
                     ds.detailShowTechnicalDetails = getNullableBoolSelect('#DefaultDetailShowTechnicalDetails');
                     ds.detailShowFullDate = getNullableBoolSelect('#DefaultDetailShowFullDate');
+                    ds.detailButtonsMaxVisible = getNullableIntInput('#DefaultDetailButtonsMaxVisible');
                     ds.recommendationSystemSource = document.querySelector('#DefaultRecommendationSystemSource').value || null;
                     ds.recommendationsApplyParentalRatingCap = getNullableBoolSelect('#DefaultRecommendationsApplyParentalRatingCap');
-                    // Clients read a different key per form factor, so one arrangement covers all three.
-                    var metaVal = getButtonPickerValue('#DefaultDetailMetadataList');
-                    ds.detailMetadataOrderTv = metaVal.order;
-                    ds.detailMetadataOrderMobile = metaVal.order;
-                    ds.detailMetadataOrderDesktop = metaVal.order;
-                    ds.hiddenDetailMetadataTv = metaVal.hidden;
-                    ds.hiddenDetailMetadataMobile = metaVal.hidden;
-                    ds.hiddenDetailMetadataDesktop = metaVal.hidden;
-                    var btnVal = getButtonPickerValue('#DefaultDetailButtonsList');
-                    ds.detailButtonOrderTv = btnVal.order;
-                    ds.detailButtonOrderMobile = btnVal.order;
-                    ds.detailButtonOrderDesktop = btnVal.order;
-                    ds.hiddenDetailButtonsTv = btnVal.hidden;
-                    ds.hiddenDetailButtonsMobile = btnVal.hidden;
-                    ds.hiddenDetailButtonsDesktop = btnVal.hidden;
-                    var sectionVal = getButtonPickerValue('#DefaultDetailSectionsList');
-                    ds.hiddenDetailSectionsTv = sectionVal.hidden;
-                    ds.hiddenDetailSectionsMobile = sectionVal.hidden;
-                    ds.hiddenDetailSectionsDesktop = sectionVal.hidden;
+                    collectFormFactorPicker(ds, '#DefaultDetailMetadataList', 'detailMetadataOrder', 'hiddenDetailMetadata');
+                    collectFormFactorPicker(ds, '#DefaultDetailButtonsList', 'detailButtonOrder', 'hiddenDetailButtons');
+                    collectFormFactorPicker(ds, '#DefaultDetailSectionsList', null, 'hiddenDetailSections');
                     ds.focusColor = document.querySelector('#DefaultFocusColor').value || null;
                     ds.clockBehavior = document.querySelector('#DefaultClockBehavior').value || null;
                     ds.use24HourClock = getNullableBoolSelect('#DefaultUse24HourClock');
@@ -12862,6 +13235,8 @@
                     ds.preferSdhSubtitles = getNullableBoolSelect('#DefaultPreferSdhSubtitles');
                     ds.preferTextSubtitles = getNullableBoolSelect('#DefaultPreferTextSubtitles');
                     ds.preferExternalSubtitles = getNullableBoolSelect('#DefaultPreferExternalSubtitles');
+                    ds.quickSubtitleToggle = getNullableBoolSelect('#DefaultQuickSubtitleToggle');
+                    ds.quickSubtitleToggleToast = getNullableBoolSelect('#DefaultQuickSubtitleToggleToast');
 
                     ds.cinemaModeEnabled = getNullableBoolSelect('#DefaultCinemaModeEnabled');
                     ds.cinemaModeSkipEnabled = getNullableBoolSelect('#DefaultCinemaModeSkipEnabled');
@@ -13077,35 +13452,63 @@
                     ds.epgMobileView = document.querySelector('#DefaultEpgMobileView').value || null;
                     ds.mediaBarOverlayColor = document.querySelector('#DefaultMediaBarOverlayColor').value || null;
                     ds.mediaBarOpacity = getNullableRangeInput('#DefaultMediaBarOpacity');
-                    var osdVal = getButtonPickerValue('#DefaultOsdButtonsList');
-                    ds.osdButtonOrderTv = osdVal.order;
-                    ds.osdButtonOrderMobile = osdVal.order;
-                    ds.osdButtonOrderDesktop = osdVal.order;
-                    ds.hiddenOsdButtonsTv = osdVal.hidden;
-                    ds.hiddenOsdButtonsMobile = osdVal.hidden;
-                    ds.hiddenOsdButtonsDesktop = osdVal.hidden;
+                    collectFormFactorPicker(ds, '#DefaultOsdButtonsList', 'osdButtonOrder', 'hiddenOsdButtons');
 
                 }
 
                 document.querySelector('#MoonfinConfigForm')
                     .addEventListener('submit', function(ev) {
                         ev.preventDefault();
+                        if (defaultsState.user && document.querySelector('.moonfinTabPanel[data-tab="defaults"]').classList.contains('is-active')) {
+                            // The page's other changes are saved too, then the user's.
+                            var editing = defaultsState.user;
+                            Dashboard.showLoadingMsg();
+                            submit().then(function() {
+                                // Skipped when the admin picked someone else while it saved.
+                                if (defaultsState.user === editing) saveUserSettings();
+                            }, function() {
+                                Dashboard.hideLoadingMsg();
+                                if (defaultsState.user === editing) showDefaultsUserNote('Saving failed, so nothing was changed for ' + editing.name + '. Try again.', false);
+                            });
+                            return false;
+                        }
                         Dashboard.showLoadingMsg();
                         submit();
                         return false;
                     });
 
                 function afterDefaultsPopulated(defaults) {
-                    if (defaultsState.active === 'global') {
+                    if (defaultsState.active === 'global') snapshotGlobalLabels();
+                    if (defaultsState.active === 'global' && !defaultsState.user) {
                         defaultsState.baseline = null;
-                        snapshotGlobalLabels();
                     } else {
+                        // What the form was filled from, which a field put back to how it showed keeps.
+                        defaultsState.populated = Object.assign({}, defaults);
                         defaultsState.baseline = Object.assign({}, defaults);
                         collectDefaults(defaultsState.baseline);
+                        // Pickers still loading aren't read yet; each one sets its baseline once its rows are in.
+                        var read = {};
+                        collectDefaults(read);
+                        defaultsState.readKeys = Object.keys(read);
                     }
                     relabelInheritOptions();
                     refreshProfileSwitcher();
                 }
+
+                // A picker that loaded after the form was filled shows what it could match, and that is
+                // its untouched state. Without this, a saved value it can't show reads as cleared.
+                defaultsState.pickerLoaded = function() {
+                    var baseline = defaultsState.baseline;
+                    var known = defaultsState.readKeys;
+                    if (!baseline || !known) return;
+                    var read = {};
+                    collectDefaults(read);
+                    Object.keys(read).forEach(function(key) {
+                        if (known.indexOf(key) !== -1) return;
+                        known.push(key);
+                        baseline[key] = read[key];
+                    });
+                };
 
                 // Reads the form into the profile being edited. A device keeps only what differs from
                 // Global. Some pickers start out filled with a layout, so a value the admin didn't
@@ -13119,12 +13522,199 @@
                         var global = defaultsState.profiles.global;
                         Object.keys(collected).forEach(function(key) {
                             var value = canonicalJson(collected[key]);
+                            // A user's settings aren't layered like defaults, so only real edits count.
+                            if (defaultsState.user) {
+                                if (value === canonicalJson(baseline[key])) collected[key] = defaultsState.populated[key];
+                                return;
+                            }
                             var untouched = !isSetDefault(profile[key]) && value === canonicalJson(baseline[key]);
                             if (untouched || value === canonicalJson(global[key])) collected[key] = null;
                         });
                     }
                     defaultsState.profiles[defaultsState.active] = collected;
                     return collected;
+                }
+
+                // The server takes the home layout whole, so its keys are always saved together.
+                var USER_LAYOUT_KEYS = ['homeSections', 'homeRowOrder'];
+
+                function showDefaultsUserNote(text, ok) {
+                    var note = document.querySelector('#DefaultsUserNote');
+                    note.textContent = text || (defaultsState.user
+                        ? 'Save changes only their settings. They can still change them in the app.'
+                        : 'Pick a user to change their own settings instead.');
+                    note.classList.toggle('is-error', !ok);
+                }
+
+                // What Apply Defaults leaves alone on a profile, by the server's rule: its own tailored
+                // settings, those tailored for all devices where the device has no different value of
+                // its own, and the whole home layout.
+                function tailoredKeys(name) {
+                    var settings = defaultsState.user ? defaultsState.user.settings : {};
+                    var all = settings.tailoredSettings || {};
+                    var layer = settings[name] || {};
+                    function own(key) {
+                        return layer[key] != null && canonicalJson(layer[key]) !== canonicalJson((settings.global || {})[key]);
+                    }
+                    var ownLayout = USER_LAYOUT_KEYS.some(own);
+                    var keys = (all[name] || []).concat(name === 'global' ? [] : (all.global || []).filter(function(key) {
+                        return !own(key) && !(ownLayout && USER_LAYOUT_KEYS.indexOf(key) !== -1);
+                    }));
+                    if (keys.some(function(key) { return USER_LAYOUT_KEYS.indexOf(key) !== -1; })) keys = keys.concat(USER_LAYOUT_KEYS);
+                    return keys.filter(function(key, index) { return keys.indexOf(key) === index; });
+                }
+
+                function renderTailoredBadges() {
+                    Array.prototype.forEach.call(document.querySelectorAll('.moonfinTailoredBadge'), function(badge) {
+                        badge.parentNode.classList.remove('is-tailored');
+                        badge.remove();
+                    });
+                    tailoredKeys(defaultsState.active).forEach(function(key) {
+                        var el = document.getElementById(settingFieldId(key));
+                        var box = el && (el.closest('.inputContainer, .checkboxContainer, .selectContainer') || el.parentNode);
+                        if (!box || box.querySelector('.moonfinTailoredBadge')) return;
+                        var badge = document.createElement('span');
+                        badge.className = 'moonfinTailoredBadge';
+                        badge.title = 'Only ' + defaultsState.user.name + ' has this. Apply Defaults leaves it alone.';
+                        badge.innerHTML = '<span class="material-icons" aria-hidden="true">auto_awesome</span>Tailored';
+                        box.classList.add('is-tailored');
+                        box.insertBefore(badge, box.firstChild);
+                    });
+                }
+
+                defaultsState.renderTailoredBadges = renderTailoredBadges;
+
+                // A user's settings as the form edits them. All devices shows what Global and every
+                // device they have agree on, since the apps save everything to their own device.
+                function userFormProfiles(settings) {
+                    var out = {};
+                    var layers = [];
+                    DEFAULTS_PROFILE_NAMES.forEach(function(name) {
+                        out[name] = Object.assign({}, settings[name]);
+                        if (name !== 'global' && settings[name]) layers.push(Object.assign({}, settings.global, settings[name]));
+                    });
+                    if (layers.length) {
+                        var agreed = {};
+                        Object.keys(layers[0]).forEach(function(key) {
+                            var value = canonicalJson(layers[0][key]);
+                            if (layers.every(function(layer) { return canonicalJson(layer[key]) === value; })) agreed[key] = layers[0][key];
+                        });
+                        out.global = agreed;
+                    }
+                    return out;
+                }
+
+                function beginUserEdit(id, settings) {
+                    var defaults = adminDefaults();
+                    var profiles = userFormProfiles(settings);
+                    defaultsState.user = { id: id, name: userName(id), defaults: defaults, original: profiles, settings: settings };
+                    defaultsState.profiles = Object.assign({}, profiles);
+                    defaultsState.active = 'global';
+                    populateDefaults(defaultsState.profiles.global);
+                }
+
+                // What the admin changed, per profile and with Global first, so a device's own change wins.
+                function userEdits() {
+                    var user = defaultsState.user;
+                    if (!user) return [];
+                    collectActiveDefaults();
+                    return DEFAULTS_PROFILE_NAMES.map(function(name) {
+                        var now = defaultsState.profiles[name], was = user.original[name];
+                        var edit = { profile: name, set: {}, unset: [] };
+                        function changed(key) {
+                            var before = isSetDefault(was[key]) ? canonicalJson(was[key]) : '';
+                            return before !== (isSetDefault(now[key]) ? canonicalJson(now[key]) : '');
+                        }
+                        var layout = USER_LAYOUT_KEYS.some(changed);
+                        Object.keys(Object.assign({}, was, now)).forEach(function(key) {
+                            if (!changed(key) && !(layout && USER_LAYOUT_KEYS.indexOf(key) !== -1)) return;
+                            if (isSetDefault(now[key])) edit.set[key] = now[key];
+                            else edit.unset.push(key);
+                        });
+                        return edit;
+                    }).filter(function(edit) { return edit.unset.length || Object.keys(edit.set).length; });
+                }
+
+                function editDefaultsFor(id, question) {
+                    var select = document.querySelector('#DefaultsUser');
+                    if (userEdits().length && !window.confirm(question || 'Discard your unsaved changes for ' + defaultsState.user.name + '?')) {
+                        select.value = defaultsState.user.id;
+                        return;
+                    }
+                    var request = ++defaultsState.userRequest;
+                    if (defaultsState.user) {
+                        defaultsState.profiles = defaultsState.user.defaults;
+                        defaultsState.user = null;
+                        defaultsState.active = 'global';
+                        populateDefaults(defaultsState.profiles.global);
+                    } else {
+                        collectActiveDefaults();
+                    }
+                    showDefaultsUserNote('', true);
+                    if (!id) return;
+                    Dashboard.showLoadingMsg();
+                    fetch(ApiClient.serverAddress() + '/Moonfin/Settings/' + encodeURIComponent(id), { headers: getMoonfinAuthHeaders() })
+                        .then(function(response) { return response.status === 404 ? null : parseJsonResponse(response); })
+                        .then(function(settings) {
+                            if (request !== defaultsState.userRequest) return;
+                            if (!settings) throw new Error(userName(id) + ' has no saved Moonfin settings yet. They need to sign in to Moonfin once first.');
+                            // Keeps an edit to the defaults made while this loaded.
+                            collectActiveDefaults();
+                            beginUserEdit(id, settings);
+                            showDefaultsUserNote('', true);
+                        })
+                        .catch(function(error) {
+                            if (request !== defaultsState.userRequest) return;
+                            select.value = '';
+                            refreshProfileSwitcher();
+                            showDefaultsUserNote(error && error.message ? error.message : 'Couldn\'t load that user\'s settings.', false);
+                        })
+                        .finally(function() { Dashboard.hideLoadingMsg(); });
+                }
+
+                // Apply Defaults and Copy Settings change what the picked user has, so the editor loads it again.
+                function reloadEditedUser(ids) {
+                    var user = defaultsState.user;
+                    if (!user || (ids && ids.indexOf(user.id) === -1)) return;
+                    editDefaultsFor(user.id, user.name + '\'s settings changed. Load them again and drop your unsaved changes?');
+                }
+
+                function saveUserSettings() {
+                    var user = defaultsState.user;
+                    var active = defaultsState.active;
+                    var edits = userEdits();
+                    if (!edits.length) return showDefaultsUserNote('Nothing changed for ' + user.name + '.', true);
+                    var count = edits.reduce(function(sum, edit) { return sum + edit.unset.length + Object.keys(edit.set).length; }, 0);
+                    var settings = null;
+                    var saved = [];
+                    Dashboard.showLoadingMsg();
+                    edits.reduce(function(chain, edit) {
+                        return chain.then(function() {
+                            return fetch(ApiClient.serverAddress() + '/Moonfin/Admin/UserSettings', {
+                                method: 'POST',
+                                headers: getMoonfinAuthHeaders(),
+                                body: JSON.stringify({ userId: user.id, profile: edit.profile, set: edit.set, unset: edit.unset })
+                            }).then(parseJsonResponse).then(function(payload) {
+                                settings = payload.settings;
+                                saved.push(edit.profile === 'global' ? 'All devices' : DEFAULTS_PROFILE_LABELS[edit.profile]);
+                            });
+                        });
+                    }, Promise.resolve())
+                        .then(function() {
+                            if (defaultsState.user !== user) return;
+                            beginUserEdit(user.id, settings);
+                            switchDefaultsProfile(active);
+                            var tailored = DEFAULTS_PROFILE_NAMES.reduce(function(sum, name) { return sum + tailoredKeys(name).length; }, 0);
+                            showDefaultsUserNote('Saved ' + plural(count, 'change') + ' for ' + user.name + '.' +
+                                (tailored ? ' ' + user.name + ' has ' + plural(tailored, 'tailored setting') + ' that Apply Defaults leaves alone.' : ''), true);
+                        })
+                        .catch(function(error) {
+                            if (defaultsState.user !== user) return;
+                            // Saving again resends what already saved, which changes nothing.
+                            showDefaultsUserNote((saved.length ? 'Saved the ' + joinWithAnd(saved) + ' changes but not the rest. ' : '') +
+                                (error && error.message ? error.message : 'Request failed. Check the server log.'), false);
+                        })
+                        .finally(function() { Dashboard.hideLoadingMsg(); });
                 }
 
                 function switchDefaultsProfile(name) {
@@ -13141,6 +13731,15 @@
                     profileSwitch.addEventListener('click', function(e) {
                         var button = e.target.closest('.moonfinProfileBtn');
                         if (button) switchDefaultsProfile(button.dataset.profile);
+                    });
+                    document.querySelector('#DefaultsUser').addEventListener('change', function(e) {
+                        e.stopPropagation();
+                        editDefaultsFor(e.target.value);
+                    });
+                    document.querySelector('[data-scope-back]').addEventListener('click', function() {
+                        var select = document.querySelector('#DefaultsUser');
+                        select.value = '';
+                        editDefaultsFor('');
                     });
                     // Keeps the set counts on the profile buttons in step with the form.
                     document.querySelector('.moonfinTabPanel[data-tab="defaults"]').addEventListener('change', function() {
@@ -13202,7 +13801,7 @@
 
                 function profileEntries(kind) {
                     var state = actionsState[kind];
-                    var profiles = kind === 'apply' ? defaultsState.profiles : state.source || {};
+                    var profiles = kind === 'apply' ? adminDefaults() : state.source || {};
                     var fromName = state.from ? userName(state.from) : '';
                     return DEFAULTS_PROFILE_NAMES.map(function(name) {
                         var count = countSetDefaults(profiles[name]);
@@ -13279,7 +13878,7 @@
                         if (!on.length) { text = 'Pick at least one profile.'; ok = false; }
                         else if (state.users === 'pick' && !state.pickedUsers.length) { text = 'Add at least one user.'; ok = false; }
                         else if (pick && !summary.count) { text = 'Choose at least one setting.'; ok = false; }
-                        else if (destructive) text = 'Erases the Moonfin settings of ' + who + ' and starts them over from the ' + names + ' defaults.';
+                        else if (destructive) text = 'Erases the Moonfin settings of ' + who + ' and starts them over from the ' + names + ' defaults, tailored settings included.';
                         else text = 'Writes ' + plural(pick ? summary.count : rows.length, pick ? 'picked default' : 'default') + ' into the ' + names + profileWord + ' of ' + who + '.';
                     } else {
                         var from = state.from ? userName(state.from) : '';
@@ -13364,9 +13963,11 @@
                     var keys = pickedKeys('apply');
                     var who = state.users === 'all' ? 'every user' : joinWithAnd(state.pickedUsers.map(userName));
                     var message = reset
-                        ? 'Reset ' + who + ' to the defaults?\n\nThis permanently erases their current Moonfin settings, device profiles included, and replaces them with the ' + joinWithAnd(on.map(function(e) { return e.label; })) + ' defaults.'
+                        ? 'Reset ' + who + ' to the defaults?\n\nThis permanently erases their current Moonfin settings, device profiles and tailored settings included, and replaces them with the ' + joinWithAnd(on.map(function(e) { return e.label; })) + ' defaults.'
                         : 'Apply the defaults to ' + who + '?\n\nEach default you push replaces that user\'s own choice for that setting. Everything else they chose stays.';
                     if (!window.confirm(message)) return;
+                    var userIds = state.users === 'all' ? null : state.pickedUsers.slice();
+                    var reload = false;
 
                     var button = document.querySelector('#ApplyDefaultsBtn');
                     button.disabled = true;
@@ -13379,7 +13980,7 @@
                                 headers: getMoonfinAuthHeaders(),
                                 body: JSON.stringify({
                                     overwrite: reset,
-                                    userIds: state.users === 'all' ? null : state.pickedUsers,
+                                    userIds: userIds,
                                     profiles: on.map(function(entry) { return entry.name; }),
                                     keys: keys
                                 })
@@ -13391,6 +13992,7 @@
                             showActionResult('apply', true, reset
                                 ? 'Reset ' + plural(users, 'user') + '.' + (payload.orphansDeleted ? ' Removed settings for ' + plural(payload.orphansDeleted, 'deleted user') + '.' : '')
                                 : 'Applied the defaults to ' + plural(users, 'user') + '.');
+                            reload = true;
                         })
                         .catch(function(error) {
                             showActionResult('apply', false, error && error.message ? error.message : 'Request failed. Check the server log.');
@@ -13398,6 +14000,8 @@
                         .finally(function() {
                             Dashboard.hideLoadingMsg();
                             renderActionsCard('apply');
+                            // After the action's own spinner, so the reload shows its own.
+                            if (reload) reloadEditedUser(userIds);
                         });
                 }
 
@@ -13411,6 +14015,8 @@
                         ? 'Replace the settings of ' + to + ' with ' + from + '\'s?\n\nTheir own changes in the ' + joinWithAnd(on.map(function(e) { return e.label; })) + ' profiles are lost.'
                         : 'Copy ' + from + '\'s settings onto ' + to + '?\n\nEach copied setting replaces their own choice. Everything else they chose stays.';
                     if (!window.confirm(message)) return;
+                    var toUserIds = state.to.slice();
+                    var reload = false;
 
                     var button = document.querySelector('#CopySettingsBtn');
                     button.disabled = true;
@@ -13421,7 +14027,7 @@
                         headers: getMoonfinAuthHeaders(),
                         body: JSON.stringify({
                             fromUserId: state.from,
-                            toUserIds: state.to,
+                            toUserIds: toUserIds,
                             profiles: on.map(function(entry) { return entry.name; }),
                             keys: pickedKeys('copy'),
                             replace: replace
@@ -13431,6 +14037,7 @@
                         .then(function(payload) {
                             var users = payload.usersAffected || 0;
                             showActionResult('copy', true, 'Copied ' + from + '\'s settings to ' + plural(users, 'user') + '.');
+                            reload = true;
                         })
                         .catch(function(error) {
                             showActionResult('copy', false, error && error.message ? error.message : 'Request failed. Check the server log.');
@@ -13438,6 +14045,8 @@
                         .finally(function() {
                             Dashboard.hideLoadingMsg();
                             renderActionsCard('copy');
+                            // After the action's own spinner, so the reload shows its own.
+                            if (reload) reloadEditedUser(toUserIds);
                         });
                 }
 
@@ -13531,6 +14140,10 @@
                             return '<option value="' + esc(target.Id) + '">' + esc(target.Name) + '</option>';
                         }).join('');
                         fromSelect.value = actionsState.copy.from;
+                        var userSelect = document.querySelector('#DefaultsUser');
+                        userSelect.innerHTML = fromSelect.innerHTML;
+                        userSelect.options[0].textContent = 'Everyone';
+                        userSelect.value = defaultsState.user ? defaultsState.user.id : '';
                         renderActionsCard('apply');
                         renderActionsCard('copy');
                     });

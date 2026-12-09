@@ -100,8 +100,12 @@ public class MdbListController : ControllerBase
         // view they had before.
         var resolved = await _settingsService.GetResolvedProfileAsync(userId.Value, NormalizeProfileName(profile));
 
-        // The resolver already falls back to the server-wide key when the user has none.
+        // A user who has never saved settings resolves to null, so the server-wide key is checked here too.
         var apiKey = resolved?.MdblistApiKey;
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            apiKey = MoonfinPlugin.Instance?.Configuration?.MdblistApiKey;
+        }
 
         if (string.IsNullOrWhiteSpace(apiKey))
         {

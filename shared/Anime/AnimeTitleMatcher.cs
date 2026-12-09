@@ -25,6 +25,9 @@ public static class AnimeTitleMatcher
 
     /// <summary>
     /// Folds diacritics, lowercases, and drops punctuation, leaving a key titles compare on.
+    /// A title written mostly in a script other than Latin, such as a Japanese or Korean
+    /// original title, folds to an empty key, since the site only lists English and romaji
+    /// titles and the Latin fragment left over would match an unrelated show.
     /// </summary>
     public static string Normalize(string? title)
     {
@@ -40,6 +43,11 @@ public static class AnimeTitleMatcher
             .Replace("&", " and ", StringComparison.Ordinal)
             .Replace("＆", " and ", StringComparison.Ordinal)
             .ToLowerInvariant();
+
+        if (IsMostlyNonLatin(folded))
+        {
+            return string.Empty;
+        }
 
         var cleaned = NonAlphanumeric.Replace(folded, " ").Trim();
 
@@ -206,6 +214,32 @@ public static class AnimeTitleMatcher
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// True when more of the title's letters fall outside a to z than inside it. Stripping
+    /// those letters would leave only a fragment: "닥터X: 하얀 마피아의 시대" becomes "x",
+    /// which is the show "X". A stray symbol in a Latin title, like the Ψ in
+    /// "Saiki Kusuo no Ψ-nan", is outnumbered and keeps its key.
+    /// </summary>
+    private static bool IsMostlyNonLatin(string folded)
+    {
+        var latin = 0;
+        var other = 0;
+
+        foreach (var character in folded)
+        {
+            if (character is >= 'a' and <= 'z')
+            {
+                latin++;
+            }
+            else if (char.IsLetter(character))
+            {
+                other++;
+            }
+        }
+
+        return other > latin;
     }
 
     private static string FoldDiacritics(string value)

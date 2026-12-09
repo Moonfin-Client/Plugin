@@ -436,6 +436,53 @@ namespace Emby.Plugins.Moonfin.Api
         }
 
         /// <summary>
+        /// Changes some settings of one user, on one device profile or, for global, on every
+        /// device. A value that differs from everyone's default becomes tailored, which applying the
+        /// defaults leaves alone.
+        /// </summary>
+        public async Task<object> Post(UserSettingsRequest request)
+        {
+            var config = Plugin.Instance?.Configuration;
+            if (config?.EnableSettingsSync != true)
+                return Json(503, new { error = "Settings sync is disabled" });
+
+            var body = await MoonfinJson.ReadBodyAsync<UserSettingsBody>(request.RequestStream).ConfigureAwait(false);
+            if (body == null) return Json(400, new { error = "A request body is required" });
+            if (!Guid.TryParse(body.UserId, out var userId) || userId == Guid.Empty)
+                return Json(400, new { error = "A valid userId is required" });
+
+            var profile = (body.Profile ?? string.Empty).ToLowerInvariant();
+            if (!Array.Exists(MoonfinUserSettings.ValidProfiles, p => p == profile))
+                return Json(400, new { error = UnknownProfileError });
+
+            var set = body.Set ?? new Dictionary<string, System.Text.Json.JsonElement>();
+            var unset = body.Unset ?? new List<string>();
+            if (set.Count == 0 && unset.Count == 0)
+                return Json(400, new { error = "At least one setting is required" });
+
+            var keyError = set.Keys.Concat(unset).Select(MoonfinSettingsService.UserSettingKeyError).FirstOrDefault(e => e != null);
+            if (keyError != null) return Json(400, new { error = keyError });
+            // A key both set and unset has no single meaning.
+            var both = unset.FirstOrDefault(key => set.Keys.Contains(key, StringComparer.OrdinalIgnoreCase));
+            if (both != null) return Json(400, new { error = both + " can't be both set and unset" });
+
+            MoonfinSettingsProfile values;
+            try
+            {
+                values = System.Text.Json.JsonSerializer.Deserialize<MoonfinSettingsProfile>(
+                    System.Text.Json.JsonSerializer.Serialize(set), MoonfinJson.Options) ?? new MoonfinSettingsProfile();
+            }
+            catch (System.Text.Json.JsonException ex)
+            {
+                return Json(400, new { error = "A setting has the wrong kind of value: " + ex.Message });
+            }
+
+            var (settings, written) = await Settings.SetUserSettingsAsync(userId, profile, values, unset, config).ConfigureAwait(false);
+            if (settings == null) return Json(404, new { error = "That user has no saved Moonfin settings" });
+            return Json(new { success = true, profiles = written, settings });
+        }
+
+        /// <summary>
         /// Copies one user's saved Moonfin settings onto other users. Merge keeps each target's values
         /// for whatever the copy leaves out, replace makes every copied profile an exact copy. API keys
         /// and hidden items always stay with their owner.
@@ -830,11 +877,12 @@ namespace Emby.Plugins.Moonfin.Api
             return names.Count > 0 ? names : null;
         }
 
-        private static int ResolveBackdropBlur(MoonfinSettingsProfile profile)
+        // detailsScreenBlur is the field every current app syncs. detailsBackdropBlur only comes
+        // from older clients, and Smart-TV still pushes a stale one.
+        internal static int ResolveBackdropBlur(MoonfinSettingsProfile profile)
         {
-            if (profile.DetailsBackdropBlur.HasValue) return profile.DetailsBackdropBlur.Value;
             if (!string.IsNullOrWhiteSpace(profile.DetailsScreenBlur) && int.TryParse(profile.DetailsScreenBlur, out var v)) return v;
-            return 0;
+            return profile.DetailsBackdropBlur ?? 0;
         }
 
         private static bool HasBackdropImage(BaseItem item) => item.GetImageInfo(ImageType.Backdrop, 0) != null;
@@ -866,6 +914,8 @@ namespace Emby.Plugins.Moonfin.Api
                 catch { /* a card without played state beats no card */ }
             }
 
+            var episode = item as Episode;
+
             // PascalCase because clients read these as a BaseItemDto, the
             // shape the core item APIs return.
             return new
@@ -882,6 +932,10 @@ namespace Emby.Plugins.Moonfin.Api
                 CriticRating = item.CriticRating,
                 ImageTags = imageTags,
                 BackdropImageTags = backdropTags,
+                // Episode cards are labelled with their show, season and number.
+                SeriesName = episode?.SeriesName,
+                ParentIndexNumber = episode?.ParentIndexNumber,
+                IndexNumber = episode?.IndexNumber,
                 UserData = userData
             };
         }

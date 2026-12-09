@@ -15,9 +15,10 @@ var testBundle = fstest.MapFS{
 	"index.html":       {Data: []byte(`<html><head><base href="/Moonfin/Web/"><script src="flutter_bootstrap.js"></script></head></html>`)},
 	"main.dart.js":     {Data: []byte("main()")},
 	"main.wasm":        {Data: []byte("\x00asm")},
-	"version.json":     {Data: []byte(`{"version":"3.0.0","build_number":"1"}`)},
 	"assets/NOTICES":   {Data: []byte("licenses")},
 	"theme/index.html": {Data: []byte("<title>Theme editor</title>")},
+
+	"build-manifest.json": {Data: []byte(`{"buildTime":"2026-11-19T17:50:36Z"}`)},
 }
 
 func webServer(t *testing.T, h func(*Host)) *Server {
@@ -50,22 +51,29 @@ func TestWebAppIsServedWithoutSigningIn(t *testing.T) {
 	}
 }
 
-func TestWebAppFilesRevalidateByBundleVersion(t *testing.T) {
+func TestWebAppFilesRevalidateByBuildDate(t *testing.T) {
 	s := webServer(t, nil)
 	resp := serve(context.Background(), s, anon, "GET", "/Moonfin/Web/main.wasm", "", nil)
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "application/wasm" {
 		t.Fatalf("status %d, type %q", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
-	tag := resp.Header.Get("ETag")
-	if tag == "" {
-		t.Fatal("no ETag")
+	date := "Thu, 19 Nov 2026 17:50:36 GMT"
+	if resp.Header.Get("Last-Modified") != date || resp.Header.Get("Cache-Control") != "no-cache" || resp.Header.Get("ETag") != "" {
+		t.Fatalf("headers: %v", resp.Header)
 	}
-	r := httptest.NewRequest("GET", "/Moonfin/Web/main.dart.js", nil)
-	r.Header.Set("If-None-Match", tag)
-	w := httptest.NewRecorder()
-	s.ServeHTTP(w, r)
-	if w.Code != http.StatusNotModified {
-		t.Fatalf("a matching ETag got %d, want 304", w.Code)
+	// A newer date is what a browser sends after a rollback.
+	for since, want := range map[string]int{
+		date:                            http.StatusNotModified,
+		"Wed, 18 Nov 2026 17:50:36 GMT": http.StatusOK,
+		"Fri, 20 Nov 2026 17:50:36 GMT": http.StatusOK,
+	} {
+		r := httptest.NewRequest("GET", "/Moonfin/Web/main.dart.js", nil)
+		r.Header.Set("If-Modified-Since", since)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("If-Modified-Since %s got %d, want %d", since, w.Code, want)
+		}
 	}
 	resp = serve(context.Background(), s, anon, "GET", "/Moonfin/Web/assets/NOTICES", "", nil)
 	if body := string(readAll(t, resp)); resp.StatusCode != http.StatusOK || body != "licenses" {
@@ -73,6 +81,14 @@ func TestWebAppFilesRevalidateByBundleVersion(t *testing.T) {
 	}
 	if resp := serve(context.Background(), s, anon, "GET", "/Moonfin/Web/missing.js", "", nil); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("missing file: %d", resp.StatusCode)
+	}
+}
+
+func TestWebAppFilesWithoutABuildDate(t *testing.T) {
+	s := webServer(t, func(h *Host) { h.Web = fstest.MapFS{"main.dart.js": {Data: []byte("main()")}} })
+	resp := serve(context.Background(), s, anon, "GET", "/Moonfin/Web/main.dart.js", "", nil)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Last-Modified") == "" {
+		t.Fatalf("status %d, Last-Modified %q", resp.StatusCode, resp.Header.Get("Last-Modified"))
 	}
 }
 
