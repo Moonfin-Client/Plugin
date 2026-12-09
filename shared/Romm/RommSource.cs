@@ -359,6 +359,13 @@ public sealed class RommSource
                 var shared = _sharedInventory;
                 var userInventory = new RommInventory(async cancellationToken =>
                 {
+                    // The user may have unlinked since this view was made: their token is gone,
+                    // and nothing may be asked with it again.
+                    if (!string.Equals(Settings?.Signature, settings.Signature, StringComparison.Ordinal))
+                    {
+                        throw new InvalidOperationException("The RomM link this view was made for is gone.");
+                    }
+
                     var sharedSnapshot = await SharedSnapshotAsync(shared, cancellationToken).ConfigureAwait(false);
                     if (sharedSnapshot == null)
                     {
@@ -383,7 +390,13 @@ public sealed class RommSource
                     shared.Changed -= _sharedChangedHandler;
                 }
 
-                _sharedChangedHandler = () => userInventory.StartRefresh();
+                _sharedChangedHandler = () =>
+                {
+                    if (string.Equals(Settings?.Signature, settings.Signature, StringComparison.Ordinal))
+                    {
+                        userInventory.StartRefresh();
+                    }
+                };
                 shared.Changed += _sharedChangedHandler;
                 _userInventory = userInventory;
                 _inventorySignature = settings.Signature;
@@ -418,10 +431,11 @@ public sealed class RommSource
         RommInventory shared,
         CancellationToken cancellationToken)
     {
-        var snapshot = shared.Current;
-        if (snapshot != null)
+        if (shared.Current != null)
         {
-            return snapshot;
+            // Get() starts a background refresh of a stale admin snapshot without waiting on it;
+            // the refresh's Changed then refreshes every linked user's view.
+            return shared.Get();
         }
 
         var pending = shared.StartRefresh();

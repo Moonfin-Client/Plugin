@@ -107,6 +107,43 @@ public class RommSourceTests
     }
 
     [Fact]
+    public void TwoLinkedUsersShareOneAdminListing()
+    {
+        var user = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        var other = Guid.Parse("66666666-7777-8888-9999-000000000000");
+        var folder = LinkUser(user);
+        File.WriteAllText(
+            Path.Combine(folder, other.ToString("N") + ".json"),
+            JsonSerializer.Serialize(new Dictionary<string, object?>
+            {
+                ["baseUrl"] = "http://romm.test:8080",
+                ["token"] = "rmm_other",
+                ["username"] = "other",
+            }));
+        try
+        {
+            var romm = new FakeRomm();
+            var source = new RommSource(
+                () => RommSettings.From("http://romm.test:8080", "rmm_admin", LibraryId),
+                () => new HttpClient(romm),
+                RommTestRules.Rules,
+                accountsFolder: folder);
+
+            Assert.NotNull(source.ForUser(user).Snapshot());
+            Assert.NotNull(source.ForUser(other).Snapshot());
+
+            // A full listing per linked user would be minutes of RomM traffic each on a big library.
+            Assert.Single(romm.Calls, call => call.Path == "/api/roms" && call.Query.Contains("with_files=true"));
+            Assert.Contains(romm.Calls, call =>
+                call.Path == "/api/roms" && call.Token == "rmm_other" && call.Query.Contains("with_rom_id_index=true"));
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
     public void AnEmptyVisibilityIndexLeavesTheUsersLibraryEmpty()
     {
         var user = Guid.Parse("11111111-2222-3333-4444-555555555555");
