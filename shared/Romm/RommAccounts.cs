@@ -60,7 +60,7 @@ public sealed class RommAccounts
     // roms.user.write starts, keeps alive and ends the user's streaming sessions.
     private static readonly string[] Scopes =
     {
-        "roms.read", "platforms.read", "firmware.read", "assets.read", "assets.write", "me.read", "roms.user.write",
+        "roms.read", "platforms.read", "firmware.read", "assets.read", "assets.write", "me.read", StreamingScope,
     };
 
     private const string StreamingScope = "roms.user.write";
