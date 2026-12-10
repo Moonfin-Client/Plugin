@@ -22,6 +22,7 @@ public sealed class RommInventory
     private string? _signature;
     private string? _savedSignature;
     private Task? _refresh;
+    private readonly Task _restored;
     private DateTime _lastFailureUtc = DateTime.MinValue;
 
     public RommInventory(
@@ -42,13 +43,32 @@ public sealed class RommInventory
         _loadTimeout = loadTimeout ?? TimeSpan.FromMinutes(15);
 
         // The last good snapshot from disk serves the first request; it is old enough that Get
-        // starts a refresh immediately, so the library is fresh once RomM answers.
-        var persisted = store?.Load();
-        if (persisted != null)
+        // starts a refresh immediately, so the library is fresh once RomM answers. It is read in
+        // the background: a large library's cache takes a moment to parse, and the caller holds
+        // the source's lock.
+        _restored = store == null ? Task.CompletedTask : Task.Run(() => Restore(store));
+    }
+
+    private void Restore(RommSnapshotStore store)
+    {
+        var persisted = store.Load();
+        if (persisted == null)
         {
-            _snapshot = persisted;
-            _signature = persisted.ContentSignature();
-            _savedSignature = _signature;
+            return;
+        }
+
+        var signature = persisted.ContentSignature();
+        lock (_gate)
+        {
+            // A load from RomM that beat the disk is newer.
+            if (_snapshot != null)
+            {
+                return;
+            }
+
+            _signature = signature;
+            _savedSignature = signature;
+            Volatile.Write(ref _snapshot, persisted);
         }
     }
 
@@ -65,6 +85,12 @@ public sealed class RommInventory
     /// </summary>
     public RommSnapshot? Get()
     {
+        if (Current == null && !_restored.IsCompleted)
+        {
+            // The disk cache is the fastest first answer there is.
+            _restored.Wait(_firstLoadWait);
+        }
+
         var snapshot = Current;
         var pending = snapshot == null || DateTime.UtcNow - snapshot.LoadedUtc > _maxAge
             ? StartRefresh()
@@ -117,9 +143,13 @@ public sealed class RommInventory
             using var timeout = new CancellationTokenSource(_loadTimeout);
             var loaded = await _load(timeout.Token).ConfigureAwait(false);
             var signature = loaded.ContentSignature();
-            changed = !string.Equals(signature, _signature, StringComparison.Ordinal);
-            _signature = signature;
-            Volatile.Write(ref _snapshot, loaded);
+            lock (_gate)
+            {
+                changed = !string.Equals(signature, _signature, StringComparison.Ordinal);
+                _signature = signature;
+                Volatile.Write(ref _snapshot, loaded);
+            }
+
             LastError = null;
             // Compared with what was last written, not last loaded, so a failed write is retried
             // by the next refresh even when RomM's content hasn't changed since.

@@ -153,6 +153,35 @@ public class RommSnapshotStoreTests
         }
     }
 
+    [Fact]
+    public void ASaveDeletesTheCachesOlderSettingsLeft()
+    {
+        var folder = TempFolder();
+        try
+        {
+            var old = RommSnapshotStore.ForSettings(folder, "http://romm.test:8080\nrmm_old");
+            old.Save(Snapshot());
+            var unrelated = Path.Combine(folder, "something-else.json.gz");
+            File.WriteAllText(unrelated, "keep");
+
+            var current = RommSnapshotStore.ForSettings(folder, "http://romm.test:8080\nrmm_new");
+            current.Save(Snapshot());
+
+            Assert.False(old.Exists);
+            Assert.True(current.Exists);
+            Assert.True(File.Exists(unrelated));
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    private static RommSnapshot Snapshot() => new RommSnapshot(
+        new[] { new RommPlatform { Id = 1, SystemId = "SNES", Name = "SNES", Core = "snes" } },
+        new[] { new RommGame { Id = 2, PlatformId = 1, Rom = new RommFile { Id = 3 } } },
+        DateTime.UtcNow);
+
     private static string TempFolder()
     {
         var folder = Path.Combine(Path.GetTempPath(), $"romm-cache-{Guid.NewGuid():N}");

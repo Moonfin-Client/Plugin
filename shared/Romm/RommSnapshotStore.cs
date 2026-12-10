@@ -14,7 +14,8 @@ namespace Moonfin.Romm;
 /// Keeps the last good RomM snapshot on disk, so a restart serves the library immediately
 /// instead of listing every game against RomM again. Files are keyed by the RomM settings and
 /// a schema version; a corrupt, old or mismatched file is ignored and the next refresh replaces
-/// it. A cache is an optimization: a failed read or write never fails a load.
+/// it, and a save deletes the files older settings left. A cache is an optimization: a failed
+/// read or write never fails a load.
 /// </summary>
 public sealed class RommSnapshotStore
 {
@@ -110,6 +111,37 @@ public sealed class RommSnapshotStore
         else
         {
             File.Move(temporary, _path);
+        }
+
+        DeleteOthers(directory);
+    }
+
+    /// <summary>
+    /// Deletes the caches other settings or schema versions left in the folder: one RomM inventory
+    /// is cached at a time, and a token change would otherwise leave its ~30 MB behind for good.
+    /// </summary>
+    private void DeleteOthers(string? directory)
+    {
+        if (string.IsNullOrEmpty(directory))
+        {
+            return;
+        }
+
+        foreach (var stale in Directory.EnumerateFiles(directory, "romm-snapshot-*.json.gz"))
+        {
+            if (string.Equals(stale, _path, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            try
+            {
+                File.Delete(stale);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                // In use or not ours to delete: the next save tries again.
+            }
         }
     }
 

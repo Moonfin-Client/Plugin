@@ -88,7 +88,6 @@ public class RommInventoryTests
                 _ => Task.FromResult(Snapshot("fresh")),
                 store: store);
 
-            Assert.Equal("cached", inventory.Current!.Games.Single().UpdatedAt);
             var first = inventory.Get();
             Assert.Equal("cached", first!.Games.Single().UpdatedAt);
 
