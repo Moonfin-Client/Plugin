@@ -479,29 +479,25 @@ public sealed class RommClient
         return RommParser.ParseAsset(document.RootElement) ?? throw new RommRequestException(502, pathAndQuery);
     }
 
-    private async Task<JsonDocument> GetJsonAsync(string pathAndQuery, CancellationToken cancellationToken, bool authorize = true)
-    {
-        using var request = NewRequest(HttpMethod.Get, pathAndQuery, authorize);
-        request.Headers.Accept.ParseAdd("application/json");
-        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new RommRequestException((int)response.StatusCode, pathAndQuery);
-        }
-
-        using var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-        return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
-    }
-
     private async Task<JsonDocument> SendJsonAsync(HttpMethod method, string pathAndQuery, object? body, CancellationToken cancellationToken)
     {
         using var request = NewRequest(method, pathAndQuery, authorize: true);
         request.Headers.Accept.ParseAdd("application/json");
-        if (body != null)
+        request.Content = new StringContent(body == null ? "{}" : JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+        using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
         {
-            request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            throw new RommRequestException((int)response.StatusCode, pathAndQuery, text);
         }
 
+        return JsonDocument.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text);
+    }
+
+    private async Task<JsonDocument> GetJsonAsync(string pathAndQuery, CancellationToken cancellationToken, bool authorize = true)
+    {
+        using var request = NewRequest(HttpMethod.Get, pathAndQuery, authorize);
+        request.Headers.Accept.ParseAdd("application/json");
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
@@ -545,13 +541,17 @@ public sealed class RommServerInfo
 
 public sealed class RommRequestException : Exception
 {
-    public RommRequestException(int statusCode, string pathAndQuery)
+    public RommRequestException(int statusCode, string pathAndQuery, string? body = null)
         : base(DescribeStatus(statusCode) + " (" + PathOnly(pathAndQuery) + ")")
     {
         StatusCode = statusCode;
+        Body = body;
     }
 
     public int StatusCode { get; }
+
+    /// <summary>RomM's error body, kept where its details matter, such as a busy container.</summary>
+    public string? Body { get; }
 
     private static string DescribeStatus(int statusCode) => statusCode switch
     {
