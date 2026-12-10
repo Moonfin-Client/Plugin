@@ -54,7 +54,7 @@ public sealed class RommSource
     private readonly Func<HttpClient> _httpClient;
     private readonly RommFileRules _rules;
     private readonly Func<RommSettings, CancellationToken, Task<RommSnapshot>>? _loadOverride;
-    private readonly Func<CancellationToken, Task<ICollection<string>>>? _streamableSlugs;
+    private readonly Func<CancellationToken, Task<ICollection<string>>> _streamableSlugs;
     private readonly object _gate = new object();
     private readonly ConcurrentDictionary<Guid, RommSource> _userSources = new ConcurrentDictionary<Guid, RommSource>();
     private readonly RommInventory? _sharedInventory;
@@ -70,7 +70,7 @@ public sealed class RommSource
     /// <param name="rules">The plugin's ROM file rules.</param>
     /// <param name="loadOverride">Replaces the RomM listing, for tests.</param>
     /// <param name="accountsFolder">Where users' own RomM links are kept. Without it everyone uses the admin's token.</param>
-    /// <param name="streamableSlugs">The platforms the deployment streams, for a user source without a streaming service of its own.</param>
+    /// <param name="streamableSlugs">The platforms the deployment streams, for a user source without a streaming service of its own. The admin source asks its own.</param>
     /// <param name="sharedInventory">The admin snapshot a linked user's view filters; null for the admin source.</param>
     /// <param name="visibleRomIds">Fetches the ROM ids RomM lets this user see; null when there is no user view.</param>
     public RommSource(
@@ -87,11 +87,11 @@ public sealed class RommSource
         _httpClient = httpClient;
         _rules = rules;
         _loadOverride = loadOverride;
-        _streamableSlugs = streamableSlugs;
         _sharedInventory = sharedInventory;
         _visibleRomIds = visibleRomIds;
         Accounts = accountsFolder == null ? null : new RommAccounts(settings, httpClient, accountsFolder);
         Streaming = Accounts == null ? null : new RommStreaming(this, httpClient);
+        _streamableSlugs = streamableSlugs ?? StreamableSlugsAsync;
     }
 
     public RommAccounts? Accounts { get; }
@@ -292,18 +292,9 @@ public sealed class RommSource
         ICollection<string>? streamable = null;
         try
         {
-            if (_streamableSlugs != null)
-            {
-                streamable = await _streamableSlugs(cancellationToken).ConfigureAwait(false);
-            }
-            else if (Streaming != null)
-            {
-                streamable = await Streaming
-                    .StreamableSlugsAsync(settings.Token, cancellationToken)
-                    .ConfigureAwait(false);
-            }
+            streamable = await _streamableSlugs(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception)
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             // Without the streaming config the listing is the core-supported platforms only.
         }
@@ -315,8 +306,8 @@ public sealed class RommSource
 
     /// <summary>
     /// The platform slugs this deployment streams, from the admin token's config. A user's own
-    /// token decides whether they may play, not which platforms their library lists, and a user
-    /// source has no streaming service of its own to ask.
+    /// token decides whether they may play, not which platforms their library lists, so a user
+    /// source asks the admin source's.
     /// </summary>
     private async Task<ICollection<string>> StreamableSlugsAsync(CancellationToken cancellationToken)
     {
@@ -358,7 +349,7 @@ public sealed class RommSource
                         throw new InvalidOperationException("The RomM link this view was made for is gone.");
                     }
 
-                    var sharedSnapshot = await SharedSnapshotAsync(shared, cancellationToken).ConfigureAwait(false);
+                    var sharedSnapshot = await SharedSnapshotAsync(shared).ConfigureAwait(false);
                     if (sharedSnapshot == null)
                     {
                         throw new InvalidOperationException("The shared RomM inventory could not be loaded.");
@@ -410,13 +401,11 @@ public sealed class RommSource
     }
 
     /// <summary>
-    /// Waits for the shared admin snapshot, starting its first load if needed. The admin load
-    /// has its own timeout; a recent failure backs off, so the user view reports no games and
-    /// tries again rather than blocking.
+    /// Waits for the shared admin snapshot, starting its first load or joining the one in flight.
+    /// The admin load has its own timeout; while a recent failure backs off there is nothing to
+    /// wait for, so the user view reports no games and tries again rather than blocking.
     /// </summary>
-    private static async Task<RommSnapshot?> SharedSnapshotAsync(
-        RommInventory shared,
-        CancellationToken cancellationToken)
+    private static async Task<RommSnapshot?> SharedSnapshotAsync(RommInventory shared)
     {
         if (shared.Current != null)
         {
@@ -429,10 +418,8 @@ public sealed class RommSource
         if (pending != null)
         {
             await pending.ConfigureAwait(false);
-            return shared.Current;
         }
 
-        await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken).ConfigureAwait(false);
         return shared.Current;
     }
 }
