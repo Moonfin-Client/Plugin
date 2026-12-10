@@ -22,6 +22,10 @@ public sealed class RommStreamOffer
     [JsonPropertyName("needsRelink")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool NeedsRelink { get; set; }
+
+    /// <summary>The game streams for this user now: a relink offer carries no label.</summary>
+    [JsonIgnore]
+    public bool Available => Label != null;
 }
 
 /// <summary>A started stream. The app hands <see cref="SessionId"/> back on every later call.</summary>
@@ -103,8 +107,8 @@ public sealed class RommStreaming
     private readonly RommSource _source;
     private readonly Func<HttpClient> _http;
     private readonly Func<DateTime> _clock;
-    private readonly ConcurrentDictionary<string, Cached<RommStreamingConfig?>> _configs = new ConcurrentDictionary<string, Cached<RommStreamingConfig?>>();
-    private Cached<bool?>? _versionOk;
+    private readonly ConcurrentDictionary<string, CachedConfig> _configs = new ConcurrentDictionary<string, CachedConfig>();
+    private CachedVersion? _versionOk;
     private readonly ConcurrentDictionary<string, string[]> _lastGoodSlugs = new ConcurrentDictionary<string, string[]>();
 
     public RommStreaming(RommSource source, Func<HttpClient> http, Func<DateTime>? clock = null)
@@ -176,11 +180,12 @@ public sealed class RommStreaming
             {
                 await client.ExitStreamAsync(claim.Platform, claim.ClaimedAt, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception e) when (e is RommRequestException || RommAccounts.IsRommFailure(e))
+            catch (Exception e) when (RommAccounts.IsRommFailure(e))
             {
             }
 
-            throw new RommStreamException(502, "unreachable");
+            // RomM answered, so this isn't an outage: the game doesn't stream as it is listed.
+            throw new RommStreamException(502, "unavailable");
         }
 
         return new RommStreamSession
@@ -444,7 +449,7 @@ public sealed class RommStreaming
         {
             return (await client.GetStreamStatusAsync(platform.Slug, null, cancellationToken).ConfigureAwait(false)).Active;
         }
-        catch (Exception e) when (e is RommRequestException || RommAccounts.IsRommFailure(e))
+        catch (Exception e) when (RommAccounts.IsRommFailure(e))
         {
             // Unknown: report the container busy rather than claim it is the user's own.
             return false;
@@ -482,15 +487,10 @@ public sealed class RommStreaming
     }
 
     /// <summary>
-    /// The streaming config a token sees, cached for a minute. Null when RomM is too old for
-    /// streaming or has it off.
-    /// </summary>
-    private async Task<RommStreamingConfig?> ConfigForAsync(string token, CancellationToken cancellationToken) =>
-        (await LookupConfigAsync(token, cancellationToken).ConfigureAwait(false)).Config;
-
-    /// <summary>
-    /// The config, and whether asking for it failed (as opposed to RomM answering that it doesn't
-    /// stream). A failure is kept for the same minute, so RomM isn't asked on every detail.
+    /// The streaming config a token sees, cached for a minute (null when RomM is too old for
+    /// streaming or has it off), and whether asking for it failed, as opposed to RomM answering
+    /// that it doesn't stream. A failure is kept for the same minute, so RomM isn't asked on
+    /// every detail.
     /// </summary>
     private async Task<(RommStreamingConfig? Config, bool Failed)> LookupConfigAsync(string token, CancellationToken cancellationToken)
     {
@@ -507,7 +507,7 @@ public sealed class RommStreaming
         }
 
         var now = _clock();
-        var key = settings.BaseUrl + "\n" + token;
+        var key = CacheKey(settings.BaseUrl, token);
         if (!_configs.TryGetValue(key, out var cached) || cached.ExpiresUtc <= now)
         {
             RommStreamingConfig? config = null;
@@ -522,15 +522,15 @@ public sealed class RommStreaming
             }
 
             // From when the answer came: a slow failure still gets its full minute.
-            cached = new Cached<RommStreamingConfig?>(config, _clock() + ConfigLifetime, failed: failed);
+            cached = new CachedConfig(config, failed, _clock() + ConfigLifetime);
             _configs[key] = cached;
         }
 
-        return (cached.Value, cached.Failed);
+        return (cached.Config, cached.Failed);
     }
 
     private async Task<RommStreamingPlatform?> PlatformRowAsync(string token, RommPlatform platform, CancellationToken cancellationToken) =>
-        await ConfigForAsync(token, cancellationToken).ConfigureAwait(false) is { Enabled: true } config &&
+        (await LookupConfigAsync(token, cancellationToken).ConfigureAwait(false)).Config is { Enabled: true } config &&
         config.Platforms.TryGetValue(platform.Slug, out var row)
             ? row
             : null;
@@ -545,7 +545,7 @@ public sealed class RommStreaming
     /// </remarks>
     public async Task<ICollection<string>> StreamableSlugsAsync(string token, CancellationToken cancellationToken)
     {
-        var key = (_source.Settings?.BaseUrl ?? string.Empty) + "\n" + token;
+        var key = CacheKey(_source.Settings?.BaseUrl ?? string.Empty, token);
         var (config, failed) = await LookupConfigAsync(token, cancellationToken).ConfigureAwait(false);
         if (failed)
         {
@@ -566,9 +566,9 @@ public sealed class RommStreaming
     {
         var now = _clock();
         var cached = _versionOk;
-        if (cached != null && cached.ExpiresUtc > now && cached.Key == settings.BaseUrl)
+        if (cached != null && cached.ExpiresUtc > now && cached.BaseUrl == settings.BaseUrl)
         {
-            return cached.Value;
+            return cached.Ok;
         }
 
         string? version;
@@ -579,31 +579,18 @@ public sealed class RommStreaming
         catch (Exception e) when (RommAccounts.IsRommFailure(e) && !cancellationToken.IsCancellationRequested)
         {
             // An outage isn't an old RomM: ask again after a minute, not the version's ten.
-            _versionOk = new Cached<bool?>(null, _clock() + ConfigLifetime, settings.BaseUrl);
+            _versionOk = new CachedVersion(null, settings.BaseUrl, _clock() + ConfigLifetime);
             return null;
         }
 
         bool? ok = IsSupportedVersion(version);
-        _versionOk = new Cached<bool?>(ok, now + VersionLifetime, settings.BaseUrl);
+        _versionOk = new CachedVersion(ok, settings.BaseUrl, now + VersionLifetime);
         return ok;
     }
 
-    private sealed class Cached<T>
-    {
-        public Cached(T value, DateTime expiresUtc, string? key = null, bool failed = false)
-        {
-            Value = value;
-            ExpiresUtc = expiresUtc;
-            Key = key;
-            Failed = failed;
-        }
+    private static string CacheKey(string baseUrl, string token) => baseUrl + "\n" + token;
 
-        public bool Failed { get; }
+    private sealed record CachedConfig(RommStreamingConfig? Config, bool Failed, DateTime ExpiresUtc);
 
-        public T Value { get; }
-
-        public DateTime ExpiresUtc { get; }
-
-        public string? Key { get; }
-    }
+    private sealed record CachedVersion(bool? Ok, string BaseUrl, DateTime ExpiresUtc);
 }
