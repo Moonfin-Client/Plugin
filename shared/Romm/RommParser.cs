@@ -271,16 +271,48 @@ public static class RommParser
             ? assets.EnumerateArray().Select(ParseAsset).OfType<RommAsset>().ToList()
             : new List<RommAsset>();
 
-    /// <summary>The full favorite id list RomM returns beside a page, or null when it sent none.</summary>
+    /// <summary>
+    /// The ids in a listing's <c>rom_id_index</c>, in RomM's order, or null when the server didn't
+    /// send one (an older RomM that only pages the full listing).
+    /// </summary>
     public static List<int>? ParseRomIdIndex(JsonElement root)
     {
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("rom_id_index", out var index) ||
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("rom_id_index", out var index) ||
             index.ValueKind != JsonValueKind.Array)
         {
             return null;
         }
 
-        return IntValues(index);
+        var ids = new List<int>();
+        foreach (var item in index.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.Number && item.TryGetInt32(out var id))
+            {
+                ids.Add(id);
+            }
+        }
+
+        return ids;
+    }
+
+    /// <summary>A save or state, or null without an id or a readable update time.</summary>
+    public static RommAsset? ParseAsset(JsonElement asset)
+    {
+        var id = Int(asset, "id");
+        var updated = Text(asset, "updated_at");
+        if (id == null || updated == null ||
+            !DateTime.TryParse(updated, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var updatedUtc))
+        {
+            return null;
+        }
+
+        return new RommAsset
+        {
+            Id = id.Value,
+            FileName = Text(asset, "file_name") ?? string.Empty,
+            UpdatedUtc = updatedUtc,
+        };
     }
 
     /// <summary>The collections RomM lists for the caller, favorites included.</summary>
@@ -315,25 +347,6 @@ public static class RommParser
             .Where(value => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _))
             .Select(value => value.GetInt32())
             .ToList();
-
-    /// <summary>A save or state, or null without an id or a readable update time.</summary>
-    public static RommAsset? ParseAsset(JsonElement asset)
-    {
-        var id = Int(asset, "id");
-        var updated = Text(asset, "updated_at");
-        if (id == null || updated == null ||
-            !DateTime.TryParse(updated, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var updatedUtc))
-        {
-            return null;
-        }
-
-        return new RommAsset
-        {
-            Id = id.Value,
-            FileName = Text(asset, "file_name") ?? string.Empty,
-            UpdatedUtc = updatedUtc,
-        };
-    }
 
     private static int? MostPlayers(string? playerCount)
     {
