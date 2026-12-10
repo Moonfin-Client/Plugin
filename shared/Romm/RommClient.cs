@@ -119,7 +119,7 @@ public sealed class RommClient
         using var document = await GetJsonAsync(
             "/api/roms?with_rom_id_index=true&limit=1",
             cancellationToken).ConfigureAwait(false);
-        return RommParser.ParseRomIdIndex(document.RootElement);
+        return RommParser.ParseRomIdIndex(document.RootElement) is { } ids ? new HashSet<int>(ids) : null;
     }
 
     /// <summary>
