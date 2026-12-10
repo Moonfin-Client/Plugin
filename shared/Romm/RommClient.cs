@@ -242,7 +242,11 @@ public sealed class RommClient
     /// One poll of a pairing. Returns the token once the user approved, or the reason RomM gave
     /// for not having one yet: authorization_pending, slow_down, access_denied or expired_token.
     /// </summary>
-    public async Task<(string? Token, string? Reason)> PollDeviceLinkAsync(string deviceCode, CancellationToken cancellationToken)
+    /// <summary>
+    /// The token once the user approved, with the scopes RomM actually granted: the approval page
+    /// lets the user drop some of the requested ones. Scopes are null when RomM didn't say.
+    /// </summary>
+    public async Task<(string? Token, string[]? Scopes, string? Reason)> PollDeviceLinkAsync(string deviceCode, CancellationToken cancellationToken)
     {
         var body = JsonSerializer.Serialize(new Dictionary<string, string> { ["device_code"] = deviceCode });
         using var request = NewRequest(HttpMethod.Post, "/api/auth/device/token", authorize: false);
@@ -252,7 +256,7 @@ public sealed class RommClient
         if (response.StatusCode == HttpStatusCode.BadRequest)
         {
             using var error = JsonDocument.Parse(text);
-            return (null, RommParser.Text(error.RootElement, "detail"));
+            return (null, null, RommParser.Text(error.RootElement, "detail"));
         }
 
         if (!response.IsSuccessStatusCode)
@@ -261,7 +265,11 @@ public sealed class RommClient
         }
 
         using var document = JsonDocument.Parse(text);
-        return (NormalizeToken(RommParser.Text(document.RootElement, "access_token")), null);
+        var root = document.RootElement;
+        string[]? scopes = root.TryGetProperty("scopes", out var granted) && granted.ValueKind == JsonValueKind.Array
+            ? granted.EnumerateArray().Where(scope => scope.ValueKind == JsonValueKind.String).Select(scope => scope.GetString()!).ToArray()
+            : null;
+        return (NormalizeToken(RommParser.Text(root, "access_token")), scopes, null);
     }
 
     public async Task<string?> GetUsernameAsync(CancellationToken cancellationToken)
@@ -345,31 +353,41 @@ public sealed class RommClient
         return RommParser.ParseStreamClaim(document.RootElement) ?? throw new RommRequestException(502, path);
     }
 
-    public async Task<RommStreamStatus> GetStreamStatusAsync(string platform, CancellationToken cancellationToken)
+    public async Task<RommStreamStatus> GetStreamStatusAsync(string platform, string? claimedAt, CancellationToken cancellationToken)
     {
-        using var document = await GetJsonAsync(SessionPath(platform, "/status"), cancellationToken).ConfigureAwait(false);
+        using var document = await GetJsonAsync(SessionPath(platform, "/status", claimedAt), cancellationToken).ConfigureAwait(false);
         return RommParser.ParseStreamStatus(document.RootElement);
     }
 
     /// <summary>Keeps the session. RomM frees a container that goes three minutes without one.</summary>
-    public async Task<RommStreamStatus> HeartbeatStreamAsync(string platform, CancellationToken cancellationToken)
+    public async Task<RommStreamStatus> HeartbeatStreamAsync(string platform, string? claimedAt, CancellationToken cancellationToken)
     {
-        using var document = await SendJsonAsync(HttpMethod.Post, SessionPath(platform, "/heartbeat"), null, cancellationToken).ConfigureAwait(false);
+        using var document = await SendJsonAsync(HttpMethod.Post, SessionPath(platform, "/heartbeat", claimedAt), null, cancellationToken).ConfigureAwait(false);
         return RommParser.ParseStreamStatus(document.RootElement);
     }
 
-    /// <summary>Saves and ends the session without waiting for the save, which RomM finishes on its own.</summary>
-    public async Task ExitStreamAsync(string platform, CancellationToken cancellationToken)
+    /// <summary>
+    /// Saves and ends the session without waiting for the save, which RomM finishes on its own.
+    /// False when RomM kept the container on this claim (<c>released: false</c>), which RomM
+    /// says the caller has to try again.
+    /// </summary>
+    public async Task<bool> ExitStreamAsync(string platform, string? claimedAt, CancellationToken cancellationToken)
     {
         using var document = await SendJsonAsync(
             HttpMethod.Post,
-            SessionPath(platform, "/save-and-exit"),
+            SessionPath(platform, "/save-and-exit", claimedAt),
             new Dictionary<string, object> { ["wait"] = false },
             cancellationToken).ConfigureAwait(false);
+        return RommParser.ParseStreamReleased(document.RootElement);
     }
 
-    internal static string SessionPath(string platform, string action) =>
-        "/api/streaming/sessions/" + Uri.EscapeDataString(platform) + action;
+    /// <summary>
+    /// A session route, bound to one claim when its stamp is known: RomM (5.4+) then leaves a
+    /// claim that replaced it alone, so a late call for an ended game can't touch the next one.
+    /// </summary>
+    internal static string SessionPath(string platform, string action, string? claimedAt = null) =>
+        "/api/streaming/sessions/" + Uri.EscapeDataString(platform) + action +
+        (string.IsNullOrEmpty(claimedAt) ? string.Empty : "?claimed_at=" + Uri.EscapeDataString(claimedAt!));
 
     /// <summary>
     /// The full URL of a RomM artwork file. Only RomM's public asset folder is accepted, so a
