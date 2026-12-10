@@ -127,11 +127,10 @@ public static class RommParser
             : new RommStreamClaim { Platform = platform, Container = container, ClaimedAt = claimedAt, Label = Text(root, "label") ?? string.Empty };
     }
 
-    /// <summary>The state ids RomM would resume as they are, and the rest it can import.</summary>
+    /// <summary>The state ids RomM would resume as they are.</summary>
     public static RommStatePicks ParseStatePicks(JsonElement root) => new RommStatePicks
     {
         Native = IntList(root, "native"),
-        Pickable = IntList(root, "pickable"),
     };
 
     private static List<int> IntList(JsonElement root, string name) =>

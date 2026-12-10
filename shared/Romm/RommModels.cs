@@ -245,14 +245,12 @@ public sealed class RommStreamingPlatform
 }
 
 /// <summary>
-/// The states RomM's resume picker offers for a rom: the ones that resume as they are, and the
-/// rest the broker can import.
+/// The states RomM's resume picker offers for a rom that resume as they are. (It also lists
+/// the ones the broker can import, which a claim doesn't use.)
 /// </summary>
 public sealed class RommStatePicks
 {
     public IReadOnlyList<int> Native { get; set; } = Array.Empty<int>();
-
-    public IReadOnlyList<int> Pickable { get; set; } = Array.Empty<int>();
 }
 
 /// <summary>A container RomM reserved for a session. The game launches in the background.</summary>

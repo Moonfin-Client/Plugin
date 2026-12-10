@@ -789,7 +789,7 @@ public partial class GamesService
             }
 
             if (isStream && (_romm.Streaming == null ||
-                (await _romm.Streaming.OfferAsync(userId, rommPlatform, cancellationToken).ConfigureAwait(false))?.Label == null))
+                (await _romm.Streaming.OfferAsync(userId, rommPlatform, cancellationToken).ConfigureAwait(false))?.Available != true))
             {
                 throw new ArgumentException("This game can't stream for this user.", nameof(backend));
             }
@@ -963,7 +963,7 @@ public partial class GamesService
         // A stream choice only holds while the game can still stream, such as before RomM's admin
         // drops the platform's container. The app then falls back to its normal player.
         if (!string.Equals(backendOverride, EmulatorJsBackend, StringComparison.Ordinal) &&
-            !(string.Equals(backendOverride, StreamBackend, StringComparison.Ordinal) && stream?.Label != null))
+            !(string.Equals(backendOverride, StreamBackend, StringComparison.Ordinal) && stream?.Available == true))
         {
             backendOverride = null;
         }
