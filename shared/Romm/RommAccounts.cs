@@ -82,12 +82,13 @@ public sealed class RommAccounts
     public string? TokenFor(Guid userId) => LinkedAccount(userId, _settings())?.Token;
 
     /// <summary>
-    /// Whether the user's link can stream. RomM grants the streaming scope to every authenticated
-    /// user, so links made before scopes were recorded (Scopes null) stream without linking again;
-    /// only a recorded link that somehow lacks the scope asks for one.
+    /// Whether the user's link can stream. RomM limits a token to the scopes it was granted, so a
+    /// link without the streaming scope can't claim whatever the user may do. That includes links
+    /// made before streaming (Scopes null), which never asked for it: they link again.
     /// </summary>
     public bool CanStream(Guid userId) =>
-        LinkedAccount(userId, _settings())?.Scopes?.Contains(StreamingScope, StringComparer.Ordinal) != false;
+        LinkedAccount(userId, _settings()) is { } account &&
+        account.Scopes?.Contains(StreamingScope, StringComparer.Ordinal) == true;
 
     /// <summary>The user's link, after asking RomM whether a pending one was approved.</summary>
     public async Task<RommAccountStatus> StatusAsync(Guid userId, CancellationToken cancellationToken)
@@ -165,10 +166,11 @@ public sealed class RommAccounts
         }
 
         string? token;
+        string[]? granted;
         string? reason;
         try
         {
-            (token, reason) = await new RommClient(_http(), settings.BaseUrl, settings.Token)
+            (token, granted, reason) = await new RommClient(_http(), settings.BaseUrl, settings.Token)
                 .PollDeviceLinkAsync(pending.Link.DeviceCode, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -189,7 +191,7 @@ public sealed class RommAccounts
                 // The link works without a name, so a failed lookup only leaves it blank.
             }
 
-            Save(userId, new StoredAccount { BaseUrl = settings.BaseUrl, Token = token, Username = username, Scopes = Scopes });
+            Save(userId, new StoredAccount { BaseUrl = settings.BaseUrl, Token = token, Username = username, Scopes = granted ?? Scopes });
             Forget(userId, pending);
             return null;
         }

@@ -89,11 +89,16 @@ public sealed class RommStreamException : Exception
 /// </summary>
 public sealed class RommStreaming
 {
-    /// <summary>The first RomM release with the claim, status and heartbeat API used here.</summary>
-    public static readonly Version MinimumVersion = new Version(5, 3, 0);
+    /// <summary>
+    /// The first RomM release whose session status carries the room's <c>host</c>. 5.3.0 has the
+    /// claim, status and heartbeat API, but sends the room URL only over its socket, so a session
+    /// polled here would never leave "starting".
+    /// </summary>
+    public static readonly Version MinimumVersion = new Version(5, 4, 0);
 
     private static readonly TimeSpan ConfigLifetime = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan VersionLifetime = TimeSpan.FromMinutes(10);
+    private const int ExitAttempts = 3;
 
     private readonly RommSource _source;
     private readonly Func<HttpClient> _http;
@@ -108,6 +113,9 @@ public sealed class RommStreaming
         _http = http;
         _clock = clock ?? (() => DateTime.UtcNow);
     }
+
+    /// <summary>The wait between save-and-exit attempts RomM didn't release. Tests shorten it.</summary>
+    internal TimeSpan ExitRetryDelay { get; set; } = TimeSpan.FromMilliseconds(500);
 
     /// <summary>
     /// What a game's detail says about streaming for this user, or null when it can't stream:
@@ -166,7 +174,7 @@ public sealed class RommStreaming
             // The claim still holds a container: let it go before refusing, best effort.
             try
             {
-                await client.ExitStreamAsync(claim.Platform, cancellationToken).ConfigureAwait(false);
+                await client.ExitStreamAsync(claim.Platform, claim.ClaimedAt, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception e) when (e is RommRequestException || RommAccounts.IsRommFailure(e))
             {
@@ -177,24 +185,42 @@ public sealed class RommStreaming
 
         return new RommStreamSession
         {
-            SessionId = EncodeSessionId(userId, claim.Platform),
+            SessionId = EncodeSessionId(userId, claim.Platform, claim.ClaimedAt),
             Label = claim.Label,
         };
     }
 
     public Task<RommStreamState> StatusAsync(Guid userId, RommPlatform platform, string sessionId, CancellationToken cancellationToken) =>
-        SessionCallAsync(userId, platform, sessionId, (client, slug) => client.GetStreamStatusAsync(slug, cancellationToken));
+        SessionCallAsync(userId, platform, sessionId, (client, session) => client.GetStreamStatusAsync(session.Platform, session.ClaimedAt, cancellationToken));
 
     public Task<RommStreamState> HeartbeatAsync(Guid userId, RommPlatform platform, string sessionId, CancellationToken cancellationToken) =>
-        SessionCallAsync(userId, platform, sessionId, (client, slug) => client.HeartbeatStreamAsync(slug, cancellationToken));
+        SessionCallAsync(userId, platform, sessionId, (client, session) => client.HeartbeatStreamAsync(session.Platform, session.ClaimedAt, cancellationToken));
 
-    /// <summary>Saves and ends the session. One that already ended counts as ended.</summary>
+    /// <summary>
+    /// Saves and ends the session. One that already ended counts as ended. When RomM keeps the
+    /// container on the claim it asks to be asked again, so the exit is retried a few times
+    /// here (the player doesn't retry), then reported as a retryable 503.
+    /// </summary>
     public async Task ExitAsync(Guid userId, RommPlatform platform, string sessionId, CancellationToken cancellationToken)
     {
-        var slug = DecodeSessionId(sessionId, platform, userId);
+        var session = DecodeSessionId(sessionId, platform, userId);
         try
         {
-            await ClientFor(userId).ExitStreamAsync(slug, cancellationToken).ConfigureAwait(false);
+            var client = ClientFor(userId);
+            for (var attempt = 1; ; attempt++)
+            {
+                if (await client.ExitStreamAsync(session.Platform, session.ClaimedAt, cancellationToken).ConfigureAwait(false))
+                {
+                    return;
+                }
+
+                if (attempt >= ExitAttempts)
+                {
+                    throw new RommStreamException(503, "notReleased");
+                }
+
+                await Task.Delay(ExitRetryDelay, cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (RommRequestException e) when (e.StatusCode == 404)
         {
@@ -270,17 +296,22 @@ public sealed class RommStreaming
     }
 
     /// <summary>The most a session id may be, before it is decoded: the id is client input.</summary>
-    private const int MaxSessionIdLength = 128;
+    private const int MaxSessionIdLength = 256;
 
-    internal static string EncodeSessionId(Guid userId, string platform) =>
-        Convert.ToBase64String(Encoding.UTF8.GetBytes(platform + "\n" + userId.ToString("N")))
+    /// <summary>RomM's own bound on a claim stamp.</summary>
+    private const int MaxClaimedAtLength = 64;
+
+    internal static string EncodeSessionId(Guid userId, string platform, string claimedAt) =>
+        Convert.ToBase64String(Encoding.UTF8.GetBytes(
+                platform + "\n" + userId.ToString("N") + "\n" + claimedAt))
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     /// <summary>
     /// A session id names its platform and the user it was issued to, so a caller can't poll or
-    /// end a game on another platform, or another user's session.
+    /// end a game on another platform, or another user's session. It also carries the claim's
+    /// stamp, so RomM ignores a late call for a game the user has since replaced with another.
     /// </summary>
-    internal static string DecodeSessionId(string? sessionId, RommPlatform platform, Guid userId)
+    internal static StreamSessionId DecodeSessionId(string? sessionId, RommPlatform platform, Guid userId)
     {
         if (string.IsNullOrEmpty(sessionId) || sessionId.Length > MaxSessionIdLength)
         {
@@ -298,27 +329,43 @@ public sealed class RommStreaming
         {
         }
 
-        if (parts == null || parts.Length != 2 ||
+        // The claim stamp is required: without it, a late call would act on whatever game
+        // the user started next on the same platform.
+        if (parts == null || parts.Length != 3 ||
             !string.Equals(parts[0], platform.Slug, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(parts[1], userId.ToString("N"), StringComparison.OrdinalIgnoreCase))
+            !string.Equals(parts[1], userId.ToString("N"), StringComparison.OrdinalIgnoreCase) ||
+            parts[2].Length == 0 || parts[2].Length > MaxClaimedAtLength)
         {
             throw new RommStreamException(400, "unavailable");
         }
 
-        return parts[0];
+        return new StreamSessionId(parts[0], parts[2]);
+    }
+
+    internal readonly struct StreamSessionId
+    {
+        public StreamSessionId(string platform, string claimedAt)
+        {
+            Platform = platform;
+            ClaimedAt = claimedAt;
+        }
+
+        public string Platform { get; }
+
+        public string ClaimedAt { get; }
     }
 
     private async Task<RommStreamState> SessionCallAsync(
         Guid userId,
         RommPlatform platform,
         string sessionId,
-        Func<RommClient, string, Task<RommStreamStatus>> call)
+        Func<RommClient, StreamSessionId, Task<RommStreamStatus>> call)
     {
-        var slug = DecodeSessionId(sessionId, platform, userId);
+        var session = DecodeSessionId(sessionId, platform, userId);
         RommStreamStatus status;
         try
         {
-            status = await call(ClientFor(userId), slug).ConfigureAwait(false);
+            status = await call(ClientFor(userId), session).ConfigureAwait(false);
         }
         catch (RommRequestException e) when (e.StatusCode == 404)
         {
@@ -395,7 +442,7 @@ public sealed class RommStreaming
     {
         try
         {
-            return (await client.GetStreamStatusAsync(platform.Slug, cancellationToken).ConfigureAwait(false)).Active;
+            return (await client.GetStreamStatusAsync(platform.Slug, null, cancellationToken).ConfigureAwait(false)).Active;
         }
         catch (Exception e) when (e is RommRequestException || RommAccounts.IsRommFailure(e))
         {
@@ -474,7 +521,8 @@ public sealed class RommStreaming
                 failed = true;
             }
 
-            cached = new Cached<RommStreamingConfig?>(config, now + ConfigLifetime, failed: failed);
+            // From when the answer came: a slow failure still gets its full minute.
+            cached = new Cached<RommStreamingConfig?>(config, _clock() + ConfigLifetime, failed: failed);
             _configs[key] = cached;
         }
 
@@ -531,7 +579,7 @@ public sealed class RommStreaming
         catch (Exception e) when (RommAccounts.IsRommFailure(e) && !cancellationToken.IsCancellationRequested)
         {
             // An outage isn't an old RomM: ask again after a minute, not the version's ten.
-            _versionOk = new Cached<bool?>(null, now + ConfigLifetime, settings.BaseUrl);
+            _versionOk = new Cached<bool?>(null, _clock() + ConfigLifetime, settings.BaseUrl);
             return null;
         }
 
