@@ -150,6 +150,26 @@ public sealed class RommStreamingTests : IDisposable
         Assert.Equal(11, claim.RootElement.GetProperty("state_id").GetInt32());
     }
 
+    [Theory]
+    [InlineData(400)]
+    [InlineData(404)]
+    [InlineData(422)]
+    public async Task StartsFreshWhenTheStateGoesBeforeTheClaim(int status)
+    {
+        Link();
+        _romm.NativePicks.Add(11);
+        _romm.States.Add((11, _now.AddMinutes(-1)));
+        // Deleted on another device between the lookup and the claim.
+        _romm.StateClaimFailure = status;
+
+        var session = await Streaming().StartAsync(User, Game, Psx, CancellationToken.None);
+
+        Assert.NotEmpty(session.SessionId);
+        Assert.Equal(2, _romm.Claims);
+        using var claim = JsonDocument.Parse(_romm.ClaimBody!);
+        Assert.False(claim.RootElement.TryGetProperty("state_id", out _));
+    }
+
     [Fact]
     public async Task StartsFreshWhenNoStateResumesNatively()
     {
@@ -563,6 +583,9 @@ public sealed class RommStreamingTests : IDisposable
 
         public int Claims { get; private set; }
 
+        /// <summary>The status a claim naming a state gets, as when RomM no longer has it.</summary>
+        public int? StateClaimFailure { get; set; }
+
         public int Heartbeats { get; private set; }
 
         public string? ConfigAuthorization { get; private set; }
@@ -611,6 +634,11 @@ public sealed class RommStreamingTests : IDisposable
                     Claims++;
                     ClaimAuthorization = LastAuthorization;
                     ClaimBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+                    if (StateClaimFailure is { } stateFailure && ClaimBody.Contains("\"state_id\"", StringComparison.Ordinal))
+                    {
+                        return Json("""{ "detail": "State not found" }""", (HttpStatusCode)stateFailure);
+                    }
+
                     return ClaimFailure is { } failure
                         ? Json(failure.Body, (HttpStatusCode)failure.Status)
                         : Json("""{ "platform": "psx", "container": "webstation-s1", "label": "Station 1", "rom_name": "Vagrant Story", "claimed_at": "2026-11-19T12:00:00Z" }""", HttpStatusCode.Accepted);

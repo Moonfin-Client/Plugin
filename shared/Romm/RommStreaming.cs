@@ -207,7 +207,16 @@ public sealed class RommStreaming
         RommStreamClaim claim;
         try
         {
-            claim = await client.ClaimStreamAsync(game.Id, stateId, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                claim = await client.ClaimStreamAsync(game.Id, stateId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (RommRequestException e) when (stateId != null && IsStaleStateRefusal(e.StatusCode))
+            {
+                // The state went between the lookup and the claim (deleted on another device, or
+                // replaced by a newer one): start fresh rather than refuse a game that streams.
+                claim = await client.ClaimStreamAsync(game.Id, null, cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (RommRequestException e)
         {
@@ -594,6 +603,9 @@ public sealed class RommStreaming
 
         return null;
     }
+
+    // How RomM refuses a claim naming a state it no longer has.
+    private static bool IsStaleStateRefusal(int status) => status is 400 or 404 or 422;
 
     /// <summary>
     /// The streaming config a token sees, cached for a minute (null when RomM is too old for
