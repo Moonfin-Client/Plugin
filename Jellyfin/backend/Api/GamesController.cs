@@ -79,7 +79,9 @@ public class GamesController : ControllerBase
     }
 
     /// <summary>Lists the top-level system folders inside a game library.</summary>
+    /// <param name="libraryId">The game library.</param>
     /// <param name="canStream">Set by clients that play RomM streams, so RomM's stream-only platforms are listed.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
     [HttpGet("{libraryId}/Systems")]
     [Authorize]
     [Produces(MediaTypeNames.Application.Json)]
@@ -326,6 +328,8 @@ public class GamesController : ControllerBase
     }
 
     /// <summary>Lists the games inside a library, optionally filtered to one system.</summary>
+    /// <param name="libraryId">The game library.</param>
+    /// <param name="system">Only this system's games; every system's when empty.</param>
     /// <param name="canStream">Set by clients that play RomM streams, so RomM's stream-only platforms are listed.</param>
     [HttpGet("{libraryId}/Games")]
     [Authorize]
@@ -345,7 +349,11 @@ public class GamesController : ControllerBase
     }
 
     /// <summary>A library's newest games for the home screen, by date added or with sort=released by release year.</summary>
+    /// <param name="libraryId">The game library.</param>
+    /// <param name="sort">"released" orders by release year; otherwise by date added.</param>
+    /// <param name="limit">How many games to return.</param>
     /// <param name="canStream">Set by clients that play RomM streams, so RomM's stream-only platforms are listed.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
     [HttpGet("{libraryId}/Recent")]
     [Authorize]
     [Produces(MediaTypeNames.Application.Json)]
@@ -376,7 +384,10 @@ public class GamesController : ControllerBase
     }
 
     /// <summary>Resolves a single game's full detail (ROM, core, BIOS files).</summary>
+    /// <param name="libraryId">The game library.</param>
+    /// <param name="gameId">The game's opaque id.</param>
     /// <param name="canStream">Set by clients that play RomM streams. Without it a stream-only game is not found.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
     [HttpGet("{libraryId}/Games/{gameId}")]
     [Authorize]
     [Produces(MediaTypeNames.Application.Json)]

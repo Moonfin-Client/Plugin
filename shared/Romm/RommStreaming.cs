@@ -110,6 +110,7 @@ public sealed class RommStreaming
 
     private static readonly TimeSpan ConfigLifetime = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan VersionLifetime = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan ListingWait = TimeSpan.FromSeconds(3);
     private const int ExitAttempts = 3;
 
     private readonly RommSource _source;
@@ -163,6 +164,40 @@ public sealed class RommStreaming
             : new RommStreamOffer { NeedsRelink = true };
     }
 
+    /// <summary>
+    /// Whether RomM lets this user stream at all: the link holds the streaming scope and the
+    /// user's own token sees streaming on for some platform. A user without RomM's streaming
+    /// grant gets a config with streaming off, whatever the link recorded.
+    /// </summary>
+    /// <remarks>
+    /// Listings are synchronous, so this waits briefly on a lookup the minute cache doesn't
+    /// hold. When RomM is slower than that, the last answer for the token stands.
+    /// </remarks>
+    public bool UserCanStream(Guid userId)
+    {
+        var accounts = _source.Accounts;
+        var token = accounts?.TokenFor(userId);
+        if (token == null || !accounts!.CanStream(userId))
+        {
+            return false;
+        }
+
+        try
+        {
+            var lookup = StreamableSlugsAsync(token, CancellationToken.None);
+            if (lookup.Wait(ListingWait))
+            {
+                return lookup.Result.Count > 0;
+            }
+        }
+        catch (AggregateException)
+        {
+        }
+
+        return _lastGoodSlugs.TryGetValue(CacheKey(_source.Settings?.BaseUrl ?? string.Empty, token), out var last) &&
+            last.Length > 0;
+    }
+
     public async Task<RommStreamSession> StartAsync(Guid userId, RommGame game, RommPlatform platform, CancellationToken cancellationToken)
     {
         var client = ClientFor(userId);
@@ -172,7 +207,16 @@ public sealed class RommStreaming
         RommStreamClaim claim;
         try
         {
-            claim = await client.ClaimStreamAsync(game.Id, stateId, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                claim = await client.ClaimStreamAsync(game.Id, stateId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (RommRequestException e) when (stateId != null && IsStaleStateRefusal(e.StatusCode))
+            {
+                // The state went between the lookup and the claim (deleted on another device, or
+                // replaced by a newer one): start fresh rather than refuse a game that streams.
+                claim = await client.ClaimStreamAsync(game.Id, null, cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (RommRequestException e)
         {
@@ -559,6 +603,9 @@ public sealed class RommStreaming
 
         return null;
     }
+
+    // How RomM refuses a claim naming a state it no longer has.
+    private static bool IsStaleStateRefusal(int status) => status is 400 or 404 or 422;
 
     /// <summary>
     /// The streaming config a token sees, cached for a minute (null when RomM is too old for
