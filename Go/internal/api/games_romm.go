@@ -550,8 +550,9 @@ func loadRomm(ctx context.Context, set rommSettings) (*rommSnapshot, error) {
 	if err := rommGet(ctx, set, "/api/platforms", true, &raw); err != nil {
 		return nil, err
 	}
-	snap := &rommSnapshot{platforms: parseRommPlatforms(raw), loaded: time.Now()}
+	snap := &rommSnapshot{platforms: parseRommPlatforms(raw)}
 	if len(snap.platforms) == 0 {
+		snap.loaded = time.Now()
 		return snap, nil
 	}
 	byID := map[int]rommPlatform{}
@@ -578,6 +579,9 @@ func loadRomm(ctx context.Context, set rommSettings) (*rommSnapshot, error) {
 			break
 		}
 	}
+	// Stamped when the listing is done, as the shared code does, so a load longer than
+	// rommMaxAge isn't stale the moment it lands and doesn't start another right away.
+	snap.loaded = time.Now()
 	return snap, nil
 }
 
