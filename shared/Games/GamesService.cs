@@ -910,16 +910,15 @@ public partial class GamesService
     private static bool IsStreamOnly(RommPlatform platform) => platform.Core.Length == 0;
 
     /// <summary>
-    /// Whether stream-only games are listed. A client that can't play a stream, or a user whose
-    /// RomM link can't stream (unlinked, or linked without RomM's streaming grant), would get a
-    /// game it has no way to start, so both have to hold. Clients say they play streams with
-    /// <c>canStream=true</c>; older ones don't send it.
+    /// Whether stream-only games are listed. A client that can't play a stream, or a user RomM
+    /// won't stream to (unlinked, linked without the streaming scope, or without RomM's own
+    /// streaming grant), would get a game it has no way to start, so both have to hold. Clients
+    /// say they play streams with <c>canStream=true</c>; older ones don't send it.
     /// </summary>
     private bool ShowsStreamOnly(Guid? userId, bool canStream) =>
         canStream &&
         userId is Guid id &&
-        _romm?.Streaming != null &&
-        _romm.Accounts?.CanStream(id) == true;
+        _romm?.Streaming?.UserCanStream(id) == true;
 
     private static IReadOnlyList<GameSystem> GetRommSystems(RommSource romm, bool includeStreamOnly = true)
     {
