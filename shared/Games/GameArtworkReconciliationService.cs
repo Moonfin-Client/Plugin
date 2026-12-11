@@ -214,10 +214,10 @@ public sealed partial class GameArtworkReconciliationService
     /// reconciliation is intentionally asynchronous, so the catalog must never gate whether a
     /// system or game is visible to clients during startup, recovery, or a catalog rebuild.
     /// </summary>
-    public Task<IReadOnlyList<GameSystem>> GetSystemsAsync(string libraryId, Guid? userId = null, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<GameSystem>> GetSystemsAsync(string libraryId, Guid? userId = null, CancellationToken cancellationToken = default, bool canStream = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_games.GetSystems(libraryId, userId));
+        return Task.FromResult(_games.GetSystems(libraryId, userId, canStream));
     }
 
     /// <summary>
