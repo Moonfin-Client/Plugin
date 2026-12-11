@@ -21,6 +21,7 @@ public sealed class RommStreamOnlyListingTests : IDisposable
     private static readonly Guid Linked = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid NoGrant = Guid.Parse("22222222-2222-2222-2222-222222222222");
     private static readonly Guid Unlinked = Guid.Parse("33333333-3333-3333-3333-333333333333");
+    private static readonly Guid NoRommGrant = Guid.Parse("44444444-4444-4444-4444-444444444444");
 
     private readonly string _accounts = Path.Combine(Path.GetTempPath(), $"moonfin-romm-accounts-{Guid.NewGuid():N}");
     private readonly GamesService _service;
@@ -30,6 +31,7 @@ public sealed class RommStreamOnlyListingTests : IDisposable
         Directory.CreateDirectory(_accounts);
         WriteLink(Linked, "roms.read", "roms.user.write");
         WriteLink(NoGrant, "roms.read");
+        WriteLink(NoRommGrant, "roms.read", "roms.user.write");
         _service = new GamesService(LibraryManager(), romm: new RommSource(
             () => Settings,
             () => new HttpClient(new VisibleIds()),
@@ -52,6 +54,7 @@ public sealed class RommStreamOnlyListingTests : IDisposable
     [InlineData("11111111-1111-1111-1111-111111111111", false)]
     [InlineData("22222222-2222-2222-2222-222222222222", true)]
     [InlineData("33333333-3333-3333-3333-333333333333", true)]
+    [InlineData("44444444-4444-4444-4444-444444444444", true)]
     public void StreamOnlyGamesStayHiddenUnlessBothTheClientAndTheLinkCanStream(string user, bool canStream)
     {
         var userId = Guid.Parse(user);
@@ -90,16 +93,31 @@ public sealed class RommStreamOnlyListingTests : IDisposable
             }));
 
     // The listing comes through the override. A RomM that shares one inventory across users
-    // asks only which ids each user may see; this one lets every user see every game.
+    // asks only which ids each user may see; this one lets every user see every game. Streaming
+    // is on for every token but the one whose RomM user lacks the streaming grant.
     private sealed class VisibleIds : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(request.RequestUri?.Query.Contains("with_rom_id_index=true", StringComparison.Ordinal) == true
-                ? new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent("""{ "items": [], "rom_id_index": [12, 40] }""", Encoding.UTF8, "application/json"),
-                }
-                : throw new InvalidOperationException("Only the visible-id lookup is expected: " + request.RequestUri));
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            var body = path switch
+            {
+                "/api/heartbeat" => """{ "SYSTEM": { "VERSION": "5.4.1" } }""",
+                "/api/streaming/config" => request.Headers.Authorization?.Parameter == "rmm_user_4444"
+                    ? """{ "enabled": false, "emulator_labels": {}, "containers": [] }"""
+                    : """
+                        { "enabled": true, "emulator_labels": {},
+                          "containers": [ { "platform": "ps3", "emulator": "rpcs3", "label": "RPCS3", "host": "/s1" } ] }
+                        """,
+                _ when request.RequestUri.Query.Contains("with_rom_id_index=true", StringComparison.Ordinal) =>
+                    """{ "items": [], "rom_id_index": [12, 40] }""",
+                _ => throw new InvalidOperationException("Unexpected RomM call: " + request.RequestUri),
+            };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
+            });
+        }
     }
 
     private static FakeLibraryManager LibraryManager() => new(new List<VirtualFolderInfo>
