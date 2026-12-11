@@ -288,3 +288,31 @@ func TestRommAddressesAndArt(t *testing.T) {
 		}
 	}
 }
+
+func TestRommLoadIsStampedWhenTheListingFinishes(t *testing.T) {
+	var lastPage time.Time
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/platforms":
+			io.WriteString(w, rommPlatformsJSON)
+		case "/api/roms":
+			time.Sleep(50 * time.Millisecond)
+			lastPage = time.Now()
+			io.WriteString(w, rommRomsJSON)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	snap, err := loadRomm(context.Background(), rommSettings{url: srv.URL, token: "rmm_good"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.games) == 0 {
+		t.Fatal("no games loaded")
+	}
+	if snap.loaded.Before(lastPage) {
+		t.Fatalf("loaded %v is before the last page at %v, so a long load lands already stale", snap.loaded, lastPage)
+	}
+}
