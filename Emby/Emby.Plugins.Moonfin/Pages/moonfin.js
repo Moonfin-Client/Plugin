@@ -689,8 +689,11 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                         return;
                     }
                     statusEl.textContent = 'Connected to RomM' + (result.version ? ' ' + result.version : '') + '. ' +
-                        result.supportedPlatformCount + ' of its ' + result.platformCount + ' platforms play in Moonfin, with ' +
-                        result.supportedRomCount + ' games between them.';
+                        result.supportedPlatformCount + ' of its ' + result.platformCount + ' platforms can be played from Moonfin, with ' +
+                        result.supportedRomCount + ' games between them.' +
+                        (result.streamingPlatforms && result.streamingPlatforms.length
+                            ? ' Those include the platforms RomM streams from its own containers: ' + result.streamingPlatforms.join(', ') + '.'
+                            : '');
                 })
                 .catch(function () { statusEl.textContent = 'The test failed.'; })
                 .finally(function () { button.disabled = false; });
