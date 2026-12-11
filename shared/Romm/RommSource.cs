@@ -53,6 +53,7 @@ public sealed class RommSource
     private readonly Func<HttpClient> _httpClient;
     private readonly RommFileRules _rules;
     private readonly Func<RommSettings, CancellationToken, Task<RommSnapshot>>? _loadOverride;
+    private readonly Func<CancellationToken, Task<ICollection<string>>> _streamableSlugs;
     private readonly object _gate = new object();
     private readonly ConcurrentDictionary<Guid, RommSource> _userSources = new ConcurrentDictionary<Guid, RommSource>();
     private string? _inventorySignature;
@@ -63,21 +64,28 @@ public sealed class RommSource
     /// <param name="rules">The plugin's ROM file rules.</param>
     /// <param name="loadOverride">Replaces the RomM listing, for tests.</param>
     /// <param name="accountsFolder">Where users' own RomM links are kept. Without it everyone uses the admin's token.</param>
+    /// <param name="streamableSlugs">The platforms the deployment streams, for a user source without a streaming service of its own. The admin source asks its own.</param>
     public RommSource(
         Func<RommSettings?> settings,
         Func<HttpClient> httpClient,
         RommFileRules rules,
         Func<RommSettings, CancellationToken, Task<RommSnapshot>>? loadOverride = null,
-        string? accountsFolder = null)
+        string? accountsFolder = null,
+        Func<CancellationToken, Task<ICollection<string>>>? streamableSlugs = null)
     {
         _settings = settings;
         _httpClient = httpClient;
         _rules = rules;
         _loadOverride = loadOverride;
         Accounts = accountsFolder == null ? null : new RommAccounts(settings, httpClient, accountsFolder);
+        Streaming = Accounts == null ? null : new RommStreaming(this, httpClient);
+        _streamableSlugs = streamableSlugs ?? StreamableSlugsAsync;
     }
 
     public RommAccounts? Accounts { get; }
+
+    /// <summary>Streaming from RomM's emulator containers. Needs users' own RomM links, so null without them.</summary>
+    public RommStreaming? Streaming { get; }
 
     /// <summary>Raised when a RomM load changed the games clients see.</summary>
     public event Action? Changed;
@@ -158,7 +166,10 @@ public sealed class RommSource
             },
             _httpClient,
             _rules,
-            _loadOverride));
+            _loadOverride,
+            // The platforms the deployment streams belong to the server, not to the person
+            // reading the library; their own token decides what they may play, not what is listed.
+            streamableSlugs: StreamableSlugsAsync));
     }
 
     public RommClient? CreateClient()
@@ -246,6 +257,44 @@ public sealed class RommSource
             : (int?)null;
     }
 
+    /// <summary>
+    /// Lists the library, keeping RomM's streaming platforms even without a core: their games
+    /// play on RomM's containers.
+    /// </summary>
+    private async Task<RommSnapshot> LoadAsync(RommSettings settings, CancellationToken cancellationToken)
+    {
+        ICollection<string>? streamable = null;
+        try
+        {
+            streamable = await _streamableSlugs(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Without the streaming config the listing is the core-supported platforms only.
+        }
+
+        return await new RommClient(_httpClient(), settings.BaseUrl, settings.Token)
+            .LoadAsync(_rules, cancellationToken, streamable)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The platform slugs this deployment streams, from the admin token's config. A user's own
+    /// token decides whether they may play, not which platforms their library lists, so a user
+    /// source asks the admin source's.
+    /// </summary>
+    private async Task<ICollection<string>> StreamableSlugsAsync(CancellationToken cancellationToken)
+    {
+        var settings = Settings;
+        var streaming = Streaming;
+        if (settings == null || streaming == null)
+        {
+            return Array.Empty<string>();
+        }
+
+        return await streaming.StreamableSlugsAsync(settings.Token, cancellationToken).ConfigureAwait(false);
+    }
+
     private RommInventory? CurrentInventory()
     {
         var settings = Settings;
@@ -260,7 +309,7 @@ public sealed class RommSource
             {
                 var inventory = new RommInventory(cancellationToken => _loadOverride != null
                     ? _loadOverride(settings, cancellationToken)
-                    : new RommClient(_httpClient(), settings.BaseUrl, settings.Token).LoadAsync(_rules, cancellationToken));
+                    : LoadAsync(settings, cancellationToken));
                 inventory.Changed += () => Changed?.Invoke();
                 _inventory = inventory;
                 _inventorySignature = settings.Signature;
