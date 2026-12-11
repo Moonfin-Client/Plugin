@@ -79,12 +79,14 @@ public class GamesController : ControllerBase
     }
 
     /// <summary>Lists the top-level system folders inside a game library.</summary>
+    /// <param name="canStream">Set by clients that play RomM streams, so RomM's stream-only platforms are listed.</param>
     [HttpGet("{libraryId}/Systems")]
     [Authorize]
     [Produces(MediaTypeNames.Application.Json)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<ActionResult<IEnumerable<GameSystem>>> GetSystems(
         [FromRoute] string libraryId,
+        [FromQuery] bool? canStream,
         CancellationToken cancellationToken)
     {
         if (!GamesEnabled())
@@ -92,7 +94,7 @@ public class GamesController : ControllerBase
             return Ok(Array.Empty<GameSystem>());
         }
 
-        var systems = (await _artwork.GetSystemsAsync(libraryId, this.GetUserIdFromClaims(), cancellationToken).ConfigureAwait(false)).ToList();
+        var systems = (await _artwork.GetSystemsAsync(libraryId, this.GetUserIdFromClaims(), cancellationToken, canStream == true).ConfigureAwait(false)).ToList();
 
         // One catalog pass for every system on the page. Reading them one at a time re-walked the
         // whole catalog per system, so a library's browse request cost systems x entries.
@@ -324,23 +326,26 @@ public class GamesController : ControllerBase
     }
 
     /// <summary>Lists the games inside a library, optionally filtered to one system.</summary>
+    /// <param name="canStream">Set by clients that play RomM streams, so RomM's stream-only platforms are listed.</param>
     [HttpGet("{libraryId}/Games")]
     [Authorize]
     [Produces(MediaTypeNames.Application.Json)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<IEnumerable<GameSummary>> GetGames(
         [FromRoute] string libraryId,
-        [FromQuery] string? system)
+        [FromQuery] string? system,
+        [FromQuery] bool? canStream)
     {
         if (!GamesEnabled())
         {
             return Ok(Array.Empty<GameSummary>());
         }
 
-        return Ok(_gamesService.GetGames(libraryId, system, this.GetUserIdFromClaims()));
+        return Ok(_gamesService.GetGames(libraryId, system, this.GetUserIdFromClaims(), canStream == true));
     }
 
     /// <summary>A library's newest games for the home screen, by date added or with sort=released by release year.</summary>
+    /// <param name="canStream">Set by clients that play RomM streams, so RomM's stream-only platforms are listed.</param>
     [HttpGet("{libraryId}/Recent")]
     [Authorize]
     [Produces(MediaTypeNames.Application.Json)]
@@ -349,6 +354,7 @@ public class GamesController : ControllerBase
         [FromRoute] string libraryId,
         [FromQuery] string? sort,
         [FromQuery] int? limit,
+        [FromQuery] bool? canStream,
         CancellationToken cancellationToken)
     {
         if (!GamesEnabled())
@@ -360,7 +366,8 @@ public class GamesController : ControllerBase
             libraryId,
             this.GetUserIdFromClaims(),
             string.Equals(sort, "released", StringComparison.OrdinalIgnoreCase),
-            Math.Clamp(limit ?? 16, 1, 100));
+            Math.Clamp(limit ?? 16, 1, 100),
+            canStream == true);
         var artwork = await _artwork
             .GetSystemArtworkBatchAsync(libraryId, games.Select(game => game.System).Distinct(StringComparer.Ordinal), cancellationToken)
             .ConfigureAwait(false);
@@ -369,6 +376,7 @@ public class GamesController : ControllerBase
     }
 
     /// <summary>Resolves a single game's full detail (ROM, core, BIOS files).</summary>
+    /// <param name="canStream">Set by clients that play RomM streams. Without it a stream-only game is not found.</param>
     [HttpGet("{libraryId}/Games/{gameId}")]
     [Authorize]
     [Produces(MediaTypeNames.Application.Json)]
@@ -377,6 +385,7 @@ public class GamesController : ControllerBase
     public async Task<ActionResult<GameDetail>> GetGame(
         [FromRoute] string libraryId,
         [FromRoute] string gameId,
+        [FromQuery] bool? canStream,
         CancellationToken cancellationToken)
     {
         if (!GamesEnabled())
@@ -385,7 +394,7 @@ public class GamesController : ControllerBase
         }
 
         var game = await _gamesService
-            .GetGameAsync(libraryId, gameId, this.GetUserIdFromClaims(), cancellationToken)
+            .GetGameAsync(libraryId, gameId, this.GetUserIdFromClaims(), cancellationToken, canStream == true)
             .ConfigureAwait(false);
         return game == null ? NotFound() : Ok(game);
     }
