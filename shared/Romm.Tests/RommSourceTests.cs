@@ -290,6 +290,116 @@ public class RommSourceTests
         }
     }
 
+    [Fact]
+    public void ALinkedUserGetsTheCachedLibraryRightAfterARestart()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"romm-cache-{Guid.NewGuid():N}");
+        var accounts = Path.Combine(Path.GetTempPath(), $"romm-accounts-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        Directory.CreateDirectory(accounts);
+        try
+        {
+            var user = Guid.NewGuid();
+            File.WriteAllText(
+                Path.Combine(accounts, user.ToString("N") + ".json"),
+                JsonSerializer.Serialize(new Dictionary<string, object?>
+                {
+                    ["baseUrl"] = "http://romm.test:8080",
+                    ["token"] = "rmm_user",
+                    ["username"] = "player",
+                }));
+            // Large enough that reading it back takes a moment, as a real library's cache does.
+            RommSnapshotStore
+                .ForSettings(folder, "http://romm.test:8080\nrmm_abc")
+                .Save(LargeSnapshot(60000));
+            var listing = new TaskCompletionSource<RommSnapshot>();
+            var source = new RommSource(
+                () => RommSettings.From("http://romm.test:8080", "rmm_abc", LibraryId),
+                () => new HttpClient(new VisibleIndex(1, 2, 3)),
+                RommTestRules.Rules,
+                (_, _) => listing.Task,
+                accountsFolder: accounts,
+                snapshotFolder: folder);
+
+            // The admin listing never finishes: only the cache can answer.
+            var snapshot = source.ForUser(user).Snapshot();
+
+            Assert.NotNull(snapshot);
+            Assert.Equal(new[] { 1, 2, 3 }, snapshot!.Games.Select(game => game.Id).OrderBy(id => id));
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+            Directory.Delete(accounts, true);
+        }
+    }
+
+    [Fact]
+    public async Task TheFirstListingAfterARestoreIsAnnouncedEvenWhenNothingChanged()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"romm-cache-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            RommSnapshotStore
+                .ForSettings(folder, "http://romm.test:8080\nrmm_abc")
+                .Save(Aged(Snapshot()));
+            var listing = new TaskCompletionSource<RommSnapshot>();
+            var source = new RommSource(
+                () => RommSettings.From("http://romm.test:8080", "rmm_abc", LibraryId),
+                () => throw new InvalidOperationException("The test loads through the override."),
+                RommTestRules.Rules,
+                (_, _) => listing.Task,
+                snapshotFolder: folder);
+            var changed = new TaskCompletionSource();
+            source.Changed += () => changed.TrySetResult();
+
+            // Served from disk, which announces nothing.
+            Assert.NotNull(source.Snapshot());
+            listing.SetResult(Snapshot());
+
+            // The listing matches the cache, yet listeners such as artwork reconciliation, which
+            // skipped RomM while the cache was still being read, have to hear it is there.
+            await changed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    // A cache from before a restart: older than the refresh age, so serving it starts a listing.
+    private static RommSnapshot Aged(RommSnapshot snapshot) =>
+        new(snapshot.Platforms, snapshot.Games, DateTime.UtcNow.AddHours(-1));
+
+    private static RommSnapshot LargeSnapshot(int count)
+    {
+        var platform = new RommPlatform { Id = 8, SystemId = "PlayStation", Name = "PlayStation", Core = "psx" };
+        var games = Enumerable.Range(1, count)
+            .Select(id => new RommGame { Id = id, PlatformId = 8, Title = "Game " + id, UpdatedAt = "2026-12-01", Rom = new RommFile { Id = id + 1000000, FileName = "game.chd" } })
+            .ToList();
+        return new RommSnapshot(new[] { platform }, games, DateTime.UtcNow.AddHours(-1));
+    }
+
+    // Answers a linked user's visible-id lookup.
+    private sealed class VisibleIndex : HttpMessageHandler
+    {
+        private readonly int[] _ids;
+
+        public VisibleIndex(params int[] ids) => _ids = ids;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    request.RequestUri!.AbsolutePath == "/api/roms"
+                        ? JsonSerializer.Serialize(new { items = Array.Empty<object>(), rom_id_index = _ids, total = 0 })
+                        : "{}",
+                    System.Text.Encoding.UTF8,
+                    "application/json"),
+            });
+    }
+
     private static RommSource Source() => new(
         () => RommSettings.From("http://romm.test:8080", "rmm_abc", LibraryId),
         () => throw new InvalidOperationException("The test loads through the override."),

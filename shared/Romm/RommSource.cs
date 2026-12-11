@@ -420,6 +420,9 @@ public sealed class RommSource
     /// </summary>
     private static async Task<RommSnapshot?> SharedSnapshotAsync(RommInventory shared)
     {
+        // Right after a restart the admin snapshot may still be coming off disk. Without this
+        // wait a linked user would start the full listing and see no games until it finished.
+        await shared.WaitForRestoreAsync().ConfigureAwait(false);
         if (shared.Current != null)
         {
             // Get() starts a background refresh of a stale admin snapshot without waiting on it;

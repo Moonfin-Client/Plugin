@@ -22,6 +22,7 @@ public sealed class RommInventory
     private string? _signature;
     private string? _savedSignature;
     private Task? _refresh;
+    private bool _loadedOnce;
     private readonly Task _restored;
     private DateTime _lastFailureUtc = DateTime.MinValue;
 
@@ -76,6 +77,18 @@ public sealed class RommInventory
     public event Action? Changed;
 
     public RommSnapshot? Current => Volatile.Read(ref _snapshot);
+
+    /// <summary>
+    /// Waits, up to the first-load wait, for the disk cache to be read, so a caller checking
+    /// <see cref="Current"/> right after a restart sees the cached library rather than none.
+    /// </summary>
+    public async Task WaitForRestoreAsync()
+    {
+        if (!_restored.IsCompleted)
+        {
+            await Task.WhenAny(_restored, Task.Delay(_firstLoadWait)).ConfigureAwait(false);
+        }
+    }
 
     public string? LastError { get; private set; }
 
@@ -145,7 +158,11 @@ public sealed class RommInventory
             var signature = loaded.ContentSignature();
             lock (_gate)
             {
-                changed = !string.Equals(signature, _signature, StringComparison.Ordinal);
+                // The first load from RomM always counts as a change: a snapshot restored from
+                // disk was installed without one, and listeners (artwork reconciliation, linked
+                // users' views) still need to hear the library is there.
+                changed = !_loadedOnce || !string.Equals(signature, _signature, StringComparison.Ordinal);
+                _loadedOnce = true;
                 _signature = signature;
                 Volatile.Write(ref _snapshot, loaded);
             }
