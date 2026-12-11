@@ -78,7 +78,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             },
             () => provider.GetRequiredService<IHttpClientFactory>().CreateClient(),
             GameSystemCoreResolver.RommRules,
-            accountsFolder: Path.Combine(MoonfinPlugin.ResolveDataFolderPath(), "romm-accounts")));
+            accountsFolder: Path.Combine(MoonfinPlugin.ResolveDataFolderPath(), "romm-accounts"),
+            snapshotFolder: Path.Combine(MoonfinPlugin.ResolveDataFolderPath(), "romm-cache")));
         serviceCollection.AddSingleton(provider => new RommSaveSync(provider.GetRequiredService<RommSource>()));
         serviceCollection.AddSingleton<GamesService>();
         serviceCollection.AddSingleton(provider => JellyfinGameLibraryAccess.Create(provider.GetRequiredService<ILibraryManager>(), provider));

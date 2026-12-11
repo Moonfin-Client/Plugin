@@ -33,6 +33,7 @@ public partial class GamesService
     private readonly ILogger<GamesService> _logger;
 
     private const string EmulatorJsBackend = "emulatorjs";
+    private const string StreamBackend = "stream";
 
     internal static readonly Regex AutoDetectLibraryName =
         new("game|rom|emulat", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -348,9 +349,15 @@ public partial class GamesService
         };
     }
 
-    /// <summary>Lists a library's systems as this user sees them, through their own RomM account when linked.</summary>
-    public IReadOnlyList<GameSystem> GetSystems(string libraryId, Guid? userId) =>
-        _romm?.Owns(libraryId) == true ? GetRommSystems(_romm.ForUser(userId)) : GetSystems(libraryId);
+    /// <summary>
+    /// Lists a library's systems as this user sees them, through their own RomM account when linked.
+    /// RomM's stream-only platforms are listed only when <paramref name="canStream"/> says the
+    /// client plays streams and the user's link can stream; see <see cref="ShowsStreamOnly"/>.
+    /// </summary>
+    public IReadOnlyList<GameSystem> GetSystems(string libraryId, Guid? userId, bool canStream = false) =>
+        _romm?.Owns(libraryId) == true
+            ? GetRommSystems(_romm.ForUser(userId), ShowsStreamOnly(userId, canStream))
+            : GetSystems(libraryId);
 
     /// <summary>Lists the top-level system folders inside a game library.</summary>
     public IReadOnlyList<GameSystem> GetSystems(string libraryId)
@@ -399,9 +406,14 @@ public partial class GamesService
             .ToList();
     }
 
-    /// <summary>Lists a library's games as this user sees them, through their own RomM account when linked.</summary>
-    public IReadOnlyList<GameSummary> GetGames(string libraryId, string? systemId, Guid? userId) =>
-        _romm?.Owns(libraryId) == true ? GetRommGames(_romm.ForUser(userId), systemId) : GetGames(libraryId, systemId);
+    /// <summary>
+    /// Lists a library's games as this user sees them, through their own RomM account when linked.
+    /// Stream-only games follow the same rule as <see cref="GetSystems(string, Guid?, bool)"/>.
+    /// </summary>
+    public IReadOnlyList<GameSummary> GetGames(string libraryId, string? systemId, Guid? userId, bool canStream = false) =>
+        _romm?.Owns(libraryId) == true
+            ? GetRommGames(_romm.ForUser(userId), systemId, ShowsStreamOnly(userId, canStream))
+            : GetGames(libraryId, systemId);
 
     /// <summary>Lists the games inside a system folder (optionally a single system).</summary>
     public virtual IReadOnlyList<GameSummary> GetGames(string libraryId, string? systemId)
@@ -467,16 +479,17 @@ public partial class GamesService
     /// <paramref name="byRelease"/>, by release year with undated games left out. The metadata
     /// comes from RomM or LaunchBox only, since the .rdb lookup can hash every ROM in the library.
     /// </summary>
-    public IReadOnlyList<RecentGame> GetRecentGames(string libraryId, Guid? userId, bool byRelease, int limit)
+    public IReadOnlyList<RecentGame> GetRecentGames(string libraryId, Guid? userId, bool byRelease, int limit, bool canStream = false)
     {
         var games = new List<(RecentGame Game, RommGame? Romm)>();
         if (_romm?.Owns(libraryId) == true)
         {
             var snapshot = _romm.ForUser(userId).Snapshot();
+            var streamOnly = ShowsStreamOnly(userId, canStream);
             foreach (var game in snapshot?.Games ?? Enumerable.Empty<RommGame>())
             {
                 var platform = snapshot!.FindPlatform(game.PlatformId);
-                if (platform == null)
+                if (platform == null || (!streamOnly && IsStreamOnly(platform)))
                 {
                     continue;
                 }
@@ -601,10 +614,18 @@ public partial class GamesService
         string libraryId,
         string gameId,
         Guid? userId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool canStream = false)
     {
         if (_romm?.Owns(libraryId) == true)
         {
+            if (!ShowsStreamOnly(userId, canStream) &&
+                _romm.ForUser(userId).FindGameAndPlatform(gameId) is (_, var platform) &&
+                IsStreamOnly(platform))
+            {
+                return null;
+            }
+
             return await BuildRommDetailAsync(gameId, userId, cancellationToken).ConfigureAwait(false);
         }
 
@@ -773,7 +794,8 @@ public partial class GamesService
             return null;
         }
 
-        if (!string.IsNullOrWhiteSpace(backend) &&
+        var isStream = string.Equals(backend, StreamBackend, StringComparison.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(backend) && !isStream &&
              !string.Equals(backend, EmulatorJsBackend, StringComparison.OrdinalIgnoreCase))
         {
             throw new ArgumentException("The requested game backend is not available.", nameof(backend));
@@ -781,18 +803,28 @@ public partial class GamesService
 
         if (_romm?.Owns(libraryId) == true)
         {
-            var rommGame = _romm.ForUser(userId).FindGame(gameId);
-            if (rommGame == null)
+            if (_romm.ForUser(userId).FindGameAndPlatform(gameId) is not (var rommGame, var rommPlatform))
             {
                 return null;
+            }
+
+            if (isStream && (_romm.Streaming == null ||
+                (await _romm.Streaming.OfferAsync(userId, rommPlatform, cancellationToken).ConfigureAwait(false))?.Available != true))
+            {
+                throw new ArgumentException("This game can't stream for this user.", nameof(backend));
             }
 
             await _gameBackendOverrides.SetAsync(
                 userId,
                 RommBackendPreferenceKey(rommGame),
-                string.IsNullOrWhiteSpace(backend) ? null : EmulatorJsBackend,
+                string.IsNullOrWhiteSpace(backend) ? null : isStream ? StreamBackend : EmulatorJsBackend,
                 cancellationToken).ConfigureAwait(false);
             return await BuildRommDetailAsync(gameId, userId, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (isStream)
+        {
+            throw new ArgumentException("Only RomM games stream.", nameof(backend));
         }
 
         var resolution = await ResolveGameAsync(libraryId, gameId, cancellationToken).ConfigureAwait(false);
@@ -872,7 +904,23 @@ public partial class GamesService
             coreWasDefaulted);
     }
 
-    private static IReadOnlyList<GameSystem> GetRommSystems(RommSource romm)
+    /// <summary>
+    /// A platform RomM streams but Moonfin has no core for: its games only play as a stream.
+    /// </summary>
+    private static bool IsStreamOnly(RommPlatform platform) => platform.Core.Length == 0;
+
+    /// <summary>
+    /// Whether stream-only games are listed. A client that can't play a stream, or a user RomM
+    /// won't stream to (unlinked, linked without the streaming scope, or without RomM's own
+    /// streaming grant), would get a game it has no way to start, so both have to hold. Clients
+    /// say they play streams with <c>canStream=true</c>; older ones don't send it.
+    /// </summary>
+    private bool ShowsStreamOnly(Guid? userId, bool canStream) =>
+        canStream &&
+        userId is Guid id &&
+        _romm?.Streaming?.UserCanStream(id) == true;
+
+    private static IReadOnlyList<GameSystem> GetRommSystems(RommSource romm, bool includeStreamOnly = true)
     {
         var snapshot = romm.Snapshot();
         if (snapshot == null)
@@ -884,7 +932,7 @@ public partial class GamesService
             .GroupBy(game => game.PlatformId)
             .ToDictionary(group => group.Key, group => group.Count());
         return snapshot.Platforms
-            .Where(platform => counts.ContainsKey(platform.Id))
+            .Where(platform => counts.ContainsKey(platform.Id) && (includeStreamOnly || !IsStreamOnly(platform)))
             .Select(platform => new GameSystem
             {
                 Id = platform.SystemId,
@@ -896,7 +944,7 @@ public partial class GamesService
             .ToList();
     }
 
-    private static IReadOnlyList<GameSummary> GetRommGames(RommSource romm, string? systemId)
+    private static IReadOnlyList<GameSummary> GetRommGames(RommSource romm, string? systemId, bool includeStreamOnly = true)
     {
         var snapshot = romm.Snapshot();
         if (snapshot == null)
@@ -909,6 +957,7 @@ public partial class GamesService
         {
             var platform = snapshot.FindPlatform(game.PlatformId);
             if (platform == null ||
+                (!includeStreamOnly && IsStreamOnly(platform)) ||
                 (!string.IsNullOrEmpty(systemId) && !string.Equals(platform.SystemId, systemId, StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
@@ -939,7 +988,13 @@ public partial class GamesService
         var backendOverride = userId.HasValue && _gameBackendOverrides != null
             ? await _gameBackendOverrides.GetAsync(userId.Value, RommBackendPreferenceKey(game), cancellationToken).ConfigureAwait(false)
             : null;
-        if (!string.Equals(backendOverride, EmulatorJsBackend, StringComparison.Ordinal))
+        var stream = _romm.Streaming == null
+            ? null
+            : await _romm.Streaming.OfferAsync(userId, platform, cancellationToken).ConfigureAwait(false);
+        // A stream choice only holds while the game can still stream, such as before RomM's admin
+        // drops the platform's container. The app then falls back to its normal player.
+        if (!string.Equals(backendOverride, EmulatorJsBackend, StringComparison.Ordinal) &&
+            !(string.Equals(backendOverride, StreamBackend, StringComparison.Ordinal) && stream?.Available == true))
         {
             backendOverride = null;
         }
@@ -962,6 +1017,7 @@ public partial class GamesService
                 .ToList(),
             UserBackendOverride = backendOverride,
             BackendOverrideSupported = _gameBackendOverrides != null,
+            Stream = stream,
             Overview = game.Summary,
             Genre = game.Genre,
             Developer = game.Developer,

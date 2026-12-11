@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -56,10 +57,13 @@ public sealed class RommAccounts
 {
     // Leaves out me.write, which would let a stored token change the user's RomM password. The
     // cost is that the plugin can't revoke its own token, so unlinking only forgets it.
+    // roms.user.write starts, keeps alive and ends the user's streaming sessions.
     private static readonly string[] Scopes =
     {
-        "roms.read", "platforms.read", "firmware.read", "assets.read", "assets.write", "me.read",
+        "roms.read", "platforms.read", "firmware.read", "assets.read", "assets.write", "me.read", StreamingScope,
     };
+
+    private const string StreamingScope = "roms.user.write";
 
     private readonly Func<RommSettings?> _settings;
     private readonly Func<HttpClient> _http;
@@ -76,6 +80,15 @@ public sealed class RommAccounts
 
     /// <summary>The user's token for the RomM server configured now, or null.</summary>
     public string? TokenFor(Guid userId) => LinkedAccount(userId, _settings())?.Token;
+
+    /// <summary>
+    /// Whether the user's link can stream. RomM limits a token to the scopes it was granted, so a
+    /// link without the streaming scope can't claim whatever the user may do. That includes links
+    /// made before streaming (Scopes null), which never asked for it: they link again.
+    /// </summary>
+    public bool CanStream(Guid userId) =>
+        LinkedAccount(userId, _settings()) is { } account &&
+        account.Scopes?.Contains(StreamingScope, StringComparer.Ordinal) == true;
 
     /// <summary>The user's link, after asking RomM whether a pending one was approved.</summary>
     public async Task<RommAccountStatus> StatusAsync(Guid userId, CancellationToken cancellationToken)
@@ -153,10 +166,11 @@ public sealed class RommAccounts
         }
 
         string? token;
+        string[]? granted;
         string? reason;
         try
         {
-            (token, reason) = await new RommClient(_http(), settings.BaseUrl, settings.Token)
+            (token, granted, reason) = await new RommClient(_http(), settings.BaseUrl, settings.Token)
                 .PollDeviceLinkAsync(pending.Link.DeviceCode, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -177,7 +191,7 @@ public sealed class RommAccounts
                 // The link works without a name, so a failed lookup only leaves it blank.
             }
 
-            Save(userId, new StoredAccount { BaseUrl = settings.BaseUrl, Token = token, Username = username });
+            Save(userId, new StoredAccount { BaseUrl = settings.BaseUrl, Token = token, Username = username, Scopes = granted ?? Scopes });
             Forget(userId, pending);
             return null;
         }
@@ -265,6 +279,10 @@ public sealed class RommAccounts
 
         [JsonPropertyName("username")]
         public string? Username { get; set; }
+
+        /// <summary>The scopes the link asked for. Null on links saved before this was kept.</summary>
+        [JsonPropertyName("scopes")]
+        public string[]? Scopes { get; set; }
     }
 
     private sealed class PendingLink
