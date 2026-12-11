@@ -96,6 +96,12 @@ public sealed class RommFavorites
             // A revoked or expired token, or one without the collection scopes: both mean linking again.
             throw new RommFavoriteException(403, "needsRelink");
         }
+        catch (RommRequestException e) when (e.StatusCode is >= 400 and < 500)
+        {
+            // RomM answered and refused, as when the collection or the game went meanwhile:
+            // reachable, so not an outage. A retry reads the collections afresh.
+            throw new RommFavoriteException(409, "rejected");
+        }
         catch (Exception e) when (RommAccounts.IsRommFailure(e) && !cancellationToken.IsCancellationRequested)
         {
             throw new RommFavoriteException(502, "unreachable");

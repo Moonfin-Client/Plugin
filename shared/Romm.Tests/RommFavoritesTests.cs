@@ -181,6 +181,33 @@ public sealed class RommFavoritesTests : IDisposable
     }
 
     [Fact]
+    public async Task MapsARefusedWriteToRejectedNotUnreachable()
+    {
+        Link();
+        // The collection went between the list and the write: RomM is up and says so.
+        _romm.WriteStatus = HttpStatusCode.NotFound;
+
+        var refused = await Assert.ThrowsAsync<RommFavoriteException>(
+            () => Favorites().SetAsync(User, 4, true, CancellationToken.None));
+
+        Assert.Equal(409, refused.StatusCode);
+        Assert.Equal("rejected", refused.Error);
+    }
+
+    [Fact]
+    public async Task MapsAnOutageToUnreachable()
+    {
+        Link();
+        _romm.FailWrites = true;
+
+        var refused = await Assert.ThrowsAsync<RommFavoriteException>(
+            () => Favorites().SetAsync(User, 4, true, CancellationToken.None));
+
+        Assert.Equal(502, refused.StatusCode);
+        Assert.Equal("unreachable", refused.Error);
+    }
+
+    [Fact]
     public async Task ForgetsTheCachedListAfterAFailedChange()
     {
         Link();
@@ -281,6 +308,8 @@ public sealed class RommFavoritesTests : IDisposable
 
         public bool FailWrites { get; set; }
 
+        public HttpStatusCode? WriteStatus { get; set; }
+
         public bool NoIndex { get; set; }
 
         public bool BrokenPage { get; set; }
@@ -365,6 +394,11 @@ public sealed class RommFavoritesTests : IDisposable
                 if (FailWrites)
                 {
                     return new HttpResponseMessage(HttpStatusCode.BadGateway);
+                }
+
+                if (WriteStatus is { } status)
+                {
+                    return new HttpResponseMessage(status);
                 }
 
                 var body = request.Content == null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
