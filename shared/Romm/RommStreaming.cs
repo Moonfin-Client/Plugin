@@ -110,6 +110,7 @@ public sealed class RommStreaming
 
     private static readonly TimeSpan ConfigLifetime = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan VersionLifetime = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan ListingWait = TimeSpan.FromSeconds(3);
     private const int ExitAttempts = 3;
 
     private readonly RommSource _source;
@@ -161,6 +162,40 @@ public sealed class RommStreaming
         return _source.Accounts!.CanStream(userId!.Value)
             ? new RommStreamOffer { Label = row.Label }
             : new RommStreamOffer { NeedsRelink = true };
+    }
+
+    /// <summary>
+    /// Whether RomM lets this user stream at all: the link holds the streaming scope and the
+    /// user's own token sees streaming on for some platform. A user without RomM's streaming
+    /// grant gets a config with streaming off, whatever the link recorded.
+    /// </summary>
+    /// <remarks>
+    /// Listings are synchronous, so this waits briefly on a lookup the minute cache doesn't
+    /// hold. When RomM is slower than that, the last answer for the token stands.
+    /// </remarks>
+    public bool UserCanStream(Guid userId)
+    {
+        var accounts = _source.Accounts;
+        var token = accounts?.TokenFor(userId);
+        if (token == null || !accounts!.CanStream(userId))
+        {
+            return false;
+        }
+
+        try
+        {
+            var lookup = StreamableSlugsAsync(token, CancellationToken.None);
+            if (lookup.Wait(ListingWait))
+            {
+                return lookup.Result.Count > 0;
+            }
+        }
+        catch (AggregateException)
+        {
+        }
+
+        return _lastGoodSlugs.TryGetValue(CacheKey(_source.Settings?.BaseUrl ?? string.Empty, token), out var last) &&
+            last.Length > 0;
     }
 
     public async Task<RommStreamSession> StartAsync(Guid userId, RommGame game, RommPlatform platform, CancellationToken cancellationToken)
