@@ -1,3 +1,5 @@
+using System.Net;
+using System.Text;
 using System.Text.Json;
 using MediaBrowser.Model.Entities;
 using Moonfin.Games;
@@ -30,7 +32,7 @@ public sealed class RommStreamOnlyListingTests : IDisposable
         WriteLink(NoGrant, "roms.read");
         _service = new GamesService(LibraryManager(), romm: new RommSource(
             () => Settings,
-            () => throw new InvalidOperationException("The test loads through the override."),
+            () => new HttpClient(new VisibleIds()),
             GameSystemCoreResolver.RommRules,
             (_, _) => Task.FromResult(Snapshot()),
             _accounts));
@@ -86,6 +88,19 @@ public sealed class RommStreamOnlyListingTests : IDisposable
                 ["username"] = "player",
                 ["scopes"] = scopes,
             }));
+
+    // The listing comes through the override. A RomM that shares one inventory across users
+    // asks only which ids each user may see; this one lets every user see every game.
+    private sealed class VisibleIds : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(request.RequestUri?.Query.Contains("with_rom_id_index=true", StringComparison.Ordinal) == true
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{ "items": [], "rom_id_index": [12, 40] }""", Encoding.UTF8, "application/json"),
+                }
+                : throw new InvalidOperationException("Only the visible-id lookup is expected: " + request.RequestUri));
+    }
 
     private static FakeLibraryManager LibraryManager() => new(new List<VirtualFolderInfo>
     {
