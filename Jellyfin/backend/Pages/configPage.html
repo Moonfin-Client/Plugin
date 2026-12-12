@@ -2446,6 +2446,45 @@
                         </div>
                     </div>
 
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle">Reclaimerr</h3>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input type="checkbox" id="ReclaimerrEnabled" is="emby-checkbox" />
+                                <span>Enable Reclaimerr</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Show the titles <a href="https://github.com/jessielw/Reclaimerr" target="_blank">Reclaimerr</a>
+                                is about to remove in a Leaving Soon row, and let users keep them. Users only see titles they can already access.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="ReclaimerrUrl">Reclaimerr URL</label>
+                            <input type="url" id="ReclaimerrUrl" is="emby-input" placeholder="http://192.168.1.20:8000" />
+                            <div class="fieldDescription">The address the <em>Jellyfin server</em> uses to reach Reclaimerr. Redirects are not followed.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="ReclaimerrApiKey">Reclaimerr API token</label>
+                            <input type="password" id="ReclaimerrApiKey" is="emby-input" placeholder="rcl_..." autocomplete="off" />
+                            <div class="fieldDescription">
+                                Create one in Reclaimerr under <strong>Settings &gt; Integrations</strong> with the
+                                <code>candidates:read</code> and <code>protections:manage</code> scopes. It never leaves this server.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="ReclaimerrKeepDays">Keep for days</label>
+                            <input type="number" id="ReclaimerrKeepDays" is="emby-input" min="1" max="3650" step="1" />
+                            <div class="fieldDescription">How long Keep protects a title, counted from when it is pressed.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input type="checkbox" id="ReclaimerrKeepAdminsOnly" is="emby-checkbox" />
+                                <span>Only admins can keep titles</span>
+                            </label>
+                            <div class="fieldDescription">Everyone still sees the Leaving Soon row.</div>
+                        </div>
+                    </div>
+
                     </section>
                     <section class="moonfinTabPanel" data-tab="games">
                     <div class="verticalSection">
@@ -6910,6 +6949,7 @@
                 { parent: 'SeerrEnabled', off: ['true'], fields: ['DefaultSeerrOffNote'] },
                 { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'ArrInclude4kServers', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
                 { parent: 'StuckDownloadNotify', fields: ['StuckDownloadStalledHours'] },
+                { parent: 'ReclaimerrEnabled', fields: ['ReclaimerrUrl', 'ReclaimerrApiKey', 'ReclaimerrKeepDays', 'ReclaimerrKeepAdminsOnly'] },
                 { parent: 'MdblistOfficialListsEnabled', fields: ['MdblistOfficialListsMaxItems'] },
                 { parent: 'SmartSearchEnabled', fields: ['SmartSearchModel', 'SmartSearchEpisodes'] },
                 { parent: 'WatchPartiesEnabled', fields: ['WatchPartyEveryoneControl', 'WatchPartyChat', 'WatchPartyReactions', 'WatchPartyAlerts', 'WatchPartyMaxMembers'] },
@@ -12117,6 +12157,11 @@
                     document.querySelector('#SeerrEnabled').checked = config.SeerrEnabled;
                     document.querySelector('#SeerrUrl').value = config.SeerrUrl || '';
                     document.querySelector('#SeerrDisplayName').value = config.SeerrDisplayName || '';
+                    document.querySelector('#ReclaimerrEnabled').checked = config.ReclaimerrEnabled === true;
+                    document.querySelector('#ReclaimerrUrl').value = config.ReclaimerrUrl || '';
+                    document.querySelector('#ReclaimerrApiKey').value = config.ReclaimerrApiKey || '';
+                    document.querySelector('#ReclaimerrKeepDays').value = config.ReclaimerrKeepDays != null ? config.ReclaimerrKeepDays : 30;
+                    document.querySelector('#ReclaimerrKeepAdminsOnly').checked = config.ReclaimerrKeepAdminsOnly === true;
                     document.querySelector('#PublicServerUrl').value = config.PublicServerUrl || '';
                     document.querySelector('#CalendarAdminsOnly').value = config.CalendarAdminsOnly === true ? 'true' : 'false';
                     document.querySelector('#CalendarDaysBack').value = config.CalendarDaysBack != null ? config.CalendarDaysBack : 14;
@@ -13322,6 +13367,11 @@
                         config.SeerrEnabled = document.querySelector('#SeerrEnabled').checked;
                         config.SeerrUrl = document.querySelector('#SeerrUrl').value || null;
                         config.SeerrDisplayName = document.querySelector('#SeerrDisplayName').value || null;
+                        config.ReclaimerrEnabled = document.querySelector('#ReclaimerrEnabled').checked;
+                        config.ReclaimerrUrl = document.querySelector('#ReclaimerrUrl').value.trim() || null;
+                        config.ReclaimerrApiKey = document.querySelector('#ReclaimerrApiKey').value.trim() || null;
+                        config.ReclaimerrKeepDays = wholeNumberIn(document.querySelector('#ReclaimerrKeepDays').value, 1, 3650, 30);
+                        config.ReclaimerrKeepAdminsOnly = document.querySelector('#ReclaimerrKeepAdminsOnly').checked;
                         config.PublicServerUrl = document.querySelector('#PublicServerUrl').value || null;
                         config.CalendarAdminsOnly = document.querySelector('#CalendarAdminsOnly').value === 'true';
                         config.CalendarDaysBack = wholeNumberIn(document.querySelector('#CalendarDaysBack').value, 0, 365, 14);

@@ -314,6 +314,9 @@ public class MoonfinSettingsProfile
     [JsonPropertyName("seasonalRowEnabled")]
     public bool? SeasonalRowEnabled { get; set; }
 
+    [JsonPropertyName("leavingSoonRowEnabled")]
+    public bool? LeavingSoonRowEnabled { get; set; }
+
     /// <summary>"auto", an ISO alpha-2 code, or "other".</summary>
     [JsonPropertyName("seasonalRowCountry")]
     public string? SeasonalRowCountry { get; set; }

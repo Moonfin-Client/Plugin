@@ -11,6 +11,7 @@ using Moonfin.Games;
 using Moonfin.LiveTv;
 using Moonfin.MiniGames;
 using Moonfin.Pin;
+using Moonfin.Reclaimerr;
 using Moonfin.Romm;
 using Moonfin.Server.Services;
 using Moonfin.WatchParty;
@@ -65,6 +66,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<SeasonalSuggestionsCacheService>();
         serviceCollection.AddSingleton<SeerrAvailabilityService>();
         serviceCollection.AddSingleton<SeasonalRowService>();
+        serviceCollection.AddSingleton<LeavingSoonService>();
         serviceCollection.AddSingleton<CustomRowCacheService>();
         serviceCollection.AddSingleton<CustomRowFetchService>();
         serviceCollection.AddSingleton<CollectionOrderService>();
@@ -124,6 +126,11 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             client.Timeout = TimeSpan.FromSeconds(15);
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
         });
+
+        // No redirects, so the Reclaimerr token never leaves the configured server.
+        serviceCollection.AddHttpClient(ReclaimerrClient.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(ReclaimerrClient.CreateHandler)
+            .RedactLoggedHeaders(new[] { "Authorization" });
 
         serviceCollection.AddSingleton<ConfigBackupService>();
         serviceCollection.AddHostedService(provider => provider.GetRequiredService<ConfigBackupService>());
