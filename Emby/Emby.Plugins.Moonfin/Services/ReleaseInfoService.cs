@@ -94,7 +94,9 @@ namespace Emby.Plugins.Moonfin.Services
         /// </summary>
         public string? VersionStamp()
         {
-            if (!Enabled)
+            // Also while fetching is off: labels still read the stored dates then, and they run out
+            // by the day, so clients must still ask again each day.
+            if (!PosterBadgeMatcher.UsesReleaseFields(Plugin.Instance?.Configuration?.PosterBadgeRules))
             {
                 return null;
             }
@@ -160,20 +162,28 @@ namespace Emby.Plugins.Moonfin.Services
             return new ReleaseFacts(entry, ItemType(item), season, Lookup, DateTime.Now.Date);
         }
 
+        /// <summary>
+        /// A GET through a Seerr admin's session. When Seerr refuses one session, such as one whose
+        /// cookie ran out, the next admin's is tried, so one stale sign-in can't stop every fetch.
+        /// </summary>
         public async Task<SeerrAnswer?> GetAsync(string path, CancellationToken cancellationToken)
         {
-            var session = _seerr.FindAdminSession();
-            if (session == null)
+            SeerrAnswer? answer = null;
+            foreach (var session in _seerr.FindAdminSessions().ToList())
             {
-                return null;
+                var response = await _seerr.RequestWithSessionAsync(session, HttpMethod.Get, path, cancellationToken: cancellationToken).ConfigureAwait(false);
+                answer = new SeerrAnswer
+                {
+                    StatusCode = response.StatusCode,
+                    Body = response.Body == null ? null : Encoding.UTF8.GetString(response.Body),
+                };
+                if (answer.StatusCode != 401 && answer.StatusCode != 403)
+                {
+                    break;
+                }
             }
 
-            var response = await _seerr.RequestWithSessionAsync(session, HttpMethod.Get, path, cancellationToken: cancellationToken).ConfigureAwait(false);
-            return new SeerrAnswer
-            {
-                StatusCode = response.StatusCode,
-                Body = response.Body == null ? null : Encoding.UTF8.GetString(response.Body),
-            };
+            return answer;
         }
 
         public ReleaseInfoEntry? Get(string key) => _cache.Get(key);

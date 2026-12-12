@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -538,7 +540,149 @@ func TestARolledAdminCookieIsKeptUnlessTheSessionChanged(t *testing.T) {
 	if err := s.rotateAdminSeerrCookie(ctx, "7", "stale", "other"); err != nil {
 		t.Fatal(err)
 	}
-	if account, session := s.adminSeerrAccount(ctx); account != "7" || session == nil || session.Cookie != "new" {
-		t.Errorf("account %q, session %+v", account, session)
+	if admins := s.adminSeerrAccounts(ctx); len(admins) != 1 || admins[0].account != "7" || admins[0].session.Cookie != "new" {
+		t.Errorf("admins %+v", admins)
+	}
+}
+
+func TestAMissingStatusOrFirstDateIsUnknown(t *testing.T) {
+	e := tvEntry(t)
+	e.Status, e.FirstAired = "", ""
+	l := lookupOf("US", "US", true)
+	if _, known := valuesOf(e, kindSeries, fieldSeriesStatus, l, 0); known {
+		t.Error("a missing status is known")
+	}
+	if _, known := valuesOf(e, kindSeries, fieldSeriesFirstAired, l, 0); known {
+		t.Error("a missing first date is known")
+	}
+	f := &releaseFacts{entry: e, kind: kindSeries, lookup: l, today: releaseToday}
+	for _, row := range f.describe() {
+		if row["field"] == fieldSeriesStatus {
+			t.Error("the test shows a status Seerr didn't send")
+		}
+	}
+}
+
+func TestASeasonWithoutANumberKnowsOnlyTheSeriesValues(t *testing.T) {
+	e := tvEntry(t)
+	l := lookupOf("US", "US", true)
+	for _, field := range []string{fieldSeasonNext, fieldEpisodeNext} {
+		if _, known := valuesOf(e, kindSeason, field, l, 0); known {
+			t.Errorf("%s is known for a season without a number", field)
+		}
+	}
+	got, known := valuesOf(e, kindSeason, fieldSeriesStatus, l, 0)
+	wantValues(t, got, known, "Continuing")
+}
+
+func TestAPremiereCountsOnItsDayAndAfterSeerrMovesItToLast(t *testing.T) {
+	e := tvEntry(t)
+	e.Seasons = slices.DeleteFunc(e.Seasons, func(s releaseSeason) bool { return s.Number == 4 })
+	e.Next = &releaseEpisode{Season: 4, Episode: 1, AirDate: releaseDay(releaseToday.Format(time.DateOnly))}
+	l := lookupOf("US", "US", true)
+	got, known := valuesOf(e, kindSeries, fieldSeasonLatest, l, 0)
+	wantValues(t, got, known, "0")
+	got, known = valuesOf(e, kindSeason, fieldSeasonLatest, l, 4)
+	wantValues(t, got, known, "0")
+	e.Last, e.Next = e.Next, nil
+	got, known = valuesOf(e, kindSeason, fieldSeasonLatest, l, 4)
+	wantValues(t, got, known, "0")
+}
+
+func TestANullAnswerKeepsTheStoredDates(t *testing.T) {
+	l := lookupOf("US", "US", true)
+	if _, ok := parseSeerrMovie([]byte("null"), 1, l, releaseToday); ok {
+		t.Error("a null movie was read")
+	}
+	if _, ok := parseSeerrTv([]byte(" null "), 1, releaseToday); ok {
+		t.Error("a null series was read")
+	}
+}
+
+func TestARunStopsWhenFetchingIsTurnedOff(t *testing.T) {
+	seerr := &fakeReleaseSeerr{status: 200, session: true}
+	s := releaseServer(t, seerr)
+	get := s.release.get
+	s.release.get = func(ctx context.Context, path string) (int, []byte, bool, error) {
+		saveConfig(t, s, map[string]any{"SeerrEnabled": false})
+		return get(ctx, path)
+	}
+	run := s.release.refresh(context.Background(), []string{"movie:1", "movie:2", "movie:3"}, time.Minute)
+	if !run.stoppedEarly || len(seerr.asked) != 1 {
+		t.Errorf("run %+v, asked %v", run, seerr.asked)
+	}
+}
+
+func TestDatesForCountriesChangedMeanwhileArentStored(t *testing.T) {
+	seerr := &fakeReleaseSeerr{status: 200, session: true}
+	s := releaseServer(t, seerr)
+	get := s.release.get
+	s.release.get = func(ctx context.Context, path string) (int, []byte, bool, error) {
+		saveConfig(t, s, map[string]any{"ReleaseCountry": "DE"})
+		return get(ctx, path)
+	}
+	s.release.refresh(context.Background(), []string{"movie:1"}, time.Minute)
+	if e := s.release.entry(context.Background(), "movie:1"); e != nil {
+		t.Errorf("stored %+v", e)
+	}
+}
+
+func TestTheVersionKeepsTheDayWhileFetchingIsOff(t *testing.T) {
+	s := releaseServer(t, &fakeReleaseSeerr{})
+	l := lookupOf("US", "US", true)
+	if s.release.versionStamp(true, l) == "" {
+		t.Error("no stamp while labels read release data")
+	}
+	if s.release.versionStamp(false, l) != "" {
+		t.Error("a stamp without release labels")
+	}
+}
+
+func TestAFailedSaveIsTriedAgain(t *testing.T) {
+	s := releaseServer(t, &fakeReleaseSeerr{status: 200, session: true})
+	ctx := context.Background()
+	e := movieEntry(t, lookupOf("US", "US", true))
+	s.release.store(ctx, "movie:603", e)
+	s.release.flush(ctx)
+	if s.release.isDirty() {
+		t.Fatal("still dirty after a save")
+	}
+	s.release.mu.Lock()
+	s.release.dirty = true
+	s.release.mu.Unlock()
+	s.release.refresh(ctx, []string{"movie:603"}, time.Minute)
+	if s.release.isDirty() {
+		t.Error("a run with nothing new didn't save the waiting entries")
+	}
+}
+
+func TestAnotherAdminIsTriedWhenSeerrRefusesOne(t *testing.T) {
+	var asked []string
+	seerr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, _ := r.Cookie("connect.sid")
+		asked = append(asked, c.Value)
+		if c.Value == "dead" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(releaseMovieJSON))
+	}))
+	defer seerr.Close()
+	s := newTestServer()
+	ctx := context.Background()
+	saveConfig(t, s, map[string]any{"SeerrEnabled": true, "SeerrUrl": seerr.URL})
+	if err := s.saveJSON(ctx, keySeerrSessions, map[string]seerrSession{
+		"1": {Cookie: "dead", CookieName: "connect.sid", SeerrUserID: 1},
+		"2": {Cookie: "live", CookieName: "connect.sid", SeerrUserID: 5, Permissions: seerrAdminBit},
+		"3": {Cookie: "user", CookieName: "connect.sid", SeerrUserID: 6},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	status, _, hasSession, err := s.release.seerrGet(ctx, "movie/603")
+	if err != nil || !hasSession || status != http.StatusOK || !slices.Equal(asked, []string{"dead", "live"}) {
+		t.Errorf("status %d, session %v, err %v, asked %v", status, hasSession, err, asked)
+	}
+	if len(s.adminSeerrAccounts(ctx)) != 2 {
+		t.Error("a refused session was removed")
 	}
 }

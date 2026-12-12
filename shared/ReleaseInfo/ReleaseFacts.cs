@@ -70,6 +70,13 @@ public sealed class ReleaseFacts
         _today = today.Date;
     }
 
+    /// <summary>
+    /// Whether the entry can answer for the admin's countries. A movie's dates are only good for
+    /// the countries they were picked for; a series has no country.
+    /// </summary>
+    public static bool FitsLookup(ReleaseInfoEntry entry, ReleaseLookup lookup) =>
+        !entry.IsMovie || string.Equals(entry.Countries, lookup.CountryKey, StringComparison.OrdinalIgnoreCase);
+
     public static bool IsField(string? field) =>
         field != null && Array.Exists(Fields, f => string.Equals(f, field.Trim(), StringComparison.OrdinalIgnoreCase));
 
@@ -87,12 +94,8 @@ public sealed class ReleaseFacts
 
         if (name == SeriesStatus)
         {
-            if (!HasSeries)
-            {
-                return null;
-            }
-
-            return _entry!.Status == null ? new List<string?>() : new List<string?> { _entry.Status };
+            // A status Seerr didn't send is unknown, so it can't satisfy an Unless either.
+            return HasSeries && _entry!.Status != null ? new List<string?> { _entry.Status } : null;
         }
 
         var days = Days(name);
@@ -128,10 +131,17 @@ public sealed class ReleaseFacts
         }
 
         var entry = _entry!;
+        // A season whose number isn't known can't be matched to its own dates.
+        if (Is(Season) && !_seasonNumber.HasValue && field != SeriesFirstAired)
+        {
+            return null;
+        }
+
         switch (field)
         {
             case SeriesFirstAired:
-                return (Since(entry.FirstAired), string.Empty);
+                // Every aired series has a first date, so a missing one is unknown, not absent.
+                return entry.FirstAired == null ? null : (Since(entry.FirstAired), string.Empty);
             case SeasonLatest:
                 return (Since(LatestSeasonStart(entry)), string.Empty);
             case SeasonNext:
@@ -153,9 +163,9 @@ public sealed class ReleaseFacts
         {
             if (field == SeriesStatus)
             {
-                if (HasSeries)
+                if (HasSeries && _entry!.Status != null)
                 {
-                    rows.Add(new ReleaseFactRow { Field = field, Value = _entry!.Status });
+                    rows.Add(new ReleaseFactRow { Field = field, Value = _entry.Status });
                 }
 
                 continue;
@@ -184,9 +194,7 @@ public sealed class ReleaseFacts
 
     private (int? Days, string Source)? MovieDays(ReleaseDates? dates)
     {
-        // A movie's dates are only good for the countries they were picked for.
-        if (_entry == null || _entry.NotFound || !_entry.IsMovie || !Is(Movie)
-            || !string.Equals(_entry.Countries, _lookup.CountryKey, StringComparison.OrdinalIgnoreCase))
+        if (_entry == null || _entry.NotFound || !_entry.IsMovie || !Is(Movie) || !FitsLookup(_entry, _lookup))
         {
             return null;
         }
@@ -227,10 +235,14 @@ public sealed class ReleaseFacts
             }
         }
 
-        var last = entry.LastEpisode;
-        if (last?.Episode == 1 && last.AirDate != null && last.AirDate <= _today && (latest == null || last.AirDate > latest))
+        // A first episode counts whether Seerr still lists it as next, on its premiere day,
+        // or has moved it to last.
+        foreach (var episode in new[] { entry.LastEpisode, entry.NextEpisode })
         {
-            latest = last.AirDate;
+            if (episode?.Episode == 1 && episode.AirDate != null && episode.AirDate <= _today && (latest == null || episode.AirDate > latest))
+            {
+                latest = episode.AirDate;
+            }
         }
 
         return latest;
@@ -271,9 +283,10 @@ public sealed class ReleaseFacts
             return season.AirDate;
         }
 
-        // Seerr may not date a season yet while its first episode is listed.
-        var next = entry.NextEpisode;
-        return next != null && next.Season == _seasonNumber.Value && next.Episode == 1 ? next.AirDate : null;
+        // Seerr may not date a season yet while its first episode is listed, as next or as last.
+        var first = new[] { entry.NextEpisode, entry.LastEpisode }
+            .FirstOrDefault(e => e != null && e.Season == _seasonNumber.Value && e.Episode == 1 && e.AirDate != null);
+        return first?.AirDate;
     }
 
     private int? Since(DateTime? date) => date == null ? null : (int)(_today - date.Value.Date).TotalDays;

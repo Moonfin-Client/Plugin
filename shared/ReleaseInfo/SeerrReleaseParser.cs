@@ -68,6 +68,7 @@ public static class SeerrReleaseParser
                 {
                     if (release.ValueKind != JsonValueKind.Object
                         || !release.TryGetProperty("type", out var typeElement)
+                        || typeElement.ValueKind != JsonValueKind.Number
                         || !typeElement.TryGetInt32(out var type))
                     {
                         continue;
@@ -131,6 +132,7 @@ public static class SeerrReleaseParser
             {
                 if (season.ValueKind != JsonValueKind.Object
                     || !season.TryGetProperty("seasonNumber", out var numberElement)
+                    || numberElement.ValueKind != JsonValueKind.Number
                     || !numberElement.TryGetInt32(out var number)
                     || number <= 0)
                 {

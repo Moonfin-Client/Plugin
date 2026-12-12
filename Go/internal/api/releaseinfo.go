@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -103,6 +104,13 @@ type releaseEntry struct {
 
 func (e *releaseEntry) isMovie() bool  { return e.MediaType == "movie" }
 func (e *releaseEntry) isSeries() bool { return e.MediaType == "tv" }
+
+// fitsLookup is whether the entry can answer for the admin's countries. A
+// movie's dates are only good for the countries they were picked for; a series
+// has no country.
+func (e *releaseEntry) fitsLookup(l releaseLookup) bool {
+	return !e.isMovie() || e.Countries == l.countryKey()
+}
 
 // releaseLookup is where a movie's dates are read from. TMDB's volunteers keep
 // the United States best, so both countries start there.
@@ -212,7 +220,7 @@ func parseSeerrMovie(body []byte, tmdbID int, l releaseLookup, now time.Time) (*
 			} `json:"results"`
 		} `json:"releases"`
 	}
-	if err := json.Unmarshal(body, &v); err != nil {
+	if !jsonObject(body) || json.Unmarshal(body, &v) != nil {
 		return nil, false
 	}
 	e := &releaseEntry{Format: releaseFormat, MediaType: "movie", TmdbID: tmdbID, FetchedAt: now, Countries: l.countryKey(),
@@ -277,6 +285,13 @@ func (s *seerrEpisode) entry() *releaseEpisode {
 	return &releaseEpisode{Season: s.Season, Episode: s.Episode, AirDate: dayOf(s.AirDate)}
 }
 
+// jsonObject is whether the body is a JSON object. A null decodes into a struct
+// without an error, and would replace the stored dates with none.
+func jsonObject(body []byte) bool {
+	trimmed := bytes.TrimSpace(body)
+	return len(trimmed) > 0 && trimmed[0] == '{'
+}
+
 // parseSeerrTv reads GET /api/v1/tv/{id}.
 func parseSeerrTv(body []byte, tmdbID int, now time.Time) (*releaseEntry, bool) {
 	var v struct {
@@ -289,7 +304,7 @@ func parseSeerrTv(body []byte, tmdbID int, now time.Time) (*releaseEntry, bool) 
 			AirDate string `json:"airDate"`
 		} `json:"seasons"`
 	}
-	if err := json.Unmarshal(body, &v); err != nil {
+	if !jsonObject(body) || json.Unmarshal(body, &v) != nil {
 		return nil, false
 	}
 	e := &releaseEntry{Format: releaseFormat, MediaType: "tv", TmdbID: tmdbID, FetchedAt: now,
@@ -456,11 +471,9 @@ func (f *releaseFacts) values(field string) ([]string, bool) {
 	}
 	name := releaseFields[i]
 	if name == fieldSeriesStatus {
-		if !f.hasSeries() {
+		// A status Seerr didn't send is unknown, so it can't satisfy an Unless either.
+		if !f.hasSeries() || f.entry.Status == "" {
 			return nil, false
-		}
-		if f.entry.Status == "" {
-			return []string{}, true
 		}
 		return []string{f.entry.Status}, true
 	}
@@ -489,8 +502,16 @@ func (f *releaseFacts) days(field string) (days *int, source string, known bool)
 		return nil, "", false
 	}
 	e := f.entry
+	// A season whose number isn't known can't be matched to its own dates.
+	if f.kind == kindSeason && f.season <= 0 && field != fieldSeriesFirstAired {
+		return nil, "", false
+	}
 	switch field {
 	case fieldSeriesFirstAired:
+		// Every aired series has a first date, so a missing one is unknown, not absent.
+		if e.FirstAired == "" {
+			return nil, "", false
+		}
 		return f.since(e.FirstAired), "", true
 	case fieldSeasonLatest:
 		return f.since(f.latestSeasonStart()), "", true
@@ -516,8 +537,8 @@ func (f *releaseFacts) describe() []M {
 	rows := []M{}
 	for _, field := range releaseFields {
 		if field == fieldSeriesStatus {
-			if f.hasSeries() {
-				rows = append(rows, M{"field": field, "value": nullIfEmpty(f.entry.Status), "source": nil})
+			if f.hasSeries() && f.entry.Status != "" {
+				rows = append(rows, M{"field": field, "value": f.entry.Status, "source": nil})
 			}
 			continue
 		}
@@ -554,7 +575,7 @@ func (f *releaseFacts) hasSeries() bool {
 
 func (f *releaseFacts) movieDays(d *releaseDates) (*int, string, bool) {
 	// A movie's dates are only good for the countries they were picked for.
-	if f.entry == nil || f.entry.NotFound || !f.entry.isMovie() || f.kind != kindMovie || f.entry.Countries != f.lookup.countryKey() {
+	if f.entry == nil || f.entry.NotFound || !f.entry.isMovie() || f.kind != kindMovie || !f.entry.fitsLookup(f.lookup) {
 		return nil, "", false
 	}
 	t, source, ok := f.lookup.pick(d)
@@ -614,8 +635,12 @@ func (f *releaseFacts) latestSeasonStart() releaseDay {
 			latest = s.AirDate
 		}
 	}
-	if last := f.entry.Last; last != nil && last.Episode == 1 && last.AirDate != "" && last.AirDate <= today && last.AirDate > latest {
-		latest = last.AirDate
+	// A first episode counts whether Seerr still lists it as next, on its
+	// premiere day, or has moved it to last.
+	for _, ep := range []*releaseEpisode{f.entry.Last, f.entry.Next} {
+		if ep != nil && ep.Episode == 1 && ep.AirDate != "" && ep.AirDate <= today && ep.AirDate > latest {
+			latest = ep.AirDate
+		}
 	}
 	return latest
 }
@@ -654,9 +679,12 @@ func (f *releaseFacts) ownSeasonStart() releaseDay {
 			return s.AirDate
 		}
 	}
-	// Seerr may not date a season yet while its first episode is listed.
-	if n := f.entry.Next; n != nil && n.Season == f.season && n.Episode == 1 {
-		return n.AirDate
+	// Seerr may not date a season yet while its first episode is listed, as
+	// next or as last.
+	for _, ep := range []*releaseEpisode{f.entry.Next, f.entry.Last} {
+		if ep != nil && ep.Season == f.season && ep.Episode == 1 && ep.AirDate != "" {
+			return ep.AirDate
+		}
 	}
 	return ""
 }
@@ -699,14 +727,21 @@ type releaseInfo struct {
 	pausedTill time.Time
 	// generation moves when stored values changed, at most once per
 	// releaseGenerationInterval, since each move makes every client ask for
-	// its labels again. It starts from the clock, so a restart never hands
-	// out a number a client already holds for older data.
+	// its labels again. It starts from the clock in milliseconds, so a restart
+	// never hands out a number a client already holds for older data: it moves
+	// by one at most every ten minutes.
 	generation int64
 	changed    bool
 	movedAt    time.Time
+	// dirty is set while stored entries haven't reached disk, so a failed
+	// save is tried again by the next flush.
+	dirty bool
 
 	// fetchMu keeps the nightly run and the queue from fetching side by side.
 	fetchMu sync.Mutex
+	// flushMu keeps two saves in order from snapshot to disk, so an older
+	// snapshot can never be written last.
+	flushMu sync.Mutex
 
 	// For tests.
 	now     func() time.Time
@@ -727,7 +762,7 @@ const (
 func newReleaseInfo(s *Server) *releaseInfo {
 	r := &releaseInfo{s: s, entries: map[string]*releaseEntry{}, pending: map[string]bool{}, now: time.Now, spacing: releaseSpacing}
 	r.get = r.seerrGet
-	r.generation = r.now().Unix()
+	r.generation = r.now().UnixMilli()
 	return r
 }
 
@@ -791,9 +826,13 @@ func (r *releaseInfo) store(ctx context.Context, key string, e *releaseEntry) {
 		r.changed = true
 	}
 	r.entries[key] = e
+	r.dirty = true
 }
 
+// flush saves the entries when some haven't reached disk yet.
 func (r *releaseInfo) flush(ctx context.Context) {
+	r.flushMu.Lock()
+	defer r.flushMu.Unlock()
 	r.mu.Lock()
 	r.load(ctx)
 	if !r.loaded {
@@ -801,13 +840,21 @@ func (r *releaseInfo) flush(ctx context.Context) {
 		slog.WarnContext(ctx, "release info: the stored dates couldn't be read, so the new ones weren't saved")
 		return
 	}
+	if !r.dirty {
+		r.mu.Unlock()
+		return
+	}
 	snapshot := make(map[string]*releaseEntry, len(r.entries))
 	for k, v := range r.entries {
 		snapshot[k] = v
 	}
+	r.dirty = false
 	r.mu.Unlock()
 	if err := r.s.saveJSON(ctx, keyReleaseInfo, snapshot); err != nil {
 		slog.WarnContext(ctx, "release info: save the dates", "error", err)
+		r.mu.Lock()
+		r.dirty = true
+		r.mu.Unlock()
 	}
 }
 
@@ -870,18 +917,12 @@ func (r *releaseInfo) drain() {
 		}
 		r.mu.Unlock()
 
-		enabled, lookup := r.settings(ctx)
-		var outcome fetchOutcome
-		if !enabled {
-			outcome = fetchNoSession
-		} else {
-			outcome = r.fetch(ctx, key, lookup)
-		}
+		outcome := r.fetch(ctx, key)
 		r.mu.Lock()
 		delete(r.pending, key)
 		r.mu.Unlock()
 		switch outcome {
-		case fetchNoSession:
+		case fetchOff, fetchNoSession:
 			stop = true
 		case fetchFailed:
 			failures++
@@ -900,9 +941,15 @@ func (r *releaseInfo) drain() {
 			time.Sleep(r.spacing)
 		}
 	}
-	if stored > 0 {
+	if stored > 0 || r.isDirty() {
 		r.flush(ctx)
 	}
+}
+
+func (r *releaseInfo) isDirty() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.dirty
 }
 
 type fetchOutcome int
@@ -911,15 +958,23 @@ const (
 	fetchStored fetchOutcome = iota
 	fetchFailed
 	fetchNoSession
+	fetchOff
 )
 
-func (r *releaseInfo) fetch(ctx context.Context, key string, l releaseLookup) fetchOutcome {
+// fetch reads one title from Seerr. The settings are read after the wait for
+// fetchMu, so a run never fetches after the admin turned fetching off, nor
+// with countries the admin has since changed.
+func (r *releaseInfo) fetch(ctx context.Context, key string) fetchOutcome {
 	mediaType, tmdbID, ok := parseReleaseKey(key)
 	if !ok {
 		return fetchFailed
 	}
 	r.fetchMu.Lock()
 	defer r.fetchMu.Unlock()
+	enabled, l := r.settings(ctx)
+	if !enabled {
+		return fetchOff
+	}
 	// Someone else may have fetched it while this one waited.
 	if !releaseStale(r.entry(ctx, key), l, r.now(), r.today()) {
 		return fetchStored
@@ -937,6 +992,11 @@ func (r *releaseInfo) fetch(ctx context.Context, key string, l releaseLookup) fe
 		e = releaseMissing(r.entry(ctx, key), mediaType, tmdbID, l, r.now())
 	} else if e, ok = readSeerrAnswer(status, body, mediaType, tmdbID, l, r.now()); !ok {
 		return fetchFailed
+	}
+	// Dates picked for countries the admin changed during the request would
+	// replace data a newer fetch may hold; the title is asked again later.
+	if _, now := r.settings(ctx); now.countryKey() != l.countryKey() {
+		return fetchStored
 	}
 	r.store(ctx, key, e)
 	return fetchStored
@@ -974,7 +1034,10 @@ func (r *releaseInfo) refresh(ctx context.Context, keys []string, budget time.Du
 			slog.Info("release info: stopped for tonight", "left", len(stale)-i)
 			break
 		}
-		switch r.fetch(ctx, key, lookup) {
+		switch r.fetch(ctx, key) {
+		case fetchOff:
+			run.stoppedEarly = true
+			slog.Info("release info: fetching was turned off, so the run stopped")
 		case fetchNoSession:
 			run.stoppedEarly = true
 			slog.Warn("release info: no Seerr admin session, so nothing was fetched. Sign in to Seerr in a Moonfin app as a Seerr admin")
@@ -994,7 +1057,7 @@ func (r *releaseInfo) refresh(ctx context.Context, keys []string, budget time.Du
 		}
 		time.Sleep(r.spacing)
 	}
-	if run.stored > 0 {
+	if run.stored > 0 || r.isDirty() {
 		// Also when the run was cancelled, so what it fetched survives a shutdown.
 		r.flush(context.WithoutCancel(ctx))
 	}
@@ -1002,29 +1065,41 @@ func (r *releaseInfo) refresh(ctx context.Context, keys []string, budget time.Du
 }
 
 // seerrGet is a GET on Seerr's API through a Seerr admin's stored session.
-// hasSession is false when there is none.
+// hasSession is false when there is none. When Seerr refuses one session, such
+// as one whose cookie ran out, the next admin's is tried, so one stale sign-in
+// can't stop every fetch. Nothing is removed: a refusal alone doesn't prove the
+// session dead.
 func (r *releaseInfo) seerrGet(ctx context.Context, path string) (int, []byte, bool, error) {
 	cfg := r.s.config(ctx)
-	account, session := r.s.adminSeerrAccount(ctx)
-	if session == nil || cfg.SeerrURL == "" {
+	admins := r.s.adminSeerrAccounts(ctx)
+	if len(admins) == 0 || cfg.SeerrURL == "" {
 		return 0, nil, false, nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cfg.SeerrURL+"/api/v1/"+strings.TrimPrefix(path, "/"), nil)
+	var refused error
+	for _, admin := range admins {
+		status, body, err := r.seerrGetAs(ctx, cfg.SeerrURL, path, admin.account, admin.session)
+		if err != nil || (status != http.StatusUnauthorized && status != http.StatusForbidden) {
+			return status, body, true, err
+		}
+		refused = fmt.Errorf("Seerr refused the admin session: status %d", status)
+	}
+	return 0, nil, true, refused
+}
+
+func (r *releaseInfo) seerrGetAs(ctx context.Context, base, path, account string, session *seerrSession) (int, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/v1/"+strings.TrimPrefix(path, "/"), nil)
 	if err != nil {
-		return 0, nil, true, err
+		return 0, nil, err
 	}
 	req.AddCookie(&http.Cookie{Name: session.CookieName, Value: session.Cookie})
 	resp, err := seerrClient.Do(req)
 	if err != nil {
-		return 0, nil, true, err
+		return 0, nil, err
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSeerrResponseBody))
 	if err != nil {
-		return 0, nil, true, err
-	}
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return 0, nil, true, fmt.Errorf("Seerr refused the admin session: status %d", resp.StatusCode)
+		return 0, nil, err
 	}
 	// Seerr rolls its session cookie now and then. Kept, or the admin's
 	// session stops working at the next roll.
@@ -1034,37 +1109,46 @@ func (r *releaseInfo) seerrGet(ctx context.Context, path string) (int, []byte, b
 			slog.WarnContext(ctx, "release info: save the rotated Seerr cookie", "error", err)
 		}
 	}
-	return resp.StatusCode, body, true, nil
+	return resp.StatusCode, body, nil
 }
 
 // adminSeerrSession is a stored session of the Seerr owner or an admin, for
 // server-side reads, or nil when there is none.
 func (s *Server) adminSeerrSession(ctx context.Context) *seerrSession {
-	_, session := s.adminSeerrAccount(ctx)
-	return session
+	if admins := s.adminSeerrAccounts(ctx); len(admins) > 0 {
+		return admins[0].session
+	}
+	return nil
 }
 
-// adminSeerrAccount is adminSeerrSession with the account it is stored under.
-func (s *Server) adminSeerrAccount(ctx context.Context) (string, *seerrSession) {
+type seerrAdmin struct {
+	account string
+	session *seerrSession
+}
+
+// adminSeerrAccounts is every stored session of the Seerr owner or an admin,
+// with the account it is stored under, always in the same order so Seerr
+// mostly sees one reader.
+func (s *Server) adminSeerrAccounts(ctx context.Context) []seerrAdmin {
 	s.seerrMu.Lock()
 	defer s.seerrMu.Unlock()
 	var all map[string]seerrSession
 	if _, err := s.loadJSON(ctx, keySeerrSessions, &all); err != nil {
-		return "", nil
+		return nil
 	}
 	accounts := make([]string, 0, len(all))
 	for account := range all {
 		accounts = append(accounts, account)
 	}
-	// The same session each time, so Seerr sees one reader.
 	slices.Sort(accounts)
+	var admins []seerrAdmin
 	for _, account := range accounts {
 		session := all[account]
 		if session.Cookie != "" && session.isSeerrAdmin() {
-			return account, &session
+			admins = append(admins, seerrAdmin{account, &session})
 		}
 	}
-	return "", nil
+	return admins
 }
 
 // rotateAdminSeerrCookie stores a rolled cookie for the account, unless its
@@ -1100,9 +1184,11 @@ func usesReleaseFields(rules []badgeRule) bool {
 
 // versionStamp is the day, the countries and the data's generation, for the
 // poster labels' version, so clients ask again when a label may have appeared
-// or run out. Empty while release data is off.
-func (r *releaseInfo) versionStamp(enabled bool, l releaseLookup) string {
-	if !enabled {
+// or run out. Empty when no label reads a release field. Kept while fetching
+// is off, since labels still read the stored dates then and they run out by
+// the day.
+func (r *releaseInfo) versionStamp(readsRelease bool, l releaseLookup) string {
+	if !readsRelease {
 		return ""
 	}
 	r.mu.Lock()
@@ -1221,6 +1307,11 @@ func (s *Server) releaseTest(ctx context.Context, file BadgeFile, facts *release
 		state = "pending"
 	case entry.NotFound:
 		state = "notFound"
+	// After a change of country the old dates no longer count until they are fetched again.
+	case !entry.fitsLookup(facts.lookup) && s.adminSeerrSession(ctx) == nil:
+		state = "noSession"
+	case !entry.fitsLookup(facts.lookup):
+		state = "pending"
 	}
 	out := M{"state": state, "key": nullIfEmpty(key), "facts": facts.describe(), "fetchedAt": nil}
 	if entry != nil {

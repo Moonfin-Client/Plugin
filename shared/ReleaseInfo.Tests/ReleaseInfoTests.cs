@@ -461,4 +461,105 @@ public class ReleaseInfoTests
         Assert.NotNull(host.Get("movie:603"));
         Assert.Equal(1, host.Flushes);
     }
+
+    [Fact]
+    public void AMissingStatusOrFirstDateIsUnknown()
+    {
+        var entry = Tv();
+        entry.Status = null;
+        entry.FirstAired = null;
+
+        Assert.Null(Values(entry, "Series", ReleaseFacts.SeriesStatus));
+        Assert.Null(Values(entry, "Series", ReleaseFacts.SeriesFirstAired));
+        Assert.DoesNotContain(new ReleaseFacts(entry, "Series", null, Lookup(), Today).Describe(), r => r.Field == ReleaseFacts.SeriesStatus);
+    }
+
+    [Fact]
+    public void ASeasonWithoutANumberKnowsOnlyTheSeriesValues()
+    {
+        var entry = Tv();
+
+        Assert.Null(Values(entry, "Season", ReleaseFacts.SeasonNext));
+        Assert.Null(Values(entry, "Season", ReleaseFacts.EpisodeNext));
+        Assert.Equal(new[] { "Continuing" }, Values(entry, "Season", ReleaseFacts.SeriesStatus)!);
+    }
+
+    [Fact]
+    public void APremiereCountsOnItsDayAndAfterSeerrMovesItToLast()
+    {
+        var entry = Tv();
+        entry.Seasons.RemoveAll(s => s.Number == 4);
+        entry.NextEpisode = new ReleaseEpisode { Season = 4, Episode = 1, AirDate = Today };
+
+        // On the day, Seerr still lists it as next.
+        Assert.Equal(new[] { "0" }, Values(entry, "Series", ReleaseFacts.SeasonLatest)!);
+        Assert.Equal(new[] { "0" }, Values(entry, "Season", ReleaseFacts.SeasonLatest, season: 4)!);
+
+        // After the next fetch it is the last episode.
+        entry.LastEpisode = entry.NextEpisode;
+        entry.NextEpisode = null;
+        Assert.Equal(new[] { "0" }, Values(entry, "Season", ReleaseFacts.SeasonLatest, season: 4)!);
+    }
+
+    [Fact]
+    public void ValuesOfTheWrongJsonKindAreSkipped()
+    {
+        const string movie = @"{ ""releases"": { ""results"": [ { ""iso_3166_1"": ""US"", ""release_dates"": [
+            { ""type"": ""3"", ""release_date"": ""2026-01-01"" },
+            { ""type"": 3, ""release_date"": ""2026-09-12"" } ] } ] } }";
+        const string tv = @"{ ""status"": ""Ended"", ""seasons"": [ { ""seasonNumber"": null, ""airDate"": ""2020-01-01"" }, { ""seasonNumber"": 1, ""airDate"": ""2021-01-01"" } ] }";
+
+        var parsed = SeerrReleaseParser.ParseMovie(movie, 1, Lookup(), Now)!;
+        Assert.Equal(new DateTime(2026, 9, 12), parsed.Theatrical!.Primary);
+        Assert.Equal(new[] { 1 }, SeerrReleaseParser.ParseTv(tv, 2, Now)!.Seasons.Select(x => x.Number));
+    }
+
+    [Fact]
+    public void OnlyLatinLettersMakeACountry()
+    {
+        Assert.Equal("DE", ReleaseLookup.CleanCountry(" de "));
+        Assert.Null(ReleaseLookup.CleanCountry("ÄÖ"));
+    }
+
+    [Fact]
+    public async Task ARunStopsWhenFetchingIsTurnedOff()
+    {
+        var host = new FakeHost();
+        host.Answer = path =>
+        {
+            host.Enabled = false;
+            return new SeerrAnswer { StatusCode = 200, Body = MovieJson };
+        };
+        var queue = Queue(host);
+
+        var run = await queue.RefreshAsync(new[] { "movie:1", "movie:2", "movie:3" }, TimeSpan.FromMinutes(1), null, CancellationToken.None);
+
+        Assert.True(run.StoppedEarly);
+        Assert.Single(host.Asked);
+        Assert.Single(host.Entries);
+    }
+
+    [Fact]
+    public async Task DatesForCountriesChangedMeanwhileArentStored()
+    {
+        var host = new FakeHost();
+        host.Answer = path =>
+        {
+            host.Lookup = Lookup("DE");
+            return new SeerrAnswer { StatusCode = 200, Body = MovieJson };
+        };
+        var queue = Queue(host);
+
+        await queue.RefreshAsync(new[] { "movie:1" }, TimeSpan.FromMinutes(1), null, CancellationToken.None);
+
+        Assert.Empty(host.Entries);
+    }
+
+    [Fact]
+    public void FitsLookupOnlyChecksAMoviesCountries()
+    {
+        Assert.True(ReleaseFacts.FitsLookup(Movie(Lookup()), Lookup()));
+        Assert.False(ReleaseFacts.FitsLookup(Movie(Lookup()), Lookup("DE")));
+        Assert.True(ReleaseFacts.FitsLookup(Tv(), Lookup("DE")));
+    }
 }

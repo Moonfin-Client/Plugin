@@ -187,6 +187,8 @@ namespace Emby.Plugins.Moonfin.Api
                 : key == null ? (item is Episode ? "episode" : "noTmdbId")
                 : entry == null ? (releaseInfo.HasAdminSession ? "pending" : "noSession")
                 : entry.NotFound ? "notFound"
+                // After a change of country the old dates no longer count until they are fetched again.
+                : !ReleaseFacts.FitsLookup(entry, releaseInfo.Lookup) ? (releaseInfo.HasAdminSession ? "pending" : "noSession")
                 : "ready";
 
             return new

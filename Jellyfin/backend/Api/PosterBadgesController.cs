@@ -202,6 +202,8 @@ public class PosterBadgesController : ControllerBase
             : key == null ? (item is Episode ? "episode" : "noTmdbId")
             : entry == null ? (_releaseInfo.HasAdminSession ? "pending" : "noSession")
             : entry.NotFound ? "notFound"
+            // After a change of country the old dates no longer count until they are fetched again.
+            : !ReleaseFacts.FitsLookup(entry, _releaseInfo.Lookup) ? (_releaseInfo.HasAdminSession ? "pending" : "noSession")
             : "ready";
 
         return new

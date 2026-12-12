@@ -37,7 +37,7 @@ public class ReleaseLookup
     public static string? CleanCountry(string? code)
     {
         var trimmed = code?.Trim().ToUpperInvariant();
-        if (trimmed == null || trimmed.Length != 2 || !char.IsLetter(trimmed[0]) || !char.IsLetter(trimmed[1]))
+        if (trimmed == null || trimmed.Length != 2 || trimmed[0] < 'A' || trimmed[0] > 'Z' || trimmed[1] < 'A' || trimmed[1] > 'Z')
         {
             return null;
         }

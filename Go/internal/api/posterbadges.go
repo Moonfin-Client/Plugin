@@ -162,7 +162,7 @@ func (s *Server) handleBadgeItems(w http.ResponseWriter, r *http.Request) {
 	caller := callerOf(r)
 	rules := badgesForViewer(all, strconv.Itoa(caller.UserID), r.URL.Query().Get("profile"))
 	releaseOn, lookup := s.release.settings(ctx)
-	version := badgeVersion(all, defaults, s.release.versionStamp(releaseOn, lookup))
+	version := badgeVersion(all, defaults, s.release.versionStamp(usesReleaseFields(all), lookup))
 	// Release values are only worked out when one of this viewer's labels reads them.
 	readsRelease := usesReleaseFields(rules)
 	catalog, ok := s.catalog.(BadgeCatalog)

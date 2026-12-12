@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -344,6 +345,8 @@ func (c *Companion) ReleaseTitles(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	var keys []string
+	listed, tried := 0, 0
+	var lastErr error
 	for _, s := range sections {
 		var kind, mediaType string
 		switch s.Type {
@@ -354,15 +357,23 @@ func (c *Companion) ReleaseTitles(ctx context.Context) ([]string, error) {
 		default:
 			continue
 		}
+		tried++
 		items, err := c.sectionItems(ctx, token, s.Key, kind, true)
 		if err != nil {
-			return nil, err
+			// One library that can't be read leaves the others to the run.
+			slog.WarnContext(ctx, "release info: list a library", "section", s.Key, "error", err)
+			lastErr = err
+			continue
 		}
+		listed++
 		for _, it := range items {
 			if id := tmdbOf(it.GUID); id > 0 {
 				keys = append(keys, mediaType+":"+strconv.Itoa(id))
 			}
 		}
+	}
+	if tried > 0 && listed == 0 {
+		return nil, lastErr
 	}
 	return keys, nil
 }

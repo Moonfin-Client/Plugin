@@ -86,9 +86,9 @@ public sealed class ReleaseInfoQueue
         _nowUtc = nowUtc ?? (() => DateTime.UtcNow);
         _today = today ?? (() => DateTime.Now.Date);
         _spacing = spacing ?? Spacing;
-        // Starts from the clock, so a restart never hands out a number a client already holds
-        // for older data.
-        _generation = (long)(_nowUtc() - new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+        // Starts from the clock in milliseconds, so a restart never hands out a number a client
+        // already holds for older data: it moves by one at most every ten minutes.
+        _generation = (long)(_nowUtc() - new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
     }
 
     /// <summary>
@@ -191,43 +191,50 @@ public sealed class ReleaseInfoQueue
         var failures = 0;
         try
         {
-        for (var i = 0; i < stale.Count; i++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (clock.Elapsed > budget)
+            for (var i = 0; i < stale.Count; i++)
             {
-                result.StoppedEarly = true;
-                _host.LogInfo($"Release info: stopped after {budget.TotalMinutes:0} minutes, {stale.Count - i} titles left for the next run");
-                break;
-            }
-
-            var outcome = await FetchOneAsync(stale[i], cancellationToken).ConfigureAwait(false);
-            if (outcome == FetchOutcome.NoSession)
-            {
-                result.StoppedEarly = true;
-                _host.LogWarning("Release info: no admin Seerr session, so nothing was fetched. Sign in to Seerr in a Moonfin app as a Seerr admin");
-                break;
-            }
-
-            if (outcome == FetchOutcome.Failed)
-            {
-                result.Failed++;
-                if (++failures >= MaxConsecutiveFailures)
+                cancellationToken.ThrowIfCancellationRequested();
+                if (clock.Elapsed > budget)
                 {
                     result.StoppedEarly = true;
-                    _host.LogWarning($"Release info: stopped after {failures} failed Seerr requests in a row");
+                    _host.LogInfo($"Release info: stopped after {budget.TotalMinutes:0} minutes, {stale.Count - i} titles left for the next run");
                     break;
                 }
-            }
-            else
-            {
-                failures = 0;
-                result.Stored++;
-            }
 
-            progress?.Report(100.0 * (i + 1) / stale.Count);
-            await Task.Delay(_spacing, cancellationToken).ConfigureAwait(false);
-        }
+                var outcome = await FetchOneAsync(stale[i], cancellationToken).ConfigureAwait(false);
+                if (outcome == FetchOutcome.Off)
+                {
+                    result.StoppedEarly = true;
+                    _host.LogInfo("Release info: fetching was turned off, so the run stopped");
+                    break;
+                }
+
+                if (outcome == FetchOutcome.NoSession)
+                {
+                    result.StoppedEarly = true;
+                    _host.LogWarning("Release info: no admin Seerr session, so nothing was fetched. Sign in to Seerr in a Moonfin app as a Seerr admin");
+                    break;
+                }
+
+                if (outcome == FetchOutcome.Failed)
+                {
+                    result.Failed++;
+                    if (++failures >= MaxConsecutiveFailures)
+                    {
+                        result.StoppedEarly = true;
+                        _host.LogWarning($"Release info: stopped after {failures} failed Seerr requests in a row");
+                        break;
+                    }
+                }
+                else
+                {
+                    failures = 0;
+                    result.Stored++;
+                }
+
+                progress?.Report(100.0 * (i + 1) / stale.Count);
+                await Task.Delay(_spacing, cancellationToken).ConfigureAwait(false);
+            }
         }
         finally
         {
@@ -268,8 +275,9 @@ public sealed class ReleaseInfoQueue
 
                 switch (outcome)
                 {
+                    case FetchOutcome.Off:
                     case FetchOutcome.NoSession:
-                        // Nothing can be fetched until an admin signs in to Seerr.
+                        // Nothing can be fetched until fetching is on again or an admin signs in to Seerr.
                         stop = true;
                         break;
                     case FetchOutcome.Failed:
@@ -343,6 +351,7 @@ public sealed class ReleaseInfoQueue
         Stored,
         Failed,
         NoSession,
+        Off,
     }
 
     /// <summary>One title, under a lock so the nightly run and the queue never fetch side by side.</summary>
@@ -356,6 +365,12 @@ public sealed class ReleaseInfoQueue
         await _fetchLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // Checked again after the wait: the admin may have turned fetching off meanwhile.
+            if (!_host.Enabled)
+            {
+                return FetchOutcome.Off;
+            }
+
             var lookup = _host.Lookup;
             // Someone else may have fetched it while this one waited.
             if (!ReleaseRefresh.IsStale(_host.Get(key), lookup, _nowUtc(), _today()))
@@ -381,6 +396,13 @@ public sealed class ReleaseInfoQueue
             if (answer == null)
             {
                 return FetchOutcome.NoSession;
+            }
+
+            // Dates picked for countries the admin has since changed would replace data a newer
+            // fetch may already hold, so they are dropped and the title is asked again later.
+            if (!string.Equals(_host.Lookup.CountryKey, lookup.CountryKey, StringComparison.OrdinalIgnoreCase))
+            {
+                return FetchOutcome.Stored;
             }
 
             var previous = _host.Get(key);
