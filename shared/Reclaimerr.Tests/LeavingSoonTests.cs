@@ -227,7 +227,7 @@ public class LeavingSoonTests
         HttpStatusCode pendingStatus = HttpStatusCode.OK,
         Func<HttpRequestMessage, HttpResponseMessage>? onPost = null)
     {
-        var server = Server(new[] { Entry(1, "movie", 1, service: "emby", itemId: "10"), Entry(2, "movie", 2, service: "emby", itemId: "20") }, pending: pending, onPost: onPost);
+        var server = ReclaimerrTests.Server(new[] { Entry(1, "movie", 1, service: "emby", itemId: "10"), Entry(2, "movie", 2, service: "emby", itemId: "20") }, pending: pending, onPost: onPost);
         _handler = new FakeReclaimerr(request => pendingStatus != HttpStatusCode.OK && request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == "/api/v1/delete-requests"
             ? new HttpResponseMessage(pendingStatus)
             : server.Respond(request));
@@ -236,5 +236,5 @@ public class LeavingSoonTests
 
     /// <summary>Sees only the movies named, whether or not they are leaving.</summary>
     private static LeavingSoonViewer Viewer(params string[] visible) =>
-        new(UserId, "sam", false, ids => ids.Where(visible.Contains).ToDictionary(id => id, id => ((string?)"movie", (Func<object>)(() => "card " + id))));
+        new(UserId, "sam", false, ids => ids.Where(visible.Contains).ToDictionary(id => id, id => (MediaType: (string?)"movie", Card: (Func<object>)(() => "card " + id))));
 }

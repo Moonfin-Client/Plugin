@@ -365,8 +365,8 @@ public class ReclaimerrTests
         var jellyfin = await Client(handler).GetPendingDeleteRequestsAsync("jellyfin", CancellationToken.None);
         var emby = await Client(handler).GetPendingDeleteRequestsAsync("emby", CancellationToken.None);
 
-        Assert.Equal(new[] { (Key32(3), Id(9)), (Key32(4), Id(9)), (Key32(5), Id(8)) }, jellyfin.OrderBy(p => p.ItemId));
-        Assert.Equal(new[] { ("4711", Id(9)) }, emby);
+        Assert.Equal(new[] { Key32(3) + "/" + Key32(9), Key32(4) + "/" + Key32(9), Key32(5) + "/" + Key32(8) }, Pairs(jellyfin));
+        Assert.Equal(new[] { "4711/" + Key32(9) }, Pairs(emby));
         Assert.All(handler.Requests, request => Assert.StartsWith(BaseUrl + "/api/v1/delete-requests?status=pending&", request.Url));
     }
 
@@ -380,6 +380,9 @@ public class ReclaimerrTests
 
         Assert.Equal(403, failure.StatusCode);
     }
+
+    private static IEnumerable<string> Pairs(IEnumerable<(string ItemId, Guid UserId)> pending) =>
+        pending.Select(p => p.ItemId + "/" + p.UserId.ToString("N")).OrderBy(p => p, StringComparer.Ordinal);
 
     internal static object PendingRequest(string itemId, string userId, string service = "jellyfin") => new
     {
