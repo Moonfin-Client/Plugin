@@ -70,7 +70,58 @@ var (
 	}
 	layoutFlags = []string{"detailsBackdropEnabled", "detailExpandedTabs"}
 	layoutBlurs = []string{"detailsScreenBlur", "browsingBlur"}
+
+	scrims = []string{"flat", "bottom", "start", "none"}
+	// The blocks a theme can place on each screen, from the apps' catalogs. An
+	// app drops a tree with a block it doesn't know, so a new block needs a
+	// newer app.
+	screenCatalogs = []screenCatalog{
+		{
+			name: "details", root: "column",
+			ids:       []string{"backdrop", "poster", "title", "info", "overview", "actions", "tracks", "facts", "episodes", "collection", "cast", "extras", "chapters", "collections", "similar", "reviews", "seerrFacts", "seerrTags", "streaming", "seerrCollection", "seerrRows"},
+			focusable: []string{"overview", "actions", "tracks", "facts", "episodes", "collection", "cast", "extras", "chapters", "collections", "similar", "reviews", "seerrFacts", "seerrTags", "streaming", "seerrCollection", "seerrRows"},
+			required:  []string{"actions"},
+			options:   []blockOption{{"backdrop", "scrim", scrims}},
+		},
+		{
+			name: "person", root: "column",
+			ids:       []string{"backdrop", "poster", "title", "info", "overview", "actions", "filmography", "appearances", "crew"},
+			focusable: []string{"overview", "actions", "filmography", "appearances", "crew"},
+			options:   []blockOption{{"backdrop", "scrim", scrims}},
+		},
+		{
+			name: "mediaBar", root: "overlay",
+			ids:      []string{"backdrop", "logo", "release", "info", "ratings", "overview", "buttons", "dots", "arrows"},
+			required: []string{"logo"},
+			options: []blockOption{
+				{"backdrop", "scrim", scrims},
+				{"dots", "style", []string{"dots", "bars"}},
+				{"arrows", "style", []string{"edges", "pair"}},
+			},
+		},
+	}
+	containerTypes = []string{"column", "row", "grid", "rail", "overlay"}
+	treeGaps       = []string{"none", "small", "medium", "large"}
+	treeAligns     = []string{"topStart", "top", "topEnd", "start", "center", "end", "bottomStart", "bottom", "bottomEnd"}
+	treeSurfaces   = []string{"none", "card"}
 )
+
+const (
+	treeMaxDepth    = 6
+	treeMaxChildren = 24
+	treeMaxNodes    = 64
+)
+
+type screenCatalog struct {
+	name, root               string
+	ids, focusable, required []string
+	options                  []blockOption
+}
+
+type blockOption struct {
+	block, key string
+	values     []string
+}
 
 // IsReserved reports whether id belongs to one of the apps' built-in themes,
 // which no uploaded theme may use.
@@ -152,6 +203,9 @@ func Validate(theme M) (id, displayName string, errs, warns []string) {
 	}
 	if layout := c.optionalObject(theme, "layout", "layout"); layout != nil {
 		c.layout(layout)
+	}
+	if screens := c.optionalObject(theme, "screens", "screens"); screens != nil {
+		c.screens(screens)
 	}
 
 	if colors := c.requiredObject(theme, "colors"); colors != nil {
@@ -250,6 +304,165 @@ func (c *checker) layout(layout M) {
 			if v, ok := s[k]; ok && !blurValue(v) {
 				c.add("%s must be a whole number from 0 to 25.", prefix+k)
 			}
+		}
+	}
+}
+
+// screens checks each known screen's trees. Unknown screens and scopes pass,
+// like layout's.
+func (c *checker) screens(screens M) {
+	for _, s := range screenCatalogs {
+		trees := c.optionalObject(screens, s.name, "screens."+s.name)
+		if trees == nil {
+			continue
+		}
+		for _, scope := range layoutScopes {
+			if tree, ok := trees[scope]; ok {
+				c.tree(tree, s, "screens."+s.name+"."+scope)
+			}
+		}
+	}
+}
+
+// tree checks one layout tree the way parseScreenLayout in Moonfin's
+// lib/ui/layout_tree/screen_layout.dart reads it, with the same errors.
+func (c *checker) tree(raw any, s screenCatalog, where string) {
+	seen := map[string]bool{}
+	nodes := 0
+	number := func(n M, key string, lo, hi float64, whole bool, at string) {
+		v, ok := n[key]
+		if !ok {
+			return
+		}
+		if f, isNum := v.(float64); !isNum || f < lo || f > hi || whole && f != math.Trunc(f) {
+			kind := "number"
+			if whole {
+				kind = "whole number"
+			}
+			c.add("%s.%s must be a %s from %v to %v.", at, key, kind, lo, hi)
+		}
+	}
+	// read reports whether a node takes focus or holds a block that does, and
+	// its container type, empty for a block. ok is false for a node it refused.
+	var read func(raw any, at string, depth int, inRail bool) (typ string, focus, ok bool)
+	read = func(raw any, at string, depth int, inRail bool) (string, bool, bool) {
+		if nodes++; nodes > treeMaxNodes {
+			if nodes == treeMaxNodes+1 {
+				c.add("%s has more than %d nodes.", where, treeMaxNodes)
+			}
+			return "", false, false
+		}
+		if depth > treeMaxDepth {
+			c.add("%s is nested deeper than %d levels.", at, treeMaxDepth)
+			return "", false, false
+		}
+		n, isObj := raw.(M)
+		if id, isStr := raw.(string); isStr {
+			n, isObj = M{"block": id}, true
+		}
+		if !isObj {
+			c.add("%s must be a block id or an object.", at)
+			return "", false, false
+		}
+		number(n, "flex", 1, 12, true, at)
+		c.optionalEnum(n, "align", at+".align", treeAligns)
+
+		if block, isBlock := n["block"]; isBlock {
+			if _, hasType := n["type"]; hasType {
+				c.add("%s has both a block and a type.", at)
+				return "", false, false
+			}
+			id, _ := block.(string)
+			if !slices.Contains(s.ids, id) {
+				if block == nil {
+					block = "null"
+				}
+				c.add("%s.block \"%v\" is not a block this screen has.", at, block)
+				return "", false, false
+			}
+			if seen[id] {
+				c.add("%s.block \"%s\" is placed more than once.", at, id)
+				return "", false, false
+			}
+			seen[id] = true
+			checked := map[string]bool{}
+			for _, o := range s.options {
+				if _, set := n[o.key]; !set || checked[o.key] {
+					continue
+				}
+				checked[o.key] = true
+				var owners, own []string
+				for _, p := range s.options {
+					if p.key == o.key {
+						owners = append(owners, p.block)
+						if p.block == id {
+							own = p.values
+						}
+					}
+				}
+				if own == nil {
+					c.add("%s.%s only applies to %s.", at, o.key, strings.Join(owners, ", "))
+				} else {
+					c.optionalEnum(n, o.key, at+"."+o.key, own)
+				}
+			}
+			return "", slices.Contains(s.focusable, id), true
+		}
+
+		typ, _ := n["type"].(string)
+		if !slices.Contains(containerTypes, typ) {
+			c.add("%s.type must be one of %s.", at, strings.Join(containerTypes, ", "))
+			return "", false, false
+		}
+		if typ == "rail" && inRail {
+			c.add("%s is a rail inside a rail.", at)
+			return "", false, false
+		}
+		for _, only := range [][2]string{{"columns", "grid"}, {"itemWidth", "rail"}, {"height", "overlay"}} {
+			if _, set := n[only[0]]; set && typ != only[1] {
+				c.add("%s.%s only applies to a %s.", at, only[0], only[1])
+			}
+		}
+		c.optionalEnum(n, "gap", at+".gap", treeGaps)
+		switch typ {
+		case "grid":
+			number(n, "columns", 2, 6, true, at)
+		case "rail":
+			number(n, "itemWidth", 0.15, 1, false, at)
+		case "overlay":
+			number(n, "height", 0.2, 1, false, at)
+		}
+		c.optionalEnum(n, "surface", at+".surface", treeSurfaces)
+		children, _ := n["children"].([]any)
+		if len(children) == 0 {
+			c.add("%s.children must be a list with at least one node.", at)
+			return "", false, false
+		}
+		if len(children) > treeMaxChildren {
+			c.add("%s.children has more than %d nodes.", at, treeMaxChildren)
+			return "", false, false
+		}
+		holders := 0
+		for i, child := range children {
+			if _, f, ok := read(child, fmt.Sprintf("%s.children[%d]", at, i), depth+1, inRail || typ == "rail"); ok && f {
+				holders++
+			}
+		}
+		if typ == "overlay" && holders > 1 {
+			c.add("%s holds more than one part that takes focus.", at)
+		}
+		return typ, holders > 0, true
+	}
+
+	switch typ, _, ok := read(raw, where, 1, false); {
+	case ok && typ == "":
+		c.add("%s must be a %s.", where, s.root)
+	case ok && typ != s.root:
+		c.add("%s.type must be %s at the top of a tree.", where, s.root)
+	}
+	for _, id := range s.required {
+		if !seen[id] {
+			c.add("%s has no \"%s\" block.", where, id)
 		}
 	}
 }

@@ -85,6 +85,51 @@ public sealed class MoonfinThemeValidator
 
     private static readonly Regex BlurTextRegex = new("^[0-9]{1,2}\\z", RegexOptions.Compiled);
 
+    private static readonly string[] Scrims = ["flat", "bottom", "start", "none"];
+
+    // The blocks a theme can place on each screen, from the apps' catalogs. An app drops a tree with
+    // a block it doesn't know, so a new block needs a newer app.
+    private static readonly ScreenCatalog[] ScreenCatalogs =
+    [
+        new(
+            "details",
+            "column",
+            ["backdrop", "poster", "title", "info", "overview", "actions", "tracks", "facts", "episodes", "collection", "cast", "extras", "chapters", "collections", "similar", "reviews", "seerrFacts", "seerrTags", "streaming", "seerrCollection", "seerrRows"],
+            ["overview", "actions", "tracks", "facts", "episodes", "collection", "cast", "extras", "chapters", "collections", "similar", "reviews", "seerrFacts", "seerrTags", "streaming", "seerrCollection", "seerrRows"],
+            ["actions"],
+            [("backdrop", "scrim", Scrims)]),
+        new(
+            "person",
+            "column",
+            ["backdrop", "poster", "title", "info", "overview", "actions", "filmography", "appearances", "crew"],
+            ["overview", "actions", "filmography", "appearances", "crew"],
+            [],
+            [("backdrop", "scrim", Scrims)]),
+        new(
+            "mediaBar",
+            "overlay",
+            ["backdrop", "logo", "release", "info", "ratings", "overview", "buttons", "dots", "arrows"],
+            [],
+            ["logo"],
+            [("backdrop", "scrim", Scrims), ("dots", "style", ["dots", "bars"]), ("arrows", "style", ["edges", "pair"])]),
+    ];
+
+    private static readonly string[] ContainerTypes = ["column", "row", "grid", "rail", "overlay"];
+
+    private static readonly (string Key, string Owner)[] ContainerOnlyKeys = [("columns", "grid"), ("itemWidth", "rail"), ("height", "overlay")];
+
+    private static readonly string[] TreeGaps = ["none", "small", "medium", "large"];
+
+    private static readonly string[] TreeAligns = ["topStart", "top", "topEnd", "start", "center", "end", "bottomStart", "bottom", "bottomEnd"];
+
+    private static readonly string[] TreeSurfaces = ["none", "card"];
+
+    private const int TreeMaxDepth = 6;
+
+    private const int TreeMaxChildren = 24;
+
+    private const int TreeMaxNodes = 64;
+
     /// <summary>
     /// True when an id matches the theme id pattern, which also makes it safe to use as a file name.
     /// </summary>
@@ -186,6 +231,11 @@ public sealed class MoonfinThemeValidator
         if (GetOptionalObject(payload, "layout", "layout", errors) is { } layout)
         {
             ValidateLayout(layout, errors);
+        }
+
+        if (GetOptionalObject(payload, "screens", "screens", errors) is { } screens)
+        {
+            ValidateScreens(screens, errors);
         }
 
         var colors = GetRequiredObject(payload, "colors", "colors", errors);
@@ -342,6 +392,216 @@ public sealed class MoonfinThemeValidator
                     errors.Add(scopePath + key + " must be a whole number from 0 to 25.");
                 }
             }
+        }
+    }
+
+    // Unknown screens and scopes pass, like layout's.
+    private static void ValidateScreens(JsonElement screens, List<string> errors)
+    {
+        foreach (var screen in ScreenCatalogs)
+        {
+            if (GetOptionalObject(screens, screen.Name, "screens." + screen.Name, errors) is not { } trees)
+            {
+                continue;
+            }
+
+            foreach (var scope in LayoutScopes)
+            {
+                if (TryGetProperty(trees, scope, out var tree))
+                {
+                    ValidateTree(tree, screen, "screens." + screen.Name + "." + scope, errors);
+                }
+            }
+        }
+    }
+
+    // Reads one tree the way parseScreenLayout in Moonfin's lib/ui/layout_tree/screen_layout.dart
+    // does, with the same errors.
+    private static void ValidateTree(JsonElement tree, ScreenCatalog screen, string where, List<string> errors)
+    {
+        var seen = new HashSet<string>();
+        var nodes = 0;
+
+        // Null for a node the apps refuse. Otherwise its container type, null for a block, and
+        // whether it takes focus or holds a block that does.
+        (string? Type, bool Focus)? Read(JsonElement raw, string at, int depth, bool inRail)
+        {
+            if (++nodes > TreeMaxNodes)
+            {
+                if (nodes == TreeMaxNodes + 1)
+                {
+                    errors.Add(where + " has more than " + TreeMaxNodes + " nodes.");
+                }
+
+                return null;
+            }
+
+            if (depth > TreeMaxDepth)
+            {
+                errors.Add(at + " is nested deeper than " + TreeMaxDepth + " levels.");
+                return null;
+            }
+
+            if (raw.ValueKind != JsonValueKind.String && raw.ValueKind != JsonValueKind.Object)
+            {
+                errors.Add(at + " must be a block id or an object.");
+                return null;
+            }
+
+            ValidateTreeNumber(raw, "flex", 1, 12, whole: true, at, errors);
+            ValidateOptionalEnum(raw, "align", at + ".align", TreeAligns, errors);
+
+            var block = raw;
+            if (raw.ValueKind == JsonValueKind.String || TryGetProperty(raw, "block", out block))
+            {
+                if (TryGetProperty(raw, "type", out _))
+                {
+                    errors.Add(at + " has both a block and a type.");
+                    return null;
+                }
+
+                var id = block.ValueKind == JsonValueKind.String ? block.GetString()! : null;
+                if (id == null || !screen.Ids.Contains(id))
+                {
+                    errors.Add(at + ".block \"" + (id ?? block.GetRawText()) + "\" is not a block this screen has.");
+                    return null;
+                }
+
+                if (!seen.Add(id))
+                {
+                    errors.Add(at + ".block \"" + id + "\" is placed more than once.");
+                    return null;
+                }
+
+                foreach (var key in screen.Options.Select(o => o.Key).Distinct())
+                {
+                    if (!TryGetProperty(raw, key, out _))
+                    {
+                        continue;
+                    }
+
+                    var own = screen.Options.FirstOrDefault(o => o.Block == id && o.Key == key).Values;
+                    if (own == null)
+                    {
+                        errors.Add(at + "." + key + " only applies to " + string.Join(", ", screen.Options.Where(o => o.Key == key).Select(o => o.Block)) + ".");
+                    }
+                    else
+                    {
+                        ValidateOptionalEnum(raw, key, at + "." + key, own, errors);
+                    }
+                }
+
+                return (null, screen.Focusable.Contains(id));
+            }
+
+            var type = TryGetProperty(raw, "type", out var typeElement) && typeElement.ValueKind == JsonValueKind.String
+                ? typeElement.GetString()
+                : null;
+            if (type == null || !ContainerTypes.Contains(type))
+            {
+                errors.Add(at + ".type must be one of " + string.Join(", ", ContainerTypes) + ".");
+                return null;
+            }
+
+            if (type == "rail" && inRail)
+            {
+                errors.Add(at + " is a rail inside a rail.");
+                return null;
+            }
+
+            foreach (var (key, owner) in ContainerOnlyKeys)
+            {
+                if (type != owner && TryGetProperty(raw, key, out _))
+                {
+                    errors.Add(at + "." + key + " only applies to a " + owner + ".");
+                }
+            }
+
+            ValidateOptionalEnum(raw, "gap", at + ".gap", TreeGaps, errors);
+            switch (type)
+            {
+                case "grid":
+                    ValidateTreeNumber(raw, "columns", 2, 6, whole: true, at, errors);
+                    break;
+                case "rail":
+                    ValidateTreeNumber(raw, "itemWidth", 0.15, 1, whole: false, at, errors);
+                    break;
+                case "overlay":
+                    ValidateTreeNumber(raw, "height", 0.2, 1, whole: false, at, errors);
+                    break;
+            }
+
+            ValidateOptionalEnum(raw, "surface", at + ".surface", TreeSurfaces, errors);
+
+            if (!TryGetProperty(raw, "children", out var children)
+                || children.ValueKind != JsonValueKind.Array
+                || children.GetArrayLength() == 0)
+            {
+                errors.Add(at + ".children must be a list with at least one node.");
+                return null;
+            }
+
+            if (children.GetArrayLength() > TreeMaxChildren)
+            {
+                errors.Add(at + ".children has more than " + TreeMaxChildren + " nodes.");
+                return null;
+            }
+
+            var holders = 0;
+            var index = 0;
+            foreach (var child in children.EnumerateArray())
+            {
+                var childAt = string.Format(CultureInfo.InvariantCulture, "{0}.children[{1}]", at, index++);
+                if (Read(child, childAt, depth + 1, inRail || type == "rail") is { Focus: true })
+                {
+                    holders++;
+                }
+            }
+
+            if (type == "overlay" && holders > 1)
+            {
+                errors.Add(at + " holds more than one part that takes focus.");
+            }
+
+            return (type, holders > 0);
+        }
+
+        var root = Read(tree, where, 1, false);
+        if (root is { Type: null })
+        {
+            errors.Add(where + " must be a " + screen.Root + ".");
+        }
+        else if (root is { } container && container.Type != screen.Root)
+        {
+            errors.Add(where + ".type must be " + screen.Root + " at the top of a tree.");
+        }
+
+        foreach (var id in screen.Required)
+        {
+            if (!seen.Contains(id))
+            {
+                errors.Add(where + " has no \"" + id + "\" block.");
+            }
+        }
+    }
+
+    private static void ValidateTreeNumber(JsonElement node, string key, double min, double max, bool whole, string at, List<string> errors)
+    {
+        if (TryGetProperty(node, key, out var element)
+            && !(element.ValueKind == JsonValueKind.Number
+                && element.TryGetDouble(out var value)
+                && value >= min
+                && value <= max
+                && (!whole || value == Math.Floor(value))))
+        {
+            errors.Add(string.Format(
+                CultureInfo.InvariantCulture,
+                "{0}.{1} must be a {2} from {3} to {4}.",
+                at,
+                key,
+                whole ? "whole number" : "number",
+                min,
+                max));
         }
     }
 
@@ -732,4 +992,12 @@ public sealed class MoonfinThemeValidator
         return value.Contains("<script", StringComparison.OrdinalIgnoreCase)
             || value.Contains("</script", StringComparison.OrdinalIgnoreCase);
     }
+
+    private sealed record ScreenCatalog(
+        string Name,
+        string Root,
+        string[] Ids,
+        string[] Focusable,
+        string[] Required,
+        (string Block, string Key, string[] Values)[] Options);
 }
