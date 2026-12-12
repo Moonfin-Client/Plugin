@@ -474,7 +474,8 @@ public class MoonfinSettingsService
           bool notifySettingsChanged = true,
           bool replace = false,
           bool fromAdmin = false,
-          bool untailor = false)
+          bool untailor = false,
+          bool keepCustomRows = false)
     {
         var filePath = GetUserSettingsPath(userId);
         bool settingsChanged;
@@ -555,12 +556,16 @@ public class MoonfinSettingsService
 
             MoveContentHidingToGlobal(settings, storedHiddenContinueWatching, storedHiddenNextUp);
             PruneTailored(settings);
+            // An admin layout can't know a user's own custom rows, so a row missing from it isn't
+            // the user deleting it, and the user's other devices keep theirs.
             PropagateCustomHomeSectionsAcrossProfiles(
                 settings,
                 savedProfile,
-                RemovedCustomHomeSections(
-                    customSectionsBefore,
-                    CustomHomeSectionIds(savedProfile)));
+                keepCustomRows
+                    ? null
+                    : RemovedCustomHomeSections(
+                        customSectionsBefore,
+                        CustomHomeSectionIds(savedProfile)));
 
             settingsChanged = SettingsDiffer(beforeComparisonJson, settings);
 
@@ -1386,7 +1391,8 @@ public class MoonfinSettingsService
                 CloneProfile(layer),
                 "admin-default-merge",
                 notifySettingsChanged: false,
-                fromAdmin: true);
+                fromAdmin: true,
+                keepCustomRows: true);
         }
     }
 
@@ -1698,7 +1704,7 @@ public class MoonfinSettingsService
             {
                 foreach (var (profileName, copy) in copies)
                 {
-                    await SaveProfileAsync(userId, profileName, CloneProfile(copy), "admin-copy", notifySettingsChanged: false, replace: replace, fromAdmin: true, untailor: true);
+                    await SaveProfileAsync(userId, profileName, CloneProfile(copy), "admin-copy", notifySettingsChanged: false, replace: replace, fromAdmin: true, untailor: true, keepCustomRows: !replace);
                 }
 
                 NotifySettingsChanged(userId);
