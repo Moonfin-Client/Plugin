@@ -178,7 +178,8 @@ namespace Emby.Plugins.Moonfin.Api
         private static object ReleaseTest(BaseItem item, ReleaseInfoService? releaseInfo, ReleaseFacts? facts)
         {
             var key = ReleaseInfoService.KeyFor(item);
-            var entry = key == null || releaseInfo == null ? null : releaseInfo.Get(key);
+            // The entry the facts were read from, so the state matches the values shown.
+            var entry = key == null || releaseInfo == null ? null : facts?.Entry;
             var config = Plugin.Instance?.Configuration;
             var seerrOn = config?.SeerrEnabled == true && !string.IsNullOrEmpty(config.GetEffectiveSeerrUrl());
             // Fetching only runs for saved labels that read a release field.

@@ -193,7 +193,8 @@ public class PosterBadgesController : ControllerBase
     private object ReleaseTest(BaseItem item, ReleaseFacts facts)
     {
         var key = ReleaseInfoService.KeyFor(item);
-        var entry = key == null ? null : _releaseInfo.Get(key);
+        // The entry the facts were read from, so the state matches the values shown.
+        var entry = key == null ? null : facts.Entry;
         var config = MoonfinPlugin.Instance?.Configuration;
         var seerrOn = config?.SeerrEnabled == true && !string.IsNullOrEmpty(config.GetEffectiveSeerrUrl());
         // Fetching only runs for saved labels that read a release field.

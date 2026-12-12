@@ -562,4 +562,66 @@ public class ReleaseInfoTests
         Assert.False(ReleaseFacts.FitsLookup(Movie(Lookup()), Lookup("DE")));
         Assert.True(ReleaseFacts.FitsLookup(Tv(), Lookup("DE")));
     }
+
+    [Fact]
+    public void SeasonStartsComeFromTheSeasonFirst()
+    {
+        var entry = Tv();
+
+        // Season 4 has no date: unknown for its poster, not "no next season".
+        Assert.Null(Values(entry, "Season", ReleaseFacts.SeasonNext, season: 4));
+
+        // The season row wins over an earlier first episode.
+        entry.Seasons.RemoveAll(x => x.Number == 4);
+        entry.Seasons.Add(new ReleaseSeason { Number = 4, AirDate = new DateTime(2026, 12, 10) });
+        entry.LastEpisode = new ReleaseEpisode { Season = 4, Episode = 1, AirDate = Today };
+        Assert.Equal(new[] { "1" }, Values(entry, "Series", ReleaseFacts.SeasonNext)!);
+        Assert.Equal(new[] { "33" }, Values(entry, "Series", ReleaseFacts.SeasonLatest)!);
+
+        // Specials never start a season.
+        entry = Tv();
+        entry.LastEpisode = new ReleaseEpisode { Season = 0, Episode = 1, AirDate = Today };
+        Assert.Equal(new[] { "33" }, Values(entry, "Series", ReleaseFacts.SeasonLatest)!);
+    }
+
+    [Fact]
+    public async Task ACountryChangeKeepsASeriesAndDropsAMovie()
+    {
+        var host = new FakeHost();
+        host.Answer = path =>
+        {
+            host.Lookup = Lookup("DE");
+            return new SeerrAnswer { StatusCode = 200, Body = path.StartsWith("movie/") ? MovieJson : TvJson };
+        };
+        var queue = Queue(host);
+
+        var run = await queue.RefreshAsync(new[] { "movie:1", "tv:2" }, TimeSpan.FromMinutes(1), null, CancellationToken.None);
+
+        Assert.False(host.Entries.ContainsKey("movie:1"));
+        Assert.True(host.Entries.ContainsKey("tv:2"));
+        Assert.Equal(1, run.Stored);
+    }
+
+    [Fact]
+    public async Task ARunWithNothingToFetchStillSavesWhatWaits()
+    {
+        var host = new FakeHost();
+        var queue = Queue(host);
+
+        await queue.RefreshAsync(Array.Empty<string>(), TimeSpan.FromMinutes(1), null, CancellationToken.None);
+
+        Assert.Equal(1, host.Flushes);
+    }
+
+    [Fact]
+    public async Task NoRequestStartsAfterTheBudget()
+    {
+        var host = new FakeHost();
+        var queue = Queue(host);
+
+        var run = await queue.RefreshAsync(new[] { "movie:1" }, TimeSpan.Zero, null, CancellationToken.None);
+
+        Assert.True(run.StoppedEarly);
+        Assert.Empty(host.Asked);
+    }
 }

@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Moonfin-Client/Plugin/Go/internal/store"
 )
 
 // The same answers and days as shared/ReleaseInfo.Tests, so both ports read Seerr alike.
@@ -359,13 +361,23 @@ func (f *fakeReleaseSeerr) get(_ context.Context, path string) (int, []byte, boo
 	return f.status, []byte(body), true, nil
 }
 
+// releaseConfig is the test config with Seerr on and one release label,
+// changed by extra. saveConfig replaces the whole config.
+func releaseConfig(extra map[string]any) map[string]any {
+	c := map[string]any{
+		"SeerrEnabled": true, "SeerrUrl": "http://seerr.local:5055",
+		"PosterBadgeRules": []any{map[string]any{"Label": "New", "Conditions": []any{map[string]any{"Field": fieldDigital, "Operator": "atMost", "Value": "30"}}}},
+	}
+	for k, v := range extra {
+		c[k] = v
+	}
+	return c
+}
+
 func releaseServer(t *testing.T, seerr *fakeReleaseSeerr) *Server {
 	t.Helper()
 	s := newTestServer()
-	saveConfig(t, s, map[string]any{
-		"SeerrEnabled": true, "SeerrUrl": "http://seerr.local:5055",
-		"PosterBadgeRules": []any{map[string]any{"Label": "New", "Conditions": []any{map[string]any{"Field": fieldDigital, "Operator": "atMost", "Value": "30"}}}},
-	})
+	saveConfig(t, s, releaseConfig(nil))
 	s.release.now = func() time.Time { return releaseToday.Add(3 * time.Hour) }
 	s.release.spacing = 0
 	s.release.get = seerr.get
@@ -604,7 +616,7 @@ func TestARunStopsWhenFetchingIsTurnedOff(t *testing.T) {
 	s := releaseServer(t, seerr)
 	get := s.release.get
 	s.release.get = func(ctx context.Context, path string) (int, []byte, bool, error) {
-		saveConfig(t, s, map[string]any{"SeerrEnabled": false})
+		saveConfig(t, s, releaseConfig(map[string]any{"SeerrEnabled": false}))
 		return get(ctx, path)
 	}
 	run := s.release.refresh(context.Background(), []string{"movie:1", "movie:2", "movie:3"}, time.Minute)
@@ -618,7 +630,7 @@ func TestDatesForCountriesChangedMeanwhileArentStored(t *testing.T) {
 	s := releaseServer(t, seerr)
 	get := s.release.get
 	s.release.get = func(ctx context.Context, path string) (int, []byte, bool, error) {
-		saveConfig(t, s, map[string]any{"ReleaseCountry": "DE"})
+		saveConfig(t, s, releaseConfig(map[string]any{"ReleaseCountry": "DE"}))
 		return get(ctx, path)
 	}
 	s.release.refresh(context.Background(), []string{"movie:1"}, time.Minute)
@@ -627,32 +639,117 @@ func TestDatesForCountriesChangedMeanwhileArentStored(t *testing.T) {
 	}
 }
 
-func TestTheVersionKeepsTheDayWhileFetchingIsOff(t *testing.T) {
+func TestTheVersionMovesAtMidnightWhileFetchingIsOff(t *testing.T) {
 	s := releaseServer(t, &fakeReleaseSeerr{})
-	l := lookupOf("US", "US", true)
-	if s.release.versionStamp(true, l) == "" {
-		t.Error("no stamp while labels read release data")
+	saveConfig(t, s, releaseConfig(map[string]any{"SeerrEnabled": false}))
+	if enabled, _ := s.release.settings(context.Background()); enabled {
+		t.Fatal("fetching is still on")
 	}
-	if s.release.versionStamp(false, l) != "" {
-		t.Error("a stamp without release labels")
+	version := func() any {
+		_, got := call(t, s, userMain, "GET", "/Moonfin/PosterBadges/Items", "", nil)
+		return got["version"]
+	}
+	today := version()
+	s.release.now = func() time.Time { return releaseToday.Add(27 * time.Hour) }
+	if tomorrow := version(); tomorrow == today {
+		t.Errorf("the version %v didn't move at midnight", today)
 	}
 }
 
 func TestAFailedSaveIsTriedAgain(t *testing.T) {
-	s := releaseServer(t, &fakeReleaseSeerr{status: 200, session: true})
+	kv := &failingKV{KV: store.NewMemKV(), key: keyReleaseInfo, fail: true}
+	s := NewServer("1.2.3", testHost(kv))
+	saveConfig(t, s, releaseConfig(nil))
+	s.release.now = func() time.Time { return releaseToday.Add(3 * time.Hour) }
+	s.release.spacing = 0
+	s.release.get = (&fakeReleaseSeerr{status: 200, session: true}).get
 	ctx := context.Background()
-	e := movieEntry(t, lookupOf("US", "US", true))
-	s.release.store(ctx, "movie:603", e)
-	s.release.flush(ctx)
-	if s.release.isDirty() {
-		t.Fatal("still dirty after a save")
+	stored := func() bool {
+		var all map[string]*releaseEntry
+		_, _ = s.loadJSON(ctx, keyReleaseInfo, &all)
+		return all["movie:603"] != nil
 	}
-	s.release.mu.Lock()
-	s.release.dirty = true
-	s.release.mu.Unlock()
+
 	s.release.refresh(ctx, []string{"movie:603"}, time.Minute)
-	if s.release.isDirty() {
-		t.Error("a run with nothing new didn't save the waiting entries")
+	if stored() {
+		t.Fatal("saved although the write failed")
+	}
+	kv.fail = false
+	// Nothing is stale now, so only the waiting save is left to do.
+	s.release.refresh(ctx, []string{"movie:603"}, time.Minute)
+	if !stored() {
+		t.Error("the failed save wasn't tried again")
+	}
+}
+
+func TestSeasonStartsComeFromTheSeasonFirst(t *testing.T) {
+	l := lookupOf("US", "US", true)
+	e := tvEntry(t)
+	// Season 4 has no date: unknown for its poster, not "no next season".
+	if _, known := valuesOf(e, kindSeason, fieldSeasonNext, l, 4); known {
+		t.Error("an undated season has a known next start")
+	}
+	// The season row wins over an earlier first episode.
+	e.Seasons = append(e.Seasons[:len(e.Seasons)-1], releaseSeason{Number: 4, AirDate: "2026-12-10"})
+	e.Last = &releaseEpisode{Season: 4, Episode: 1, AirDate: "2026-12-09"}
+	got, known := valuesOf(e, kindSeries, fieldSeasonNext, l, 0)
+	wantValues(t, got, known, "1")
+	got, known = valuesOf(e, kindSeries, fieldSeasonLatest, l, 0)
+	wantValues(t, got, known, "33")
+	// Specials never start a season.
+	e = tvEntry(t)
+	e.Last = &releaseEpisode{Season: 0, Episode: 1, AirDate: "2026-12-09"}
+	got, known = valuesOf(e, kindSeries, fieldSeasonLatest, l, 0)
+	wantValues(t, got, known, "33")
+}
+
+func TestARecordOfTheWrongShapeKeepsItsSiblings(t *testing.T) {
+	l := lookupOf("US", "US", true)
+	movie := `{"releases":{"results":[{"iso_3166_1":"US","release_dates":[
+		{"type":"3","release_date":"2026-01-01"},{"type":3,"release_date":"2026-09-12"}]}]}}`
+	e, ok := parseSeerrMovie([]byte(movie), 1, l, releaseToday)
+	if !ok || e.Theatrical.Primary != "2026-09-12" {
+		t.Errorf("movie %+v", e)
+	}
+	tv := `{"status":7,"seasons":[{"seasonNumber":"1","airDate":"2020-01-01"},{"seasonNumber":2,"airDate":"2021-01-01"}],
+		"lastEpisodeToAir":{"airDate":5}}`
+	e, ok = parseSeerrTv([]byte(tv), 2, releaseToday)
+	if !ok || len(e.Seasons) != 1 || e.Seasons[0].Number != 2 || e.Status != "" || e.Last != nil {
+		t.Errorf("series %+v", e)
+	}
+}
+
+func TestACountryChangeKeepsASeriesAndDropsAMovie(t *testing.T) {
+	seerr := &fakeReleaseSeerr{status: 200, session: true}
+	s := releaseServer(t, seerr)
+	get := s.release.get
+	s.release.get = func(ctx context.Context, path string) (int, []byte, bool, error) {
+		saveConfig(t, s, releaseConfig(map[string]any{"ReleaseCountry": "DE"}))
+		return get(ctx, path)
+	}
+	run := s.release.refresh(context.Background(), []string{"movie:1", "tv:2"}, time.Minute)
+	if s.release.entry(context.Background(), "movie:1") != nil {
+		t.Error("kept a movie's dates for the old countries")
+	}
+	if s.release.entry(context.Background(), "tv:2") == nil {
+		t.Error("dropped a series, which has no country")
+	}
+	if run.stored != 1 {
+		t.Errorf("stored %d, want only the series", run.stored)
+	}
+}
+
+func TestNoRequestStartsAfterTheBudget(t *testing.T) {
+	seerr := &fakeReleaseSeerr{status: 200, session: true}
+	s := releaseServer(t, seerr)
+	s.release.fetchMu.Lock()
+	done := make(chan releaseRun)
+	go func() { done <- s.release.refresh(context.Background(), []string{"movie:1"}, 20*time.Millisecond) }()
+	time.Sleep(100 * time.Millisecond)
+	s.release.fetchMu.Unlock()
+	run := <-done
+	if !run.stoppedEarly || len(seerr.asked) != 0 {
+		t.Errorf("run %+v, asked %v", run, seerr.asked)
 	}
 }
 

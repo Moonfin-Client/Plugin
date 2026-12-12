@@ -209,15 +209,17 @@ func earliestDay(current, candidate releaseDay) releaseDay {
 // parseSeerrMovie reads GET /api/v1/movie/{id}, keeping only the admin's two
 // countries and the earliest date of each kind.
 func parseSeerrMovie(body []byte, tmdbID int, l releaseLookup, now time.Time) (*releaseEntry, bool) {
+	type release struct {
+		Type int    `json:"type"`
+		Date string `json:"release_date"`
+	}
+	type place struct {
+		Country looseString       `json:"iso_3166_1"`
+		Dates   []json.RawMessage `json:"release_dates"`
+	}
 	var v struct {
 		Releases struct {
-			Results []struct {
-				Country string `json:"iso_3166_1"`
-				Dates   []struct {
-					Type int    `json:"type"`
-					Date string `json:"release_date"`
-				} `json:"release_dates"`
-			} `json:"results"`
+			Results []json.RawMessage `json:"results"`
 		} `json:"releases"`
 	}
 	if !jsonObject(body) || json.Unmarshal(body, &v) != nil {
@@ -226,12 +228,12 @@ func parseSeerrMovie(body []byte, tmdbID int, l releaseLookup, now time.Time) (*
 	e := &releaseEntry{Format: releaseFormat, MediaType: "movie", TmdbID: tmdbID, FetchedAt: now, Countries: l.countryKey(),
 		Theatrical: &releaseDates{}, Digital: &releaseDates{}, Physical: &releaseDates{}}
 	country, fallback := cmpOr(cleanCountry(l.Country), "US"), cleanCountry(l.Fallback)
-	for _, place := range v.Releases.Results {
-		code := cleanCountry(place.Country)
+	for _, p := range decodeEach[place](v.Releases.Results) {
+		code := cleanCountry(string(p.Country))
 		if code == "" {
 			continue
 		}
-		for _, r := range place.Dates {
+		for _, r := range decodeEach[release](p.Dates) {
 			var target *releaseDates
 			switch r.Type {
 			case releaseTheatrical:
@@ -273,16 +275,40 @@ func seriesStatus(status string) string {
 }
 
 type seerrEpisode struct {
-	AirDate string `json:"airDate"`
-	Season  int    `json:"seasonNumber"`
-	Episode int    `json:"episodeNumber"`
+	AirDate looseString `json:"airDate"`
+	Season  int         `json:"seasonNumber"`
+	Episode int         `json:"episodeNumber"`
 }
 
 func (s *seerrEpisode) entry() *releaseEpisode {
-	if s == nil || dayOf(s.AirDate) == "" {
+	if s == nil || dayOf(string(s.AirDate)) == "" {
 		return nil
 	}
-	return &releaseEpisode{Season: s.Season, Episode: s.Episode, AirDate: dayOf(s.AirDate)}
+	return &releaseEpisode{Season: s.Season, Episode: s.Episode, AirDate: dayOf(string(s.AirDate))}
+}
+
+// decodeEach decodes each record on its own, skipping one of the wrong shape,
+// so a bad record doesn't cost its siblings, as in the C# parser.
+func decodeEach[T any](records []json.RawMessage) []T {
+	out := make([]T, 0, len(records))
+	for _, raw := range records {
+		var v T
+		if jsonObject(raw) && json.Unmarshal(raw, &v) == nil {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// looseString is a JSON string, or empty for any other kind of value.
+type looseString string
+
+func (s *looseString) UnmarshalJSON(raw []byte) error {
+	var v string
+	if json.Unmarshal(raw, &v) == nil {
+		*s = looseString(v)
+	}
+	return nil
 }
 
 // jsonObject is whether the body is a JSON object. A null decodes into a struct
@@ -294,24 +320,31 @@ func jsonObject(body []byte) bool {
 
 // parseSeerrTv reads GET /api/v1/tv/{id}.
 func parseSeerrTv(body []byte, tmdbID int, now time.Time) (*releaseEntry, bool) {
+	type season struct {
+		Number  int         `json:"seasonNumber"`
+		AirDate looseString `json:"airDate"`
+	}
 	var v struct {
-		Status     string        `json:"status"`
-		FirstAired string        `json:"firstAirDate"`
-		Last       *seerrEpisode `json:"lastEpisodeToAir"`
-		Next       *seerrEpisode `json:"nextEpisodeToAir"`
-		Seasons    []struct {
-			Number  int    `json:"seasonNumber"`
-			AirDate string `json:"airDate"`
-		} `json:"seasons"`
+		Status     looseString       `json:"status"`
+		FirstAired looseString       `json:"firstAirDate"`
+		Last       json.RawMessage   `json:"lastEpisodeToAir"`
+		Next       json.RawMessage   `json:"nextEpisodeToAir"`
+		Seasons    []json.RawMessage `json:"seasons"`
 	}
 	if !jsonObject(body) || json.Unmarshal(body, &v) != nil {
 		return nil, false
 	}
+	episode := func(raw json.RawMessage) *releaseEpisode {
+		if eps := decodeEach[seerrEpisode]([]json.RawMessage{raw}); len(eps) == 1 {
+			return eps[0].entry()
+		}
+		return nil
+	}
 	e := &releaseEntry{Format: releaseFormat, MediaType: "tv", TmdbID: tmdbID, FetchedAt: now,
-		Status: seriesStatus(v.Status), FirstAired: dayOf(v.FirstAired), Last: v.Last.entry(), Next: v.Next.entry()}
-	for _, season := range v.Seasons {
+		Status: seriesStatus(string(v.Status)), FirstAired: dayOf(string(v.FirstAired)), Last: episode(v.Last), Next: episode(v.Next)}
+	for _, season := range decodeEach[season](v.Seasons) {
 		if season.Number > 0 {
-			e.Seasons = append(e.Seasons, releaseSeason{Number: season.Number, AirDate: dayOf(season.AirDate)})
+			e.Seasons = append(e.Seasons, releaseSeason{Number: season.Number, AirDate: dayOf(string(season.AirDate))})
 		}
 	}
 	slices.SortFunc(e.Seasons, func(a, b releaseSeason) int { return a.Number - b.Number })
@@ -514,8 +547,14 @@ func (f *releaseFacts) days(field string) (days *int, source string, known bool)
 		}
 		return f.since(e.FirstAired), "", true
 	case fieldSeasonLatest:
+		if f.kind == kindSeason {
+			return f.ownSeasonDays(true)
+		}
 		return f.since(f.latestSeasonStart()), "", true
 	case fieldSeasonNext:
+		if f.kind == kindSeason {
+			return f.ownSeasonDays(false)
+		}
 		return f.until(f.nextSeasonStart()), "", true
 	case fieldEpisodeLast:
 		if ep := f.inThisSeason(e.Last); ep != nil {
@@ -619,74 +658,69 @@ func (f *releaseFacts) todayDay() releaseDay {
 	return releaseDay(f.today.Format(time.DateOnly))
 }
 
-// latestSeasonStart is when the newest season that has started began. For a
-// season, its own start once it has come.
+// seasonStarts is one start per numbered season: its own date, or, when
+// Seerr has none for it yet, the day of its first episode listed as last or
+// next. Specials don't count.
+func (f *releaseFacts) seasonStarts() map[int]releaseDay {
+	starts := map[int]releaseDay{}
+	for _, s := range f.entry.Seasons {
+		if s.Number > 0 && s.AirDate != "" {
+			starts[s.Number] = s.AirDate
+		}
+	}
+	for _, ep := range []*releaseEpisode{f.entry.Last, f.entry.Next} {
+		if ep != nil && ep.Season > 0 && ep.Episode == 1 && ep.AirDate != "" {
+			if _, ok := starts[ep.Season]; !ok {
+				starts[ep.Season] = ep.AirDate
+			}
+		}
+	}
+	return starts
+}
+
+// latestSeasonStart is the newest season start that has come, for a series.
 func (f *releaseFacts) latestSeasonStart() releaseDay {
 	today := f.todayDay()
-	if f.kind == kindSeason {
-		if own := f.ownSeasonStart(); own != "" && own <= today {
-			return own
-		}
-		return ""
-	}
 	var latest releaseDay
-	for _, s := range f.entry.Seasons {
-		if s.AirDate != "" && s.AirDate <= today && s.AirDate > latest {
-			latest = s.AirDate
-		}
-	}
-	// A first episode counts whether Seerr still lists it as next, on its
-	// premiere day, or has moved it to last.
-	for _, ep := range []*releaseEpisode{f.entry.Last, f.entry.Next} {
-		if ep != nil && ep.Episode == 1 && ep.AirDate != "" && ep.AirDate <= today && ep.AirDate > latest {
-			latest = ep.AirDate
+	for _, d := range f.seasonStarts() {
+		if d <= today && d > latest {
+			latest = d
 		}
 	}
 	return latest
 }
 
-// nextSeasonStart is when the next season starts, if a date is known. For a
-// season, its own start while it is still to come.
+// nextSeasonStart is the next season start still to come, for a series.
 func (f *releaseFacts) nextSeasonStart() releaseDay {
 	today := f.todayDay()
-	if f.kind == kindSeason {
-		if own := f.ownSeasonStart(); own > today {
-			return own
-		}
-		return ""
-	}
 	var next releaseDay
-	consider := func(d releaseDay) {
-		if d != "" && d > today && (next == "" || d < next) {
+	for _, d := range f.seasonStarts() {
+		if d > today && (next == "" || d < next) {
 			next = d
 		}
-	}
-	for _, s := range f.entry.Seasons {
-		consider(s.AirDate)
-	}
-	if n := f.entry.Next; n != nil && n.Episode == 1 {
-		consider(n.AirDate)
 	}
 	return next
 }
 
-func (f *releaseFacts) ownSeasonStart() releaseDay {
-	if f.season <= 0 {
-		return ""
+// ownSeasonDays is a season's days since or until its start. Unknown while
+// its start isn't known, since it may still come at any time; absent when the
+// start lies on the other side of today.
+func (f *releaseFacts) ownSeasonDays(latest bool) (*int, string, bool) {
+	start, ok := f.seasonStarts()[f.season]
+	if !ok {
+		return nil, "", false
 	}
-	for _, s := range f.entry.Seasons {
-		if s.Number == f.season && s.AirDate != "" {
-			return s.AirDate
+	today := f.todayDay()
+	if latest {
+		if start <= today {
+			return f.since(start), "", true
 		}
+		return nil, "", true
 	}
-	// Seerr may not date a season yet while its first episode is listed, as
-	// next or as last.
-	for _, ep := range []*releaseEpisode{f.entry.Next, f.entry.Last} {
-		if ep != nil && ep.Season == f.season && ep.Episode == 1 && ep.AirDate != "" {
-			return ep.AirDate
-		}
+	if start > today {
+		return f.until(start), "", true
 	}
-	return ""
+	return nil, "", true
 }
 
 // releaseKey is the stored key of a title, such as "movie:603".
@@ -922,8 +956,10 @@ func (r *releaseInfo) drain() {
 		delete(r.pending, key)
 		r.mu.Unlock()
 		switch outcome {
-		case fetchOff, fetchNoSession:
+		case fetchOff, fetchNoSession, fetchStopped:
 			stop = true
+		case fetchDiscarded:
+			failures = 0
 		case fetchFailed:
 			failures++
 			if failures >= releaseMaxFailures {
@@ -959,6 +995,12 @@ const (
 	fetchFailed
 	fetchNoSession
 	fetchOff
+	// fetchDiscarded is a movie fetched but not kept, since the admin's
+	// countries changed meanwhile.
+	fetchDiscarded
+	// fetchStopped is a fetch that never started or was cut off because its
+	// context ended, such as at the end of the nightly budget.
+	fetchStopped
 )
 
 // fetch reads one title from Seerr. The settings are read after the wait for
@@ -971,6 +1013,9 @@ func (r *releaseInfo) fetch(ctx context.Context, key string) fetchOutcome {
 	}
 	r.fetchMu.Lock()
 	defer r.fetchMu.Unlock()
+	if ctx.Err() != nil {
+		return fetchStopped
+	}
 	enabled, l := r.settings(ctx)
 	if !enabled {
 		return fetchOff
@@ -984,6 +1029,9 @@ func (r *releaseInfo) fetch(ctx context.Context, key string) fetchOutcome {
 		return fetchNoSession
 	}
 	if err != nil {
+		if ctx.Err() != nil {
+			return fetchStopped
+		}
 		slog.WarnContext(ctx, "release info: Seerr couldn't be read", "title", key, "error", err)
 		return fetchFailed
 	}
@@ -993,10 +1041,11 @@ func (r *releaseInfo) fetch(ctx context.Context, key string) fetchOutcome {
 	} else if e, ok = readSeerrAnswer(status, body, mediaType, tmdbID, l, r.now()); !ok {
 		return fetchFailed
 	}
-	// Dates picked for countries the admin changed during the request would
-	// replace data a newer fetch may hold; the title is asked again later.
-	if _, now := r.settings(ctx); now.countryKey() != l.countryKey() {
-		return fetchStored
+	// A movie's dates picked for countries the admin changed during the
+	// request would replace data a newer fetch may hold; the movie is asked
+	// again later. A series has no country, so its answer is kept.
+	if _, now := r.settings(ctx); mediaType == "movie" && now.countryKey() != l.countryKey() {
+		return fetchDiscarded
 	}
 	r.store(ctx, key, e)
 	return fetchStored
@@ -1025,16 +1074,27 @@ func (r *releaseInfo) refresh(ctx context.Context, keys []string, budget time.Du
 	run.stale = len(stale)
 	start := r.now()
 	failures := 0
+	// Ends the wait for fetchMu and a request in flight when the budget runs
+	// out, so no request starts after it.
+	budgetCtx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
 	for i, key := range stale {
 		if ctx.Err() != nil {
 			break
 		}
-		if r.now().Sub(start) > budget {
+		if r.now().Sub(start) > budget || budgetCtx.Err() != nil {
 			run.stoppedEarly = true
 			slog.Info("release info: stopped for tonight", "left", len(stale)-i)
 			break
 		}
-		switch r.fetch(ctx, key) {
+		switch r.fetch(budgetCtx, key) {
+		case fetchStopped:
+			if ctx.Err() == nil {
+				run.stoppedEarly = true
+				slog.Info("release info: stopped for tonight", "left", len(stale)-i)
+			}
+		case fetchDiscarded:
+			failures = 0
 		case fetchOff:
 			run.stoppedEarly = true
 			slog.Info("release info: fetching was turned off, so the run stopped")
@@ -1052,7 +1112,7 @@ func (r *releaseInfo) refresh(ctx context.Context, keys []string, budget time.Du
 			failures = 0
 			run.stored++
 		}
-		if run.stoppedEarly {
+		if run.stoppedEarly || ctx.Err() != nil {
 			break
 		}
 		time.Sleep(r.spacing)
@@ -1287,9 +1347,10 @@ func (s *Server) handleReleaseInfoStatus(w http.ResponseWriter, r *http.Request)
 // releaseTest is what the admin page's test shows of an item's release data.
 func (s *Server) releaseTest(ctx context.Context, file BadgeFile, facts *releaseFacts, enabled bool) M {
 	key := file.releaseKey()
+	// The entry the facts were read from, so the state matches the values shown.
 	var entry *releaseEntry
-	if key != "" {
-		entry = s.release.entry(ctx, key)
+	if key != "" && facts != nil {
+		entry = facts.entry
 	}
 	state := "ready"
 	switch {

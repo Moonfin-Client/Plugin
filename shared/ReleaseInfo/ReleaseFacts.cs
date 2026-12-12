@@ -77,6 +77,9 @@ public sealed class ReleaseFacts
     public static bool FitsLookup(ReleaseInfoEntry entry, ReleaseLookup lookup) =>
         !entry.IsMovie || string.Equals(entry.Countries, lookup.CountryKey, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The entry the values are read from, so a report shows the same one.</summary>
+    public ReleaseInfoEntry? Entry => _entry;
+
     public static bool IsField(string? field) =>
         field != null && Array.Exists(Fields, f => string.Equals(f, field.Trim(), StringComparison.OrdinalIgnoreCase));
 
@@ -143,9 +146,9 @@ public sealed class ReleaseFacts
                 // Every aired series has a first date, so a missing one is unknown, not absent.
                 return entry.FirstAired == null ? null : (Since(entry.FirstAired), string.Empty);
             case SeasonLatest:
-                return (Since(LatestSeasonStart(entry)), string.Empty);
+                return Is(Season) ? OwnSeasonDays(entry, latest: true) : (Since(LatestSeasonStart(entry)), string.Empty);
             case SeasonNext:
-                return (Until(NextSeasonStart(entry)), string.Empty);
+                return Is(Season) ? OwnSeasonDays(entry, latest: false) : (Until(NextSeasonStart(entry)), string.Empty);
             case EpisodeLast:
                 return (Since(InThisSeason(entry.LastEpisode)?.AirDate), string.Empty);
             case EpisodeNext:
@@ -215,78 +218,62 @@ public sealed class ReleaseFacts
     }
 
     /// <summary>
-    /// When the newest season that has started began. For a season, its own start once it
-    /// has come. The latest episode counts too when it opened a season Seerr has no date for.
+    /// One start per numbered season: its own date, or, when Seerr has none for it yet, the
+    /// day of its first episode listed as last or next. Specials don't count.
     /// </summary>
-    private DateTime? LatestSeasonStart(ReleaseInfoEntry entry)
+    private static Dictionary<int, DateTime> SeasonStarts(ReleaseInfoEntry entry)
     {
-        if (Is(Season))
-        {
-            var own = OwnSeasonStart(entry);
-            return own != null && own <= _today ? own : null;
-        }
-
-        DateTime? latest = null;
+        var starts = new Dictionary<int, DateTime>();
         foreach (var season in entry.Seasons)
         {
-            if (season.AirDate != null && season.AirDate <= _today && (latest == null || season.AirDate > latest))
+            if (season.Number > 0 && season.AirDate != null)
             {
-                latest = season.AirDate;
+                starts[season.Number] = season.AirDate.Value;
             }
         }
 
-        // A first episode counts whether Seerr still lists it as next, on its premiere day,
-        // or has moved it to last.
         foreach (var episode in new[] { entry.LastEpisode, entry.NextEpisode })
         {
-            if (episode?.Episode == 1 && episode.AirDate != null && episode.AirDate <= _today && (latest == null || episode.AirDate > latest))
+            if (episode != null && episode.Season > 0 && episode.Episode == 1 && episode.AirDate != null && !starts.ContainsKey(episode.Season))
             {
-                latest = episode.AirDate;
+                starts[episode.Season] = episode.AirDate.Value;
             }
         }
 
-        return latest;
+        return starts;
     }
 
-    /// <summary>When the next season starts, if a date is known. For a season, its own start while it is still to come.</summary>
+    /// <summary>The newest season start that has come, for a series.</summary>
+    private DateTime? LatestSeasonStart(ReleaseInfoEntry entry)
+    {
+        var started = SeasonStarts(entry).Values.Where(d => d <= _today).ToList();
+        return started.Count == 0 ? null : started.Max();
+    }
+
+    /// <summary>The next season start still to come, for a series.</summary>
     private DateTime? NextSeasonStart(ReleaseInfoEntry entry)
     {
-        if (Is(Season))
-        {
-            var own = OwnSeasonStart(entry);
-            return own != null && own > _today ? own : null;
-        }
-
-        var upcoming = entry.Seasons
-            .Where(s => s.AirDate != null && s.AirDate > _today)
-            .Select(s => s.AirDate)
-            .ToList();
-        var next = entry.NextEpisode;
-        if (next?.Episode == 1 && next.AirDate != null && next.AirDate > _today)
-        {
-            upcoming.Add(next.AirDate);
-        }
-
+        var upcoming = SeasonStarts(entry).Values.Where(d => d > _today).ToList();
         return upcoming.Count == 0 ? null : upcoming.Min();
     }
 
-    private DateTime? OwnSeasonStart(ReleaseInfoEntry entry)
+    /// <summary>
+    /// A season's days since or until its start. Unknown while its start isn't known, since it
+    /// may still come at any time; absent when the start lies on the other side of today.
+    /// </summary>
+    private (int? Days, string Source)? OwnSeasonDays(ReleaseInfoEntry entry, bool latest)
     {
-        if (!_seasonNumber.HasValue)
+        if (!SeasonStarts(entry).TryGetValue(_seasonNumber!.Value, out var start))
         {
             return null;
         }
 
-        var season = entry.Seasons.FirstOrDefault(s => s.Number == _seasonNumber.Value);
-        if (season?.AirDate != null)
+        if (latest)
         {
-            return season.AirDate;
+            return (start <= _today ? Since(start) : null, string.Empty);
         }
 
-        // Seerr may not date a season yet while its first episode is listed, as next or as last.
-        var first = new[] { entry.NextEpisode, entry.LastEpisode }
-            .FirstOrDefault(e => e != null && e.Season == _seasonNumber.Value && e.Episode == 1 && e.AirDate != null);
-        return first?.AirDate;
+        return (start > _today ? Until(start) : null, string.Empty);
     }
 
     private int? Since(DateTime? date) => date == null ? null : (int)(_today - date.Value.Date).TotalDays;

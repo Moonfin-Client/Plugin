@@ -23,7 +23,28 @@ public class ReleaseInfoCacheService : FileBackedCacheService<ReleaseInfoEntry>
 
     public ReleaseInfoEntry? Get(string key) => EnsureLoaded().TryGetValue(key, out var entry) ? entry : null;
 
-    public void Set(string key, ReleaseInfoEntry entry) => EnsureLoaded()[key] = entry;
+    // 1 while entries haven't reached disk, so a failed write is tried again by the next save.
+    private int _dirty;
+
+    public void Set(string key, ReleaseInfoEntry entry)
+    {
+        EnsureLoaded()[key] = entry;
+        Volatile.Write(ref _dirty, 1);
+    }
+
+    /// <summary>Writes the entries when some haven't reached disk yet, keeping them marked when the write fails.</summary>
+    public async Task SaveAsync()
+    {
+        if (Interlocked.Exchange(ref _dirty, 0) == 0)
+        {
+            return;
+        }
+
+        if (!await TryFlushAsync().ConfigureAwait(false))
+        {
+            Volatile.Write(ref _dirty, 1);
+        }
+    }
 
     public int Count => EnsureLoaded().Count;
 }
@@ -154,6 +175,8 @@ public class ReleaseInfoService : IReleaseInfoHost
         foreach (var session in _seerr.FindAdminSessions().ToList())
         {
             var response = await _seerr.RequestWithSessionAsync(session, HttpMethod.Get, path, cancellationToken: cancellationToken).ConfigureAwait(false);
+            // The request helper turns a cancelled request into a 502; a cancelled run must stop instead.
+            cancellationToken.ThrowIfCancellationRequested();
             answer = new SeerrAnswer
             {
                 StatusCode = response.StatusCode,
@@ -172,7 +195,7 @@ public class ReleaseInfoService : IReleaseInfoHost
 
     public void Store(string key, ReleaseInfoEntry entry) => _cache.Set(key, entry);
 
-    public Task FlushAsync() => _cache.FlushAsync();
+    public Task FlushAsync() => _cache.SaveAsync();
 
     public void LogInfo(string message) => _logger.LogInformation("{Message}", message);
 

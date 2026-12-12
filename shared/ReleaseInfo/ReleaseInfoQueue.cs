@@ -189,19 +189,31 @@ public sealed class ReleaseInfoQueue
 
         var clock = Stopwatch.StartNew();
         var failures = 0;
+        // Ends the wait for the fetch lock and a request in flight when the budget runs out, so
+        // no request starts after it.
+        using var budgetSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budgetSource.CancelAfter(budget);
         try
         {
             for (var i = 0; i < stale.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (clock.Elapsed > budget)
+                FetchOutcome outcome;
+                try
+                {
+                    if (clock.Elapsed > budget)
+                    {
+                        throw new OperationCanceledException(budgetSource.Token);
+                    }
+
+                    outcome = await FetchOneAsync(stale[i], budgetSource.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
                     result.StoppedEarly = true;
                     _host.LogInfo($"Release info: stopped after {budget.TotalMinutes:0} minutes, {stale.Count - i} titles left for the next run");
                     break;
                 }
-
-                var outcome = await FetchOneAsync(stale[i], cancellationToken).ConfigureAwait(false);
                 if (outcome == FetchOutcome.Off)
                 {
                     result.StoppedEarly = true;
@@ -216,7 +228,11 @@ public sealed class ReleaseInfoQueue
                     break;
                 }
 
-                if (outcome == FetchOutcome.Failed)
+                if (outcome == FetchOutcome.Discarded)
+                {
+                    failures = 0;
+                }
+                else if (outcome == FetchOutcome.Failed)
                 {
                     result.Failed++;
                     if (++failures >= MaxConsecutiveFailures)
@@ -238,11 +254,9 @@ public sealed class ReleaseInfoQueue
         }
         finally
         {
-            // Also when the run is cancelled, so what it fetched survives a shutdown.
-            if (result.Stored > 0)
-            {
-                await _host.FlushAsync().ConfigureAwait(false);
-            }
+            // Also when the run is cancelled, so what it fetched survives a shutdown, and when it
+            // fetched nothing, so a save that failed earlier is tried again.
+            await _host.FlushAsync().ConfigureAwait(false);
         }
 
         return result;
@@ -288,6 +302,9 @@ public sealed class ReleaseInfoQueue
                             _host.LogWarning($"Release info: Seerr failed {failures} times in a row, pausing for {FailurePause.TotalMinutes:0} minutes");
                         }
 
+                        break;
+                    case FetchOutcome.Discarded:
+                        failures = 0;
                         break;
                     default:
                         failures = 0;
@@ -352,6 +369,9 @@ public sealed class ReleaseInfoQueue
         Failed,
         NoSession,
         Off,
+
+        /// <summary>Fetched, but not kept, since the admin's countries changed meanwhile.</summary>
+        Discarded,
     }
 
     /// <summary>One title, under a lock so the nightly run and the queue never fetch side by side.</summary>
@@ -398,11 +418,12 @@ public sealed class ReleaseInfoQueue
                 return FetchOutcome.NoSession;
             }
 
-            // Dates picked for countries the admin has since changed would replace data a newer
-            // fetch may already hold, so they are dropped and the title is asked again later.
-            if (!string.Equals(_host.Lookup.CountryKey, lookup.CountryKey, StringComparison.OrdinalIgnoreCase))
+            // A movie's dates picked for countries the admin has since changed would replace data
+            // a newer fetch may already hold, so they are dropped and the movie is asked again
+            // later. A series has no country, so its answer is kept.
+            if (mediaType == "movie" && !string.Equals(_host.Lookup.CountryKey, lookup.CountryKey, StringComparison.OrdinalIgnoreCase))
             {
-                return FetchOutcome.Stored;
+                return FetchOutcome.Discarded;
             }
 
             var previous = _host.Get(key);

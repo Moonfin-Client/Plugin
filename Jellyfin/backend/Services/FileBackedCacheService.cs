@@ -43,10 +43,13 @@ public abstract class FileBackedCacheService<TEntry>
         _cacheFilePath = Path.Combine(dataPath, cacheFileName);
     }
 
-    public async Task FlushAsync()
+    public async Task FlushAsync() => await TryFlushAsync().ConfigureAwait(false);
+
+    /// <summary>Writes the cache to disk. False when the write failed, so a caller can try again later.</summary>
+    public async Task<bool> TryFlushAsync()
     {
         var cache = _cache;
-        if (cache == null) return;
+        if (cache == null) return true;
 
         await _fileLock.WaitAsync().ConfigureAwait(false);
         try
@@ -54,10 +57,12 @@ public abstract class FileBackedCacheService<TEntry>
             await using var stream = File.Create(_cacheFilePath);
             await JsonSerializer.SerializeAsync(stream, cache, JsonOptions).ConfigureAwait(false);
             _logger.LogDebug("{CacheName} cache flushed to disk ({Count} entries)", _displayName, cache.Count);
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to flush {CacheName} cache to disk", _displayName);
+            return false;
         }
         finally
         {
