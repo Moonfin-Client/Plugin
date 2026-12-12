@@ -31,6 +31,14 @@ namespace Emby.Plugins.Moonfin.Api
         public int? Limit { get; set; }
     }
 
+    [Route("/Moonfin/Games/{LibraryId}/Favorites", "GET")]
+    [Authenticated]
+    public class GetFavoriteGamesRequest : IReturn<object>
+    {
+        public string LibraryId { get; set; } = string.Empty;
+        public int? Limit { get; set; }
+    }
+
     [Route("/Moonfin/Games/{LibraryId}/Games/{GameId}", "GET")]
     [Authenticated]
     public class GetGameDetailRequest : IReturn<object>

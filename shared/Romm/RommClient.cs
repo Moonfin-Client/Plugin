@@ -148,6 +148,54 @@ public sealed class RommClient
             range,
             cancellationToken);
 
+    /// <summary>
+    /// The rom ids the caller favorited. RomM sends the whole list beside a one-item page, so one
+    /// small request answers what a paged listing would take megabytes to.
+    /// </summary>
+    public async Task<IReadOnlyList<int>> FavoriteRomIdsAsync(CancellationToken cancellationToken)
+    {
+        using var document = await GetJsonAsync(
+            "/api/roms?favorite=true&with_rom_id_index=true&with_char_index=false&with_total=false&limit=1",
+            cancellationToken).ConfigureAwait(false);
+        var ids = RommParser.ParseRomIdIndex(document.RootElement);
+        if (ids != null)
+        {
+            return ids;
+        }
+
+        // A RomM without the index still lists the favorites; page their ids instead.
+        var all = new List<int>();
+        for (var page = 0; page < MaxPages; page++)
+        {
+            using var items = await GetJsonAsync(
+                $"/api/roms?favorite=true&with_files=false&order_by=id&order_dir=asc&limit={PageSize}&offset={page * PageSize}",
+                cancellationToken).ConfigureAwait(false);
+            // A page without an items array is a broken answer, not the end of the list: stopping
+            // there would cache a partial set as the user's favorites.
+            if (items.RootElement.ValueKind != JsonValueKind.Object ||
+                !items.RootElement.TryGetProperty("items", out var pageItems) ||
+                pageItems.ValueKind != JsonValueKind.Array)
+            {
+                throw new JsonException("RomM's favorite listing has no items array.");
+            }
+
+            foreach (var item in pageItems.EnumerateArray())
+            {
+                if (RommParser.Int(item, "id") is { } id)
+                {
+                    all.Add(id);
+                }
+            }
+
+            if (pageItems.GetArrayLength() < PageSize)
+            {
+                break;
+            }
+        }
+
+        return all;
+    }
+
     /// <summary>The caller disposes the response.</summary>
     public Task<HttpResponseMessage> SendFirmwareAsync(HttpMethod method, RommFile firmware, string? range, CancellationToken cancellationToken) =>
         SendAsync(
