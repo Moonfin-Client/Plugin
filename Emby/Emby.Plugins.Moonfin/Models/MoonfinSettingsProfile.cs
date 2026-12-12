@@ -89,6 +89,7 @@ namespace Emby.Plugins.Moonfin.Models
         [JsonPropertyName("seasonalDensity")] public string? SeasonalDensity { get; set; }
         [JsonPropertyName("seasonalFollower")] public bool? SeasonalFollower { get; set; }
         [JsonPropertyName("seasonalRowEnabled")] public bool? SeasonalRowEnabled { get; set; }
+        [JsonPropertyName("leavingSoonRowEnabled")] public bool? LeavingSoonRowEnabled { get; set; }
         /// <summary>"auto", an ISO alpha-2 code, or "other".</summary>
         [JsonPropertyName("seasonalRowCountry")] public string? SeasonalRowCountry { get; set; }
         /// <summary>Holiday ids the user switched off.</summary>

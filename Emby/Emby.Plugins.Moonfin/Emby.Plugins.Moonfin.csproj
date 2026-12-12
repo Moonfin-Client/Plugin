@@ -56,6 +56,7 @@
     <Compile Include="../../shared/Pin/*.cs" Link="Pin/%(Filename)%(Extension)" />
     <Compile Include="../../shared/Seasonal/*.cs" Link="Seasonal/%(Filename)%(Extension)" />
     <Compile Include="../../shared/Seerr/*.cs" Link="Seerr/%(Filename)%(Extension)" />
+    <Compile Include="../../shared/Reclaimerr/*.cs" Link="Reclaimerr/%(Filename)%(Extension)" />
     <Compile Include="../../shared/Tmdb/*.cs" Link="Tmdb/%(Filename)%(Extension)" />
     <Compile Include="../../shared/Anime/*.cs" Link="Anime/%(Filename)%(Extension)" />
     <Compile Include="../../shared/Romm/*.cs" Link="Romm/%(Filename)%(Extension)" />

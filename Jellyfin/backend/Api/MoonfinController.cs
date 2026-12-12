@@ -148,6 +148,7 @@ public class MoonfinController : ControllerBase
             RecordingOwnersSupported = config?.LiveTvRecordingOwners ?? true,
             ExtendedCompleteShowingsSupported = config?.LiveTvDetectIncompleteRecordings ?? true,
             RecommendationsSupported = config?.RecommendationsProviderEnabled ?? true,
+            LeavingSoonSupported = LeavingSoonService.Settings(config) != null,
             SmartSearchEnabled = config?.SmartSearchEnabled ?? false,
             CalendarAvailable = config?.SeerrEnabled == true
                 && !string.IsNullOrEmpty(config.GetEffectiveSeerrUrl())
@@ -1985,6 +1986,10 @@ public class MoonfinPingResponse
     /// </summary>
     [JsonPropertyName("recommendationsSupported")]
     public bool? RecommendationsSupported { get; set; }
+
+    /// <summary>True when the admin connected Reclaimerr, so clients can call /Moonfin/LeavingSoon.</summary>
+    [JsonPropertyName("leavingSoonSupported")]
+    public bool? LeavingSoonSupported { get; set; }
 
     /// <summary>
     /// True when the websocket relay for clients without TLS sockets, such as Roku, is on.

@@ -164,7 +164,7 @@ namespace Emby.Plugins.Moonfin.Api
         private static bool HasRatingOnly(BaseItem item) => item is Series || item is Season;
 
         /// <summary>The item's own age rating, else its series'. Episodes and seasons seldom have one.</summary>
-        private static string? RatingOf(BaseItem item)
+        internal static string? RatingOf(BaseItem item)
         {
             if (!string.IsNullOrWhiteSpace(item.OfficialRating))
             {

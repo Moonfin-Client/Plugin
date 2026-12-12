@@ -53,6 +53,24 @@ public class PluginConfiguration : BasePluginConfiguration, IGamesConfig
     /// </summary>
     public string? PublicServerUrl { get; set; }
 
+    /// <summary>Shows what Reclaimerr is about to remove as a Leaving Soon row, with a Keep action.</summary>
+    public bool ReclaimerrEnabled { get; set; } = false;
+
+    /// <summary>Reclaimerr server URL as this server reaches it, for example http://192.168.1.20:8000.</summary>
+    public string? ReclaimerrUrl { get; set; }
+
+    /// <summary>A Reclaimerr API token with the candidates:read and protections:manage scopes, plus delete_requests:create and delete_requests:read for delete requests. It stays on the server and is never logged.</summary>
+    public string? ReclaimerrApiKey { get; set; }
+
+    /// <summary>How many days Keep protects a title, from 1 to 3650.</summary>
+    public int ReclaimerrKeepDays { get; set; } = 30;
+
+    /// <summary>Keeps the Keep action to server admins.</summary>
+    public bool ReclaimerrKeepAdminsOnly { get; set; } = false;
+
+    /// <summary>Lets users ask Reclaimerr to delete a movie or series they can see. Off until an admin turns it on.</summary>
+    public bool ReclaimerrAllowDeleteRequests { get; set; } = false;
+
     /// <summary>
     /// Keeps the Sonarr and Radarr calendar to server admins.
     /// </summary>

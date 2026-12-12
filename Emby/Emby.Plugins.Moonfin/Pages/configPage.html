@@ -2725,6 +2725,57 @@
                         </div>
                     </div>
 
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle">Reclaimerr</h3>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label>
+                                <input type="checkbox" id="ReclaimerrEnabled" is="emby-checkbox" />
+                                <span>Enable Reclaimerr</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Show the titles <a href="https://github.com/jessielw/Reclaimerr" target="_blank">Reclaimerr</a>
+                                is about to remove in a Leaving Soon row, and let users keep them. Users only see titles they can already access.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="ReclaimerrUrl">Reclaimerr URL</label>
+                            <input type="url" id="ReclaimerrUrl" is="emby-input" placeholder="http://192.168.1.20:8000" />
+                            <div class="fieldDescription">The address the <em>Emby server</em> uses to reach Reclaimerr. Redirects are not followed.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="ReclaimerrApiKey">Reclaimerr API token</label>
+                            <input type="password" id="ReclaimerrApiKey" is="emby-input" placeholder="rcl_..." autocomplete="off" />
+                            <div class="fieldDescription">
+                                Create one in Reclaimerr under <strong>Settings &gt; Integrations</strong> with the
+                                <code>candidates:read</code> and <code>protections:manage</code> scopes. It never leaves this server.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="ReclaimerrKeepDays">Keep for days</label>
+                            <input type="number" id="ReclaimerrKeepDays" is="emby-input" min="1" max="3650" step="1" />
+                            <div class="fieldDescription">How long Keep protects a title, counted from when it is pressed.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label>
+                                <input type="checkbox" id="ReclaimerrKeepAdminsOnly" is="emby-checkbox" />
+                                <span>Only admins can keep titles</span>
+                            </label>
+                            <div class="fieldDescription">Everyone still sees the Leaving Soon row.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label>
+                                <input type="checkbox" id="ReclaimerrAllowDeleteRequests" is="emby-checkbox" />
+                                <span>Allow delete requests</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Users can ask for a movie or series they can see to be deleted. Reclaimerr files it under their own
+                                account for an admin to approve. Turning this on needs the <code>delete_requests:create</code> and
+                                <code>delete_requests:read</code> token scopes. Never grant <code>delete_requests:manage</code>, which lets
+                                the token approve deletions. A Keep can hold back a request's approval until the Keep ends.
+                            </div>
+                        </div>
+                    </div>
+
                     </section>
                     <section class="moonfinTabPanel" data-tab="games">
                     <div class="verticalSection">
