@@ -73,11 +73,13 @@ namespace Emby.Plugins.Moonfin.Services
             ["posterSize"] = new[] { "small", "medium", "large", "extraLarge" },
         };
 
-        private static readonly string[] LayoutFlagKeys = { "detailsBackdropEnabled", "detailExpandedTabs" };
+        private static readonly string[] LayoutFlagKeys = { "detailsBackdropEnabled", "detailExpandedTabs", "mediaBarRowPeek" };
         private static readonly string[] LayoutBlurKeys = { "detailsScreenBlur", "browsingBlur" };
         private static readonly Regex BlurTextRegex = new Regex("^[0-9]{1,2}\\z", RegexOptions.Compiled);
 
         private static readonly string[] Scrims = { "flat", "bottom", "start", "none" };
+        private static readonly string[] TreeAligns = { "topStart", "top", "topEnd", "start", "center", "end", "bottomStart", "bottom", "bottomEnd" };
+        private static readonly string[] BackdropImages = { "backdrop", "thumb", "banner" };
 
         // The blocks a theme can place on each screen, from the apps' catalogs. An app drops a tree with
         // a block it doesn't know, so a new block needs a newer app.
@@ -87,23 +89,22 @@ namespace Emby.Plugins.Moonfin.Services
                 new[] { "backdrop", "poster", "title", "info", "overview", "actions", "tracks", "facts", "episodes", "collection", "cast", "extras", "chapters", "collections", "similar", "reviews", "seerrFacts", "seerrTags", "streaming", "seerrCollection", "seerrRows" },
                 new[] { "overview", "actions", "tracks", "facts", "episodes", "collection", "cast", "extras", "chapters", "collections", "similar", "reviews", "seerrFacts", "seerrTags", "streaming", "seerrCollection", "seerrRows" },
                 new[] { "actions" },
-                new[] { ("backdrop", "scrim", Scrims) }),
+                new[] { ("backdrop", "scrim", Scrims), ("backdrop", "position", TreeAligns) }),
             new ScreenCatalog("person", "column",
                 new[] { "backdrop", "poster", "title", "info", "overview", "actions", "filmography", "appearances", "crew" },
                 new[] { "overview", "actions", "filmography", "appearances", "crew" },
                 Array.Empty<string>(),
-                new[] { ("backdrop", "scrim", Scrims) }),
+                new[] { ("backdrop", "scrim", Scrims), ("backdrop", "position", TreeAligns) }),
             new ScreenCatalog("mediaBar", "overlay",
                 new[] { "backdrop", "logo", "release", "info", "ratings", "overview", "buttons", "dots", "arrows" },
                 Array.Empty<string>(),
                 new[] { "logo" },
-                new[] { ("backdrop", "scrim", Scrims), ("dots", "style", new[] { "dots", "bars" }), ("arrows", "style", new[] { "edges", "pair" }) }),
+                new[] { ("backdrop", "scrim", Scrims), ("backdrop", "image", BackdropImages), ("backdrop", "position", TreeAligns), ("dots", "style", new[] { "dots", "bars" }), ("arrows", "style", new[] { "edges", "pair" }) }),
         };
 
         private static readonly string[] ContainerTypes = { "column", "row", "grid", "rail", "overlay" };
         private static readonly (string Key, string Owner)[] ContainerOnlyKeys = { ("columns", "grid"), ("itemWidth", "rail"), ("height", "overlay") };
         private static readonly string[] TreeGaps = { "none", "small", "medium", "large" };
-        private static readonly string[] TreeAligns = { "topStart", "top", "topEnd", "start", "center", "end", "bottomStart", "bottom", "bottomEnd" };
         private static readonly string[] TreeSurfaces = { "none", "card" };
         private const int TreeMaxDepth = 6;
         private const int TreeMaxChildren = 24;

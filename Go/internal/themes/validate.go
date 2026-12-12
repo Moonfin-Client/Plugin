@@ -68,7 +68,7 @@ var (
 		{"homeBackdropStyle", []string{"off", "fullScreen", "corner", "top"}},
 		{"posterSize", []string{"small", "medium", "large", "extraLarge"}},
 	}
-	layoutFlags = []string{"detailsBackdropEnabled", "detailExpandedTabs"}
+	layoutFlags = []string{"detailsBackdropEnabled", "detailExpandedTabs", "mediaBarRowPeek"}
 	layoutBlurs = []string{"detailsScreenBlur", "browsingBlur"}
 
 	scrims = []string{"flat", "bottom", "start", "none"}
@@ -81,13 +81,13 @@ var (
 			ids:       []string{"backdrop", "poster", "title", "info", "overview", "actions", "tracks", "facts", "episodes", "collection", "cast", "extras", "chapters", "collections", "similar", "reviews", "seerrFacts", "seerrTags", "streaming", "seerrCollection", "seerrRows"},
 			focusable: []string{"overview", "actions", "tracks", "facts", "episodes", "collection", "cast", "extras", "chapters", "collections", "similar", "reviews", "seerrFacts", "seerrTags", "streaming", "seerrCollection", "seerrRows"},
 			required:  []string{"actions"},
-			options:   []blockOption{{"backdrop", "scrim", scrims}},
+			options:   []blockOption{{"backdrop", "scrim", scrims}, {"backdrop", "position", treeAligns}},
 		},
 		{
 			name: "person", root: "column",
 			ids:       []string{"backdrop", "poster", "title", "info", "overview", "actions", "filmography", "appearances", "crew"},
 			focusable: []string{"overview", "actions", "filmography", "appearances", "crew"},
-			options:   []blockOption{{"backdrop", "scrim", scrims}},
+			options:   []blockOption{{"backdrop", "scrim", scrims}, {"backdrop", "position", treeAligns}},
 		},
 		{
 			name: "mediaBar", root: "overlay",
@@ -95,6 +95,8 @@ var (
 			required: []string{"logo"},
 			options: []blockOption{
 				{"backdrop", "scrim", scrims},
+				{"backdrop", "image", []string{"backdrop", "thumb", "banner"}},
+				{"backdrop", "position", treeAligns},
 				{"dots", "style", []string{"dots", "bars"}},
 				{"arrows", "style", []string{"edges", "pair"}},
 			},

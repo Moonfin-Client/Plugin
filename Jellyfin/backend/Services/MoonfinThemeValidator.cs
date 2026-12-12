@@ -79,13 +79,17 @@ public sealed class MoonfinThemeValidator
         ["posterSize"] = ["small", "medium", "large", "extraLarge"],
     };
 
-    private static readonly string[] LayoutFlagKeys = ["detailsBackdropEnabled", "detailExpandedTabs"];
+    private static readonly string[] LayoutFlagKeys = ["detailsBackdropEnabled", "detailExpandedTabs", "mediaBarRowPeek"];
 
     private static readonly string[] LayoutBlurKeys = ["detailsScreenBlur", "browsingBlur"];
 
     private static readonly Regex BlurTextRegex = new("^[0-9]{1,2}\\z", RegexOptions.Compiled);
 
     private static readonly string[] Scrims = ["flat", "bottom", "start", "none"];
+
+    private static readonly string[] TreeAligns = ["topStart", "top", "topEnd", "start", "center", "end", "bottomStart", "bottom", "bottomEnd"];
+
+    private static readonly string[] BackdropImages = ["backdrop", "thumb", "banner"];
 
     // The blocks a theme can place on each screen, from the apps' catalogs. An app drops a tree with
     // a block it doesn't know, so a new block needs a newer app.
@@ -97,21 +101,21 @@ public sealed class MoonfinThemeValidator
             ["backdrop", "poster", "title", "info", "overview", "actions", "tracks", "facts", "episodes", "collection", "cast", "extras", "chapters", "collections", "similar", "reviews", "seerrFacts", "seerrTags", "streaming", "seerrCollection", "seerrRows"],
             ["overview", "actions", "tracks", "facts", "episodes", "collection", "cast", "extras", "chapters", "collections", "similar", "reviews", "seerrFacts", "seerrTags", "streaming", "seerrCollection", "seerrRows"],
             ["actions"],
-            [("backdrop", "scrim", Scrims)]),
+            [("backdrop", "scrim", Scrims), ("backdrop", "position", TreeAligns)]),
         new(
             "person",
             "column",
             ["backdrop", "poster", "title", "info", "overview", "actions", "filmography", "appearances", "crew"],
             ["overview", "actions", "filmography", "appearances", "crew"],
             [],
-            [("backdrop", "scrim", Scrims)]),
+            [("backdrop", "scrim", Scrims), ("backdrop", "position", TreeAligns)]),
         new(
             "mediaBar",
             "overlay",
             ["backdrop", "logo", "release", "info", "ratings", "overview", "buttons", "dots", "arrows"],
             [],
             ["logo"],
-            [("backdrop", "scrim", Scrims), ("dots", "style", ["dots", "bars"]), ("arrows", "style", ["edges", "pair"])]),
+            [("backdrop", "scrim", Scrims), ("backdrop", "image", BackdropImages), ("backdrop", "position", TreeAligns), ("dots", "style", ["dots", "bars"]), ("arrows", "style", ["edges", "pair"])]),
     ];
 
     private static readonly string[] ContainerTypes = ["column", "row", "grid", "rail", "overlay"];
@@ -119,8 +123,6 @@ public sealed class MoonfinThemeValidator
     private static readonly (string Key, string Owner)[] ContainerOnlyKeys = [("columns", "grid"), ("itemWidth", "rail"), ("height", "overlay")];
 
     private static readonly string[] TreeGaps = ["none", "small", "medium", "large"];
-
-    private static readonly string[] TreeAligns = ["topStart", "top", "topEnd", "start", "center", "end", "bottomStart", "bottom", "bottomEnd"];
 
     private static readonly string[] TreeSurfaces = ["none", "card"];
 
