@@ -27,6 +27,11 @@ var (
 		{Type: "Audio", Codec: "ac3", Channels: 2, Language: "fra"},
 		{Type: "Audio", Codec: "aac", Channels: 2, Language: "und"},
 	}
+	untagged = []BadgeTrack{
+		{Type: "Audio", Codec: "aac", Channels: 2, Language: "eng"},
+		{Type: "Audio", Codec: "ac3", Channels: 2},
+		{Type: "Subtitle", Codec: "srt"},
+	}
 )
 
 func TestBadgePresetsReadTheTracks(t *testing.T) {
@@ -79,6 +84,12 @@ func TestBadgeConditions(t *testing.T) {
 		{"unread tracks never say none", cond("Audio.Language", "none", "is", "ger"), nil, false},
 		{"no video track for every", cond("Video.Codec", "every", "is", "h264"), []BadgeTrack{}, false},
 		{"the HDR type", cond("Video.VideoRangeType", "any", "is", "dovi"), atmos4K, true},
+		{"a track with no language is und", cond("Audio.Language", "any", "is", "und"), untagged, true},
+		{"a subtitle with no language is und", cond("Subtitle.Language", "any", "is", "und"), untagged, true},
+		{"no track is und fails on an untagged track", cond("Audio.Language", "none", "is", "und"), untagged, false},
+		{"a tagged track isn't und", cond("Audio.Language", "none", "is", "und"), atmos4K, true},
+		{"a tagged track keeps its language", cond("Audio.Language", "any", "is", "eng"), untagged, true},
+		{"untagged tracks aren't a language", cond("Audio.LanguageCount", "any", "is", "1"), untagged, true},
 	}
 	for _, c := range cases {
 		if got := conditionHolds(c.c, BadgeFile{Path: "/m/x.mkv", Tracks: c.tracks}); got != c.want {

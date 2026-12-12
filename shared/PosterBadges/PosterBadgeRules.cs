@@ -596,6 +596,7 @@ public static class PosterBadgeMatcher
             property = "Language";
         }
 
+        var isLanguage = string.Equals(property, "Language", StringComparison.OrdinalIgnoreCase);
         var values = new List<string?>();
 
         foreach (var track in tracks)
@@ -622,7 +623,16 @@ public static class PosterBadgeMatcher
                 value = info.GetValue(track);
             }
 
-            values.Add(value == null ? null : Convert.ToString(value, CultureInfo.InvariantCulture));
+            var text = value == null ? null : Convert.ToString(value, CultureInfo.InvariantCulture);
+
+            // Some files tag a track with no language as "und" and others leave it empty,
+            // so both read as "und".
+            if (isLanguage && string.IsNullOrWhiteSpace(text))
+            {
+                text = "und";
+            }
+
+            values.Add(text);
         }
 
         if (languageCount)

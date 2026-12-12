@@ -102,6 +102,28 @@ public class PosterBadgeConditionTests
     }
 
     [Fact]
+    public void AMissingLanguageReadsAsUnd()
+    {
+        var isUnd = When("Audio.Language", PosterBadgeMatcher.Is, "und");
+        var untagged = new Track { Type = TrackType.Audio };
+        Assert.True(Shows(isUnd, Film, untagged));
+        Assert.True(Shows(isUnd, Film, Audio(" ")));
+        Assert.True(Shows(isUnd, Film, Audio("und")));
+        Assert.True(Shows(When("Subtitle.Language", PosterBadgeMatcher.Is, "und"), Film, new Track { Type = TrackType.Subtitle }));
+        Assert.False(Shows(isUnd, Film, Audio("eng")));
+        Assert.True(Shows(When("Audio.Language", PosterBadgeMatcher.Is, "eng"), Film, Audio("eng"), untagged));
+    }
+
+    [Fact]
+    public void NoTrackIsUndFailsWhenOneHasNoLanguage()
+    {
+        var noneUnd = When("Audio.Language", PosterBadgeMatcher.Is, "und", PosterBadgeMatcher.None);
+        Assert.False(Shows(noneUnd, Film, Audio("eng"), new Track { Type = TrackType.Audio }));
+        Assert.False(Shows(noneUnd, Film, Audio("eng"), Audio("und")));
+        Assert.True(Shows(noneUnd, Film, Audio("eng"), Audio("fre")));
+    }
+
+    [Fact]
     public void TheVersionFollowsEveryEditAndOnlyEdits()
     {
         List<PosterBadgeRule> Rules(string value) => new()

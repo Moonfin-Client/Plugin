@@ -336,6 +336,7 @@ func conditionValues(field string, file BadgeFile) ([]string, bool) {
 	if languageCount {
 		property = "Language"
 	}
+	isLanguage := strings.EqualFold(property, "Language")
 	values := []string{}
 	for _, t := range tracks {
 		if !strings.EqualFold(t.Type, trackType) {
@@ -346,6 +347,11 @@ func conditionValues(field string, file BadgeFile) ([]string, bool) {
 			var known bool
 			if v, known = t.property(property); !known {
 				return nil, false
+			}
+			// Some files tag a track with no language as "und" and others leave
+			// it empty, so both read as "und".
+			if isLanguage && strings.TrimSpace(v) == "" {
+				v = "und"
 			}
 		}
 		values = append(values, v)
