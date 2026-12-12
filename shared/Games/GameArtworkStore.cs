@@ -18,6 +18,8 @@ internal sealed class GameArtworkStore
     // starves the fallbacks and turns artwork that does exist into a terminal Missing. A listing alias
     // is probed after every original, outside those ten.
     private const int MaxTotalProbesPerRequest = RdbService.MaxSiblingArtworkNamesPerRequest + 4;
+    private const int MaxLinkHops = 4;
+    private const int MaxLinkBytes = 1024;
     private static readonly TimeSpan MissTtl = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(6);
 
@@ -35,12 +37,12 @@ internal sealed class GameArtworkStore
     // Ceiling on a single artwork response body, mirroring GamesService.MaxExtractedRomBytes and
     // GamesController.MaxDatUploadBytes: an explicit, documented limit rather than HttpClient's
     // ~2 GB default response buffer. ProbeTimeout bounds how long a *stalled* upstream can hold a
-    // request, not how many bytes a *fast* one can push: thumbnails.libretro.com is remote,
-    // third-party, and reachable through a configurable mirror, so a compromised or misconfigured
-    // origin could otherwise stream hundreds of megabytes into the large object heap well inside
-    // six seconds, once per candidate name per request. Real libretro boxarts/snaps/titles are
-    // tens to a few hundred KB; the largest in the set are a couple of MB, so this is generous for
-    // genuine art while bounding worst-case memory and disk per probe.
+    // request, not how many bytes a *fast* one can push: libretro's thumbnail sets are remote and
+    // third-party, so a compromised or misconfigured origin could otherwise stream hundreds of
+    // megabytes into the large object heap well inside six seconds, once per candidate name per
+    // request. Real libretro boxarts/snaps/titles are tens to a few hundred KB and the largest in
+    // the set are a couple of MB, so this is generous for genuine art while bounding worst-case
+    // memory and disk per probe.
     internal const long MaxArtworkBytes = 16L * 1024 * 1024;
 
     private readonly IHttpClientFactory _httpClientFactory;
@@ -408,26 +410,43 @@ internal sealed class GameArtworkStore
             client.MaxResponseContentBufferSize = _maxArtworkBytes;
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Moonfin/1.0");
 
-            using var response = await client
-                .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, downloadCts.Token)
-                .ConfigureAwait(false);
-            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            var followLinks = url.StartsWith(ThumbnailRoot, StringComparison.Ordinal);
+            for (var hops = 0; ; hops++)
             {
-                AddMiss(cacheKey, missEpoch);
-                return GameArtworkLookupResult.Missing();
-            }
+                using var response = await client
+                    .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, downloadCts.Token)
+                    .ConfigureAwait(false);
+                if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    AddMiss(cacheKey, missEpoch);
+                    return GameArtworkLookupResult.Missing();
+                }
 
-            if (!response.IsSuccessStatusCode)
-            {
-                return GameArtworkLookupResult.TransientFailure(RetryDelayFor(response));
-            }
+                if (!response.IsSuccessStatusCode)
+                {
+                    return GameArtworkLookupResult.TransientFailure(RetryDelayFor(response));
+                }
 
-            if (response.Content.Headers.ContentLength > _maxArtworkBytes)
-            {
-                return OversizedArtwork(kind, name, response.Content.Headers.ContentLength);
-            }
+                if (response.Content.Headers.ContentLength > _maxArtworkBytes)
+                {
+                    return OversizedArtwork(kind, name, response.Content.Headers.ContentLength);
+                }
 
-            return await SaveArtworkAsync(response, kind, name, localPath, downloadCts.Token).ConfigureAwait(false);
+                var (result, link) = await SaveArtworkAsync(response, kind, name, localPath, followLinks, downloadCts.Token)
+                    .ConfigureAwait(false);
+                if (link == null)
+                {
+                    return result!;
+                }
+
+                if (hops == MaxLinkHops)
+                {
+                    AddMiss(cacheKey, missEpoch);
+                    return GameArtworkLookupResult.Missing();
+                }
+
+                url = url[..(url.LastIndexOf('/') + 1)] + Uri.EscapeDataString(link);
+            }
         }
         catch (Exception ex)
         {
@@ -438,13 +457,15 @@ internal sealed class GameArtworkStore
 
     /// <summary>
     /// Streams the response body to a per-attempt temp file and atomically promotes it to
-    /// <paramref name="localPath"/>, rejecting anything past the size cap.
+    /// <paramref name="localPath"/>, rejecting anything past the size cap. A libretro symlink comes
+    /// back as its target name instead, with nothing saved.
     /// </summary>
-    private async Task<GameArtworkLookupResult> SaveArtworkAsync(
+    private async Task<(GameArtworkLookupResult? Result, string? Link)> SaveArtworkAsync(
         HttpResponseMessage response,
         GameThumbService.ThumbKind kind,
         string name,
         string localPath,
+        bool followLinks,
         CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(_cacheDir);
@@ -460,12 +481,17 @@ internal sealed class GameArtworkStore
             var written = await CopyCappedAsync(response, temp, cancellationToken).ConfigureAwait(false);
             if (written < 0)
             {
-                return OversizedArtwork(kind, name, null);
+                return (OversizedArtwork(kind, name, null), null);
+            }
+
+            if (followLinks && written <= MaxLinkBytes && ReadLinkTarget(File.ReadAllBytes(temp)) is { } link)
+            {
+                return (null, link);
             }
 
             GamesCompat.MoveOverwrite(temp, localPath);
             promoted = true;
-            return GameArtworkLookupResult.Found(localPath);
+            return (GameArtworkLookupResult.Found(localPath), null);
         }
         finally
         {
@@ -543,7 +569,7 @@ internal sealed class GameArtworkStore
         }
     }
 
-    private static TimeSpan? RetryDelayFor(HttpResponseMessage response)
+    internal static TimeSpan? RetryDelayFor(HttpResponseMessage response)
     {
         var retryAfter = response.Headers.RetryAfter;
         if (retryAfter?.Delta is { } delta && delta > TimeSpan.Zero)
@@ -589,13 +615,41 @@ internal sealed class GameArtworkStore
         }
     }
 
-    private const string ThumbnailHost = "https://thumbnails.libretro.com/";
+    // thumbnails.libretro.com went empty in late 2026, so art comes from its git repos instead.
+    private const string ThumbnailRoot = "https://raw.githubusercontent.com/libretro-thumbnails/";
+    private const string ListingRoot = "https://api.github.com/repos/libretro-thumbnails/";
+
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+
+    private static string Repo(string platform) => Uri.EscapeDataString(platform.Replace(' ', '_'));
 
     private static string BuildUrl(string platform, GameThumbService.ThumbKind kind, string name) =>
-        BuildListingUrl(platform, kind) + Uri.EscapeDataString(name) + ".png";
+        ThumbnailRoot + Repo(platform) + "/master/" + FolderFor(kind) + "/" + Uri.EscapeDataString(name) + ".png";
 
     internal static string BuildListingUrl(string platform, GameThumbService.ThumbKind kind) =>
-        ThumbnailHost + Uri.EscapeDataString(platform) + "/" + FolderFor(kind) + "/";
+        ListingRoot + Repo(platform) + "/git/trees/master:" + FolderFor(kind);
+
+    internal static bool IsPngName(string name) =>
+        name.Length > 4 && name.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
+
+    // raw.githubusercontent.com answers a git symlink with the name it points to, always a file in
+    // the same folder, so only a single-line .png name with no path in it counts as a link.
+    internal static string? ReadLinkTarget(byte[] body)
+    {
+        string text;
+        try
+        {
+            text = StrictUtf8.GetString(body);
+        }
+        catch (DecoderFallbackException)
+        {
+            return null;
+        }
+
+        return IsPngName(text) && !text.Contains('/') && !text.Contains('\\') && !text.Any(char.IsControl)
+            ? text
+            : null;
+    }
 
     internal static string FolderFor(GameThumbService.ThumbKind kind) => kind switch
     {

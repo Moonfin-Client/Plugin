@@ -3,7 +3,6 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 
 namespace Moonfin.Games;
@@ -92,10 +91,9 @@ internal sealed class ThumbnailListingStore
     // After this many failed fetches in a row a listing stops holding games back from Missing.
     // Fetching still retries on the backoff, so a provider that recovers is picked up later.
     private const int MaxPendingFetchFailures = 3;
-    private static readonly Regex HrefPattern = new(
-        "href\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-        TimeSpan.FromSeconds(10));
+
+    // GitHub's reset is never more than an hour away, so a later one isn't trusted.
+    private static readonly TimeSpan MaxRateLimitWait = TimeSpan.FromHours(1);
 
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger _logger;
@@ -166,9 +164,10 @@ internal sealed class ThumbnailListingStore
     {
         ThumbnailListing? fetched = null;
         var notFound = false;
+        DateTime? rateLimitedUntil = null;
         try
         {
-            (fetched, notFound) = await DownloadAsync(entry, kind).ConfigureAwait(false);
+            (fetched, notFound, rateLimitedUntil) = await DownloadAsync(entry, kind).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -192,8 +191,14 @@ internal sealed class ThumbnailListingStore
             }
             else if (current)
             {
-                entry.RetryAfterUtc = DateTime.UtcNow + FetchRetryBackoffForTests;
-                entry.FailedFetches++;
+                // GitHub allows 60 listing calls an hour without a token. Waiting that out isn't a
+                // failure, so it never lets games fall through to Missing early.
+                var retryAfter = DateTime.UtcNow + FetchRetryBackoffForTests;
+                entry.RetryAfterUtc = rateLimitedUntil > retryAfter ? rateLimitedUntil.Value : retryAfter;
+                if (rateLimitedUntil == null)
+                {
+                    entry.FailedFetches++;
+                }
             }
         }
 
@@ -208,7 +213,7 @@ internal sealed class ThumbnailListingStore
         }
     }
 
-    private async Task<(ThumbnailListing? Listing, bool NotFound)> DownloadAsync(Entry entry, GameThumbService.ThumbKind kind)
+    private async Task<(ThumbnailListing? Listing, bool NotFound, DateTime? RateLimitedUntil)> DownloadAsync(Entry entry, GameThumbService.ThumbKind kind)
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var client = _httpClientFactory.CreateClient();
@@ -220,12 +225,12 @@ internal sealed class ThumbnailListingStore
             .ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            return (null, true);
+            return (null, true, null);
         }
 
         if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentLength > MaxListingBytes)
         {
-            return (null, false);
+            return (null, false, RateLimitedUntil(response));
         }
 
         using var body = new MemoryStream();
@@ -238,53 +243,73 @@ internal sealed class ThumbnailListingStore
             {
                 if (body.Length + read > MaxListingBytes)
                 {
-                    return (null, false);
+                    return (null, false, null);
                 }
 
                 body.Write(buffer, 0, read);
             }
         }
 
-        var names = ParseComplete(Encoding.UTF8.GetString(body.GetBuffer(), 0, (int)body.Length));
-        return (names == null ? null : new ThumbnailListing(names), false);
+        var names = ParseTree(body.GetBuffer().AsMemory(0, (int)body.Length));
+        return (names == null ? null : new ThumbnailListing(names), false, null);
     }
 
-    /// <summary>The listed names, or null when the page is cut short or is not a directory listing.</summary>
-    internal static List<string>? ParseComplete(string html)
+    /// <summary>The .png names in one folder of a GitHub tree response, or null when it's cut short or isn't a tree.</summary>
+    internal static List<string>? ParseTree(ReadOnlyMemory<byte> json)
     {
-        if (html.IndexOf("</html>", StringComparison.OrdinalIgnoreCase) < 0)
-        {
-            return null;
-        }
-
-        var names = new List<string>();
-        var hasParentDirectory = false;
         try
         {
-            foreach (Match match in HrefPattern.Matches(html))
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("tree", out var tree) || tree.ValueKind != JsonValueKind.Array
+                || root.TryGetProperty("truncated", out var truncated) && truncated.ValueKind == JsonValueKind.True)
             {
-                var href = match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value;
-                hasParentDirectory |= href == "../";
-                if (href.Contains('/') || !href.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
+                return null;
+            }
 
-                var name = Uri.UnescapeDataString(WebUtility.HtmlDecode(href))[..^4];
-                if (name.Length > 0 && !name.Contains('\n') && !name.Contains('\r'))
+            var names = new List<string>();
+            foreach (var item in tree.EnumerateArray())
+            {
+                // Symlinks are blobs too, and the download follows them.
+                if (item.ValueKind == JsonValueKind.Object
+                    && item.TryGetProperty("type", out var type) && type.ValueEquals("blob")
+                    && item.TryGetProperty("path", out var path) && path.GetString() is { } file
+                    && GameArtworkStore.IsPngName(file) && !file.Contains('\n') && !file.Contains('\r'))
                 {
-                    names.Add(name);
+                    names.Add(file[..^4]);
                 }
             }
+
+            return names;
         }
-        catch (RegexMatchTimeoutException)
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    internal static DateTime? RateLimitedUntil(HttpResponseMessage response)
+    {
+        if (response.StatusCode != HttpStatusCode.Forbidden && response.StatusCode != HttpStatusCode.TooManyRequests)
         {
             return null;
         }
 
-        // An empty autoindex still has its parent-directory link. Without that marker or any
-        // image links, a complete HTML response could just be an error page served with HTTP 200.
-        return names.Count > 0 || hasParentDirectory ? names : null;
+        DateTime? until = null;
+        if (GameArtworkStore.RetryDelayFor(response) is { } delay)
+        {
+            until = DateTime.UtcNow + delay;
+        }
+        else if (response.Headers.TryGetValues("x-ratelimit-remaining", out var remaining) && remaining.FirstOrDefault() == "0"
+            && response.Headers.TryGetValues("x-ratelimit-reset", out var reset)
+            && long.TryParse(reset.FirstOrDefault(), out var epoch))
+        {
+            until = DateTimeOffset.FromUnixTimeSeconds(epoch).UtcDateTime;
+        }
+
+        var latest = DateTime.UtcNow + MaxRateLimitWait;
+        return until > latest ? latest : until;
     }
 
     private ThumbnailListing? LoadStored(string platform, string folder)

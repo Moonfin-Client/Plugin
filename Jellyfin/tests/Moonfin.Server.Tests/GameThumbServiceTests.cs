@@ -421,7 +421,7 @@ public class GameThumbServiceTests : IDisposable
     // normalization FakeHttpMessageHandler observes, or comparisons silently mismatch.
     private static string ThumbUrl(string thumbName)
     {
-        var raw = "https://thumbnails.libretro.com/" + Uri.EscapeDataString(Platform) + "/Named_Boxarts/" + Uri.EscapeDataString(thumbName) + ".png";
+        var raw = "https://raw.githubusercontent.com/libretro-thumbnails/Sega_-_Master_System_-_Mark_III/master/Named_Boxarts/" + Uri.EscapeDataString(thumbName) + ".png";
         return new Uri(raw).ToString();
     }
 
@@ -433,8 +433,8 @@ public class GameThumbServiceTests : IDisposable
         }
     }
 
-    // Stands in for thumbnails.libretro.com. Throws on any unregistered URL so a test with a
-    // bounded request count fails loudly instead of silently 404ing.
+    // Stands in for GitHub. Throws on any unregistered URL so a test with a bounded request count
+    // fails loudly instead of silently 404ing.
     private sealed class FakeHttpMessageHandler : HttpMessageHandler
     {
         private readonly Dictionary<string, (HttpStatusCode Status, byte[]? Body, TimeSpan? RetryAfter)> _responses = new(StringComparer.Ordinal);

@@ -18,7 +18,8 @@ public sealed partial class GameArtworkReconciliationService
     // v3 repairs false terminal misses caused by RDB and thumbnail alternate-title separators;
     // v4 reopens misses recorded while a stale RDB lookup cache withheld candidate names.
     // v5 reopens Game Boy Color misses that were only looked up in the Game Boy set.
-    private const string ProviderVersion = "libretro-thumbnails-v5";
+    // v6 reopens every miss recorded while thumbnails.libretro.com served an empty folder.
+    private const string ProviderVersion = "libretro-thumbnails-v6";
     private static readonly GameThumbService.ThumbKind[] ArtworkKinds =
     [
         GameThumbService.ThumbKind.Boxart,

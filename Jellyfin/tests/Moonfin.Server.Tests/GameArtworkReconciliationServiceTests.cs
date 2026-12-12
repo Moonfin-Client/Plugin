@@ -515,7 +515,8 @@ public sealed class GameArtworkReconciliationServiceTests : IDisposable
         Assert.Equal(ArtworkCatalogState.Pending, (await catalog.GetAsync(reopened.Key))?.State);
     }
 
-    private const string PreviousProviderVersion = "libretro-thumbnails-v3";
+    // The version every miss recorded during the thumbnails.libretro.com outage carries.
+    private const string PreviousProviderVersion = "libretro-thumbnails-v5";
 
     // The service's own constant, so tests that mean "the current version" cannot drift from it.
     private static readonly string CurrentProviderVersion = (string)typeof(GameArtworkReconciliationService)

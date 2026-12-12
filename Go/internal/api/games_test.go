@@ -421,7 +421,7 @@ func TestGameArtComesFromLibretroOnce(t *testing.T) {
 	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 32)...)
 	thumbs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
-		if r.URL.Path == "/Nintendo - Super Nintendo Entertainment System/Named_Boxarts/Super Mario World (USA).png" {
+		if r.URL.Path == "/Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Super Mario World (USA).png" {
 			w.Write(png)
 			return
 		}

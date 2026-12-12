@@ -364,6 +364,269 @@ public class GameArtworkStoreTests : IDisposable
         return records;
     }
 
+    // ---- GitHub symlinks: raw.githubusercontent.com answers one with its target's name -------
+
+    private static readonly byte[] PngBytes = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+
+    private static Func<HttpResponseMessage> Link(string target) =>
+        () => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.UTF8.GetBytes(target)) };
+
+    private static Func<HttpResponseMessage> Png() =>
+        () => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(PngBytes) };
+
+    private static Func<HttpResponseMessage> Status(HttpStatusCode status) =>
+        () => new HttpResponseMessage(status) { Content = new ByteArrayContent([]) };
+
+    [Fact]
+    public async Task Symlink_IsFollowedAndTheTargetIsCachedUnderTheRequestedName()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.SetResponse(ThumbUrl(RomFileName), Link("Great Golf (Japan).png"));
+        handler.SetResponse(ThumbUrl(Platform, "Great Golf (Japan)"), Png());
+        var store = CreateStore(handler);
+
+        var result = await LookupAsync(store);
+
+        Assert.Equal(GameArtworkLookupOutcome.Found, result.Outcome);
+        Assert.Equal(PngBytes, File.ReadAllBytes(result.Path!));
+        Assert.Equal(new[] { ThumbUrl(RomFileName), ThumbUrl(Platform, "Great Golf (Japan)") }, handler.Requested);
+        Assert.Single(Directory.GetFiles(_root, "*.png"));
+
+        var again = await LookupAsync(store);
+        Assert.Equal(result.Path, again.Path);
+        Assert.Equal(2, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task Symlink_ChainsAreFollowedAndOddCharactersAreEscaped()
+    {
+        const string second = "Asuka 120% Excellent #1 (Japan, Asia).png";
+        const string third = "Ghouls'n Ghosts (World) (En,Ja) (Rev A) [b] & more....png";
+        var handler = new FakeHttpMessageHandler();
+        handler.SetResponse(ThumbUrl(RomFileName), Link(second));
+        handler.SetResponse(ThumbUrl(Platform, second[..^4]), Link(third));
+        handler.SetResponse(ThumbUrl(Platform, third[..^4]), Png());
+        var store = CreateStore(handler);
+
+        var result = await LookupAsync(store);
+
+        Assert.Equal(GameArtworkLookupOutcome.Found, result.Outcome);
+        Assert.Equal(PngBytes, File.ReadAllBytes(result.Path!));
+        Assert.Equal(3, handler.RequestCount);
+        Assert.Contains("120%25", handler.Requested[1]);
+        Assert.Contains("%23", handler.Requested[1]);
+    }
+
+    [Fact]
+    public async Task Symlink_LoopStopsAfterFourHopsAsAMissAndIsNotRetriedRightAway()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.SetResponse(ThumbUrl(RomFileName), Link("Loop B.png"));
+        handler.SetResponse(ThumbUrl(Platform, "Loop B"), Link("Great Golf.png"));
+        var store = CreateStore(handler);
+
+        var result = await LookupAsync(store);
+
+        Assert.Equal(GameArtworkLookupOutcome.Missing, result.Outcome);
+        Assert.Equal(5, handler.RequestCount);
+        AssertNothingCached();
+
+        await LookupAsync(store);
+        Assert.Equal(5, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task Symlink_ThatDanglesIsAMiss()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.SetResponse(ThumbUrl(RomFileName), Link("Deleted (USA).png"));
+        handler.SetResponse(ThumbUrl(Platform, "Deleted (USA)"), Status(HttpStatusCode.NotFound));
+        var store = CreateStore(handler);
+
+        Assert.Equal(GameArtworkLookupOutcome.Missing, (await LookupAsync(store)).Outcome);
+        AssertNothingCached();
+        await LookupAsync(store);
+        Assert.Equal(2, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task Symlink_WhoseTargetFailsIsRetriedNotMissing()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.SetResponse(ThumbUrl(RomFileName), Link("Busy (USA).png"));
+        handler.SetResponse(ThumbUrl(Platform, "Busy (USA)"), Status(HttpStatusCode.ServiceUnavailable));
+        var store = CreateStore(handler);
+
+        Assert.Equal(GameArtworkLookupOutcome.TransientFailure, (await LookupAsync(store)).Outcome);
+        AssertNothingCached();
+        await LookupAsync(store);
+        Assert.Equal(4, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task Symlink_WithAPathInItIsNeverFollowed()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.SetResponse(ThumbUrl(RomFileName), Link("../Named_Snaps/Great Golf.png"));
+        var store = CreateStore(handler);
+
+        await LookupAsync(store);
+
+        Assert.Equal(new[] { ThumbUrl(RomFileName) }, handler.Requested);
+    }
+
+    [Fact]
+    public async Task Symlink_FromRommIsNotFollowed()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.SetResponse(RommCoverUrl, Link("Other Cover.png"));
+        var store = CreateStore(handler);
+
+        var result = await LookupRommAsync(store);
+
+        Assert.Equal(GameArtworkLookupOutcome.Found, result.Outcome);
+        Assert.Equal(new[] { RommCoverUrl }, handler.Requested);
+    }
+
+    [Theory]
+    [InlineData("Super Mario World (USA).png", true)]
+    [InlineData("Pokémon - Blue Version (USA, Europe) (SGB Enhanced).png", true)]
+    [InlineData("Shin Megami Tensei if... (Japan).png", true)]
+    [InlineData("Upper.PNG", true)]
+    [InlineData("x.png", true)]
+    [InlineData(".png", false)]
+    [InlineData("", false)]
+    [InlineData("Trailing newline.png\n", false)]
+    [InlineData("../up.png", false)]
+    [InlineData("a\\b.png", false)]
+    [InlineData("Not an image.jpg", false)]
+    public void ReadLinkTarget_AcceptsOnlyASameFolderPngName(string body, bool isLink)
+    {
+        var target = GameArtworkStore.ReadLinkTarget(Encoding.UTF8.GetBytes(body));
+
+        Assert.Equal(isLink ? body : null, target);
+    }
+
+    [Fact]
+    public void ReadLinkTarget_RejectsImagesAndBadUtf8()
+    {
+        Assert.Null(GameArtworkStore.ReadLinkTarget(PngBytes));
+        Assert.Null(GameArtworkStore.ReadLinkTarget([0xFF, 0xFE, (byte)'.', (byte)'p', (byte)'n', (byte)'g']));
+    }
+
+    [Theory]
+    [InlineData(1024, true)]
+    [InlineData(1025, false)]
+    public async Task Symlink_OnlyABodyUpToAKilobyteIsALink(int length, bool followed)
+    {
+        var target = new string('a', length - 4) + ".png";
+        var handler = new FakeHttpMessageHandler();
+        handler.SetResponse(ThumbUrl(RomFileName), Link(target));
+        handler.SetResponse(ThumbUrl(Platform, target[..^4]), Png());
+        var store = CreateStore(handler);
+
+        Assert.Equal(GameArtworkLookupOutcome.Found, (await LookupAsync(store)).Outcome);
+        Assert.Equal(followed ? 2 : 1, handler.RequestCount);
+    }
+
+    // ---- GitHub rate limits on the listing API -------------------------------------------------
+
+    private static Func<HttpResponseMessage> RateLimited(DateTimeOffset reset, HttpStatusCode status = HttpStatusCode.Forbidden) =>
+        () =>
+        {
+            var response = new HttpResponseMessage(status) { Content = new StringContent("{\"message\":\"API rate limit exceeded\"}") };
+            response.Headers.Add("x-ratelimit-remaining", "0");
+            response.Headers.Add("x-ratelimit-reset", reset.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return response;
+        };
+
+    [Fact]
+    public async Task ListingStore_RateLimitIsNotCountedAsAFailure()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.SetResponse(ListingUrl, RateLimited(DateTimeOffset.UtcNow.AddSeconds(-1)));
+        var listings = NewListingStore(handler, _root);
+        listings.FetchRetryBackoffForTests = TimeSpan.Zero;
+
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Equal(ListingState.Unavailable, listings.Get(Platform, GameThumbService.ThumbKind.Boxart).State);
+            await InFlight(listings);
+        }
+
+        var after = listings.Get(Platform, GameThumbService.ThumbKind.Boxart).State;
+        await InFlight(listings);
+        Assert.Equal(ListingState.Unavailable, after);
+        Assert.Equal(6, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task ListingStore_RateLimitWaitsForTheReset()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.SetResponse(ListingUrl, RateLimited(DateTimeOffset.UtcNow.AddMinutes(30)));
+        var listings = NewListingStore(handler, _root);
+        listings.FetchRetryBackoffForTests = TimeSpan.Zero;
+
+        listings.Get(Platform, GameThumbService.ThumbKind.Boxart);
+        await InFlight(listings);
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(ListingState.Unavailable, listings.Get(Platform, GameThumbService.ThumbKind.Boxart).State);
+            await InFlight(listings);
+        }
+
+        Assert.Equal(1, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task ListingStore_ForbiddenWithoutRateLimitHeadersStillCountsAsAFailure()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.SetResponse(ListingUrl, Status(HttpStatusCode.Forbidden));
+        var listings = NewListingStore(handler, _root);
+        listings.FetchRetryBackoffForTests = TimeSpan.Zero;
+
+        for (var i = 0; i < 3; i++)
+        {
+            listings.Get(Platform, GameThumbService.ThumbKind.Boxart);
+            await InFlight(listings);
+        }
+
+        Assert.Equal(ListingState.Absent, listings.Get(Platform, GameThumbService.ThumbKind.Boxart).State);
+    }
+
+    [Fact]
+    public void RateLimitedUntil_ReadsGitHubsHeadersAndCapsTheWait()
+    {
+        var reset = DateTimeOffset.UtcNow.AddMinutes(20);
+        var until = ThumbnailListingStore.RateLimitedUntil(RateLimited(reset)());
+        Assert.Equal(reset.ToUnixTimeSeconds(), new DateTimeOffset(until!.Value).ToUnixTimeSeconds());
+
+        var tooMany = ThumbnailListingStore.RateLimitedUntil(RateLimited(reset, HttpStatusCode.TooManyRequests)());
+        Assert.NotNull(tooMany);
+
+        var farAway = ThumbnailListingStore.RateLimitedUntil(RateLimited(DateTimeOffset.UtcNow.AddDays(3))());
+        Assert.InRange(farAway!.Value, DateTime.UtcNow.AddMinutes(59), DateTime.UtcNow.AddMinutes(61));
+
+        var retryAfter = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+        retryAfter.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(90));
+        Assert.InRange(ThumbnailListingStore.RateLimitedUntil(retryAfter)!.Value, DateTime.UtcNow.AddSeconds(85), DateTime.UtcNow.AddSeconds(95));
+
+        var stillHasCalls = RateLimited(reset)();
+        stillHasCalls.Headers.Remove("x-ratelimit-remaining");
+        stillHasCalls.Headers.Add("x-ratelimit-remaining", "12");
+        Assert.Null(ThumbnailListingStore.RateLimitedUntil(stillHasCalls));
+
+        var garbage = new HttpResponseMessage(HttpStatusCode.Forbidden);
+        garbage.Headers.Add("x-ratelimit-remaining", "0");
+        garbage.Headers.Add("x-ratelimit-reset", "soon");
+        Assert.Null(ThumbnailListingStore.RateLimitedUntil(garbage));
+
+        Assert.Null(ThumbnailListingStore.RateLimitedUntil(new HttpResponseMessage(HttpStatusCode.InternalServerError)));
+        Assert.Null(ThumbnailListingStore.RateLimitedUntil(new HttpResponseMessage(HttpStatusCode.Forbidden)));
+    }
+
     // ---- Provider listing: spelling discovery for checksum-identified games -------------------
 
     private const string DriftedRdbName = "Ariel - The Little Mermaid (USA, Europe)";
@@ -426,7 +689,7 @@ public class GameArtworkStoreTests : IDisposable
         var store = CreateRdbBackedStore(handler, [(DriftedRdbName, Crc32(CrcRomBytes))], "Unmatched Dump 01.sms", CrcRomBytes);
         await PrimeListingAsync(store);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        handler.SetResponse(ListingUrl, HttpStatusCode.OK, Html(ListingHtml([ListedName])));
+        handler.SetResponse(ListingUrl, HttpStatusCode.OK, Json(ListingJson([ListedName])));
         handler.SetGate(ListingUrl, release.Task);
         if (persistedCopy)
         {
@@ -600,7 +863,7 @@ public class GameArtworkStoreTests : IDisposable
         Assert.Equal(ListingState.Absent, listings.Get(Platform, GameThumbService.ThumbKind.Boxart).State);
 
         await InFlight(listings);
-        handler.SetResponse(ListingUrl, HttpStatusCode.OK, Html(ListingHtml([ListedName])));
+        handler.SetResponse(ListingUrl, HttpStatusCode.OK, Json(ListingJson([ListedName])));
         listings.Get(Platform, GameThumbService.ThumbKind.Boxart);
         await InFlight(listings);
         Assert.Equal(ListingState.Available, listings.Get(Platform, GameThumbService.ThumbKind.Boxart).State);
@@ -659,7 +922,7 @@ public class GameArtworkStoreTests : IDisposable
     public async Task ListingStore_IncompleteFirstFetch_IsNotUsedOrStored()
     {
         var handler = new FakeHttpMessageHandler();
-        handler.SetResponse(ListingUrl, HttpStatusCode.OK, Html(ListingHtml(["A (USA)", "B (USA)"], complete: false)));
+        handler.SetResponse(ListingUrl, HttpStatusCode.OK, Json(ListingJson(["A (USA)", "B (USA)"], complete: false)));
         var listings = NewListingStore(handler, _root);
 
         Assert.Equal(ListingState.Unavailable, listings.Get(Platform, GameThumbService.ThumbKind.Boxart).State);
@@ -680,7 +943,7 @@ public class GameArtworkStoreTests : IDisposable
         foreach (var (dir, order) in new[] { (firstDir, names), (secondDir, names.Reverse().ToArray()) })
         {
             var handler = new FakeHttpMessageHandler();
-            handler.SetResponse(ListingUrl, HttpStatusCode.OK, Html(ListingHtml(order)));
+            handler.SetResponse(ListingUrl, HttpStatusCode.OK, Json(ListingJson(order)));
             var listings = NewListingStore(handler, dir);
             listings.Get(Platform, GameThumbService.ThumbKind.Boxart);
             await InFlight(listings);
@@ -702,7 +965,7 @@ public class GameArtworkStoreTests : IDisposable
     {
         var release = new TaskCompletionSource();
         var handler = new FakeHttpMessageHandler();
-        handler.SetResponse(ListingUrl, HttpStatusCode.OK, Html(ListingHtml(["A (USA)"])));
+        handler.SetResponse(ListingUrl, HttpStatusCode.OK, Json(ListingJson(["A (USA)"])));
         handler.SetGate(ListingUrl, release.Task);
         var listings = NewListingStore(handler, _root);
 
@@ -729,7 +992,7 @@ public class GameArtworkStoreTests : IDisposable
         await InFlight(listings);
         Assert.Equal(ListingState.Absent, listings.Get(Platform, GameThumbService.ThumbKind.Boxart).State);
 
-        handler.SetResponse(ListingUrl, HttpStatusCode.OK, Html(ListingHtml([ListedName])));
+        handler.SetResponse(ListingUrl, HttpStatusCode.OK, Json(ListingJson([ListedName])));
         listings.Invalidate();
         var during = listings.Get(Platform, GameThumbService.ThumbKind.Boxart);
         await InFlight(listings);
@@ -746,14 +1009,14 @@ public class GameArtworkStoreTests : IDisposable
     {
         var release = new TaskCompletionSource();
         var handler = new FakeHttpMessageHandler();
-        handler.SetResponse(ListingUrl, HttpStatusCode.OK, Html(ListingHtml(["Old (USA)"])));
+        handler.SetResponse(ListingUrl, HttpStatusCode.OK, Json(ListingJson(["Old (USA)"])));
         handler.SetGate(ListingUrl, release.Task);
         var listings = NewListingStore(handler, _root);
         listings.Get(Platform, GameThumbService.ThumbKind.Boxart);
         await WaitUntil(() => handler.RequestCount == 1, TimeSpan.FromSeconds(5));
 
         listings.Invalidate();
-        handler.SetResponse(ListingUrl, HttpStatusCode.OK, Html(ListingHtml(["New (USA)"])));
+        handler.SetResponse(ListingUrl, HttpStatusCode.OK, Json(ListingJson(["New (USA)"])));
         release.SetResult();
         await InFlight(listings);
         var stale = listings.Get(Platform, GameThumbService.ThumbKind.Boxart);
@@ -779,7 +1042,7 @@ public class GameArtworkStoreTests : IDisposable
         await WaitUntil(() => handler.RequestCount == 1, TimeSpan.FromSeconds(5));
 
         listings.Invalidate();
-        handler.SetResponse(ListingUrl, HttpStatusCode.OK, Html(ListingHtml([ListedName])));
+        handler.SetResponse(ListingUrl, HttpStatusCode.OK, Json(ListingJson([ListedName])));
         release.SetResult();
         await InFlight(listings);
         listings.Get(Platform, GameThumbService.ThumbKind.Boxart);
@@ -795,7 +1058,7 @@ public class GameArtworkStoreTests : IDisposable
     public async Task ListingStore_FailedRefetch_FallsBackToTheStoredListing()
     {
         var first = new FakeHttpMessageHandler();
-        first.SetResponse(ListingUrl, HttpStatusCode.OK, Html(ListingHtml([ListedName])));
+        first.SetResponse(ListingUrl, HttpStatusCode.OK, Json(ListingJson([ListedName])));
         var firstStore = NewListingStore(first, _root);
         firstStore.Get(Platform, GameThumbService.ThumbKind.Boxart);
         await InFlight(firstStore);
@@ -840,41 +1103,71 @@ public class GameArtworkStoreTests : IDisposable
 
     [Theory]
     [InlineData("<html><body>Service unavailable</body></html>")]
-    [InlineData("<html><a href=\"A.png\">A.png</a>")]
-    [InlineData("<html><a href=\"../\">../</a>")]
-    public void ListingStore_Parse_ErrorOrTruncatedPage_IsNotAnEmptyDirectory(string html)
+    [InlineData("{\"message\":\"API rate limit exceeded\"}")]
+    [InlineData("{\"tree\":[{\"path\":\"A.png\",\"type\":\"blob\"}],\"truncated\":true}")]
+    [InlineData("{\"tree\":{\"path\":\"A.png\"},\"truncated\":false}")]
+    [InlineData("{\"tree\":[{\"path\":\"A.png\",\"type\":\"blob\"}")]
+    [InlineData("[]")]
+    public void ListingStore_Parse_ErrorOrTruncatedTree_IsNotAnEmptyDirectory(string json)
     {
-        Assert.Null(ThumbnailListingStore.ParseComplete(html));
+        Assert.Null(ThumbnailListingStore.ParseTree(Encoding.UTF8.GetBytes(json)));
     }
 
     [Fact]
-    public void ListingStore_Parse_DecodesNamesAndSkipsEverythingButPngHrefs()
+    public void ListingStore_Parse_KeepsPngBlobsAndSymlinksOnly()
     {
-        var html = "<html><a href=\"../\">up</a><a href=\"?C=N;O=D\">sort</a>"
-            + "<a href=\"Mario%20%26%20Luigi%20%28USA%29.PNG\">x</a><a href='Single_Quoted.png'>y</a>"
-            + "<a href=\"readme.txt\">z</a><a href=\"sub/Deep.png\">w</a></html>";
+        // The shape of GET /repos/libretro-thumbnails/<repo>/git/trees/master:Named_Boxarts.
+        var json = """
+            {"sha":"abc","url":"https://api.github.com/x","tree":[
+              {"path":"Mario _ Luigi (USA).PNG","mode":"100644","type":"blob","sha":"1","size":10},
+              {"path":"Disc 2 (Japan) (Disc 2).png","mode":"120000","type":"blob","sha":"2","size":30},
+              {"path":"Cotton 100% #1 (Japan).png","mode":"100755","type":"blob","sha":"3","size":10},
+              {"path":"Nested","mode":"040000","type":"tree","sha":"4"},
+              {"path":"Nested.png","mode":"040000","type":"tree","sha":"5"},
+              {"path":"readme.txt","mode":"100644","type":"blob","sha":"6"},
+              {"path":".png","mode":"100644","type":"blob","sha":"7"},
+              {"path":"Two\nLines.png","mode":"100644","type":"blob","sha":"8"},
+              {"mode":"100644","type":"blob","sha":"9"},
+              {"path":"Commit.png","mode":"160000","type":"commit","sha":"10"},
+              "not an object"
+            ],"truncated":false}
+            """;
 
-        var names = ThumbnailListingStore.ParseComplete(html);
+        var names = ThumbnailListingStore.ParseTree(Encoding.UTF8.GetBytes(json));
 
-        Assert.Equal(new[] { "Mario & Luigi (USA)", "Single_Quoted" }, names);
-        Assert.Null(ThumbnailListingStore.ParseComplete("<html><a href=\"A.png\">"));
-        Assert.Null(ThumbnailListingStore.ParseComplete("<html></html>"));
+        Assert.Equal(new[] { "Mario _ Luigi (USA)", "Disc 2 (Japan) (Disc 2)", "Cotton 100% #1 (Japan)" }, names);
+    }
+
+    [Fact]
+    public void ListingStore_Parse_EmptyFolderIsAnEmptyListing()
+    {
+        var names = ThumbnailListingStore.ParseTree(Encoding.UTF8.GetBytes("{\"sha\":\"a\",\"tree\":[],\"truncated\":false}"));
+
+        Assert.NotNull(names);
+        Assert.Empty(names!);
     }
 
     private static string ListingUrl =>
-        new Uri("https://thumbnails.libretro.com/" + Uri.EscapeDataString(Platform) + "/Named_Boxarts/").ToString();
+        new Uri("https://api.github.com/repos/libretro-thumbnails/Sega_-_Master_System_-_Mark_III/git/trees/master:Named_Boxarts").ToString();
 
-    private static string ListingHtml(IEnumerable<string> names, bool complete = true) =>
-        "<html><head><title>Index</title></head><body><a href=\"../\">../</a>\n"
-        + string.Join("\n", names.Select(n => $"<a href=\"{Uri.EscapeDataString(n)}.png\">{n}.png</a>"))
-        + (complete ? "\n</body></html>" : string.Empty);
+    // A GitHub tree response. An incomplete one is cut off partway, like a dropped connection.
+    private static string ListingJson(IEnumerable<string> names, bool complete = true)
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            sha = "0000",
+            tree = names.Select(n => new { path = n + ".png", mode = "100644", type = "blob" }),
+            truncated = false,
+        });
+        return complete ? json : json[..(json.Length / 2)];
+    }
 
-    private static StringContent Html(string html) => new(html, Encoding.UTF8, "text/html");
+    private static StringContent Json(string json) => new(json, Encoding.UTF8, "application/json");
 
     private static FakeHttpMessageHandler ListingHandler(params string[] names)
     {
         var handler = new FakeHttpMessageHandler();
-        handler.SetResponse(ListingUrl, HttpStatusCode.OK, Html(ListingHtml(names)));
+        handler.SetResponse(ListingUrl, HttpStatusCode.OK, Json(ListingJson(names)));
         return handler;
     }
 
@@ -1003,8 +1296,8 @@ public class GameArtworkStoreTests : IDisposable
 
     private static string ThumbUrl(string platform, string thumbName)
     {
-        var raw = "https://thumbnails.libretro.com/" + Uri.EscapeDataString(platform)
-            + "/Named_Boxarts/" + Uri.EscapeDataString(thumbName) + ".png";
+        var raw = "https://raw.githubusercontent.com/libretro-thumbnails/" + platform.Replace(' ', '_')
+            + "/master/Named_Boxarts/" + Uri.EscapeDataString(thumbName) + ".png";
         return new Uri(raw).ToString();
     }
 
@@ -1077,11 +1370,11 @@ public class GameArtworkStoreTests : IDisposable
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
-    // Stands in for thumbnails.libretro.com. Throws on any unregistered URL so an unexpected extra
-    // probe fails loudly instead of silently 404ing.
+    // Stands in for GitHub. Throws on any unregistered URL so an unexpected extra probe fails
+    // loudly instead of silently 404ing.
     private sealed class FakeHttpMessageHandler : HttpMessageHandler
     {
-        private readonly Dictionary<string, (HttpStatusCode Status, HttpContent Content)> _responses = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Func<HttpResponseMessage>> _responses = new(StringComparer.Ordinal);
         private int _requestCount;
 
         public int RequestCount => Volatile.Read(ref _requestCount);
@@ -1089,7 +1382,10 @@ public class GameArtworkStoreTests : IDisposable
         public List<string> Requested { get; } = new();
 
         public void SetResponse(string url, HttpStatusCode status, HttpContent content) =>
-            _responses[url] = (status, content);
+            _responses[url] = () => new HttpResponseMessage(status) { Content = content };
+
+        // Builds a fresh response per request, for a URL asked more than once or one that needs headers.
+        public void SetResponse(string url, Func<HttpResponseMessage> respond) => _responses[url] = respond;
 
         // A request to this URL waits for the task before it is answered.
         public void SetGate(string url, Task gate) => _gates[url] = gate;
@@ -1115,7 +1411,7 @@ public class GameArtworkStoreTests : IDisposable
                 await gate.ConfigureAwait(false);
             }
 
-            return new HttpResponseMessage(response.Status) { Content = response.Content };
+            return response();
         }
     }
 

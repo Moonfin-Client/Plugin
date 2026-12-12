@@ -15,17 +15,22 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
-// Game art comes from the libretro thumbnail server, matched by name, or from
+// Game art comes from libretro's thumbnail sets, matched by name, or from
 // RomM. Each image is fetched once and kept under the games folder.
-
-var libretroThumbs = "https://thumbnails.libretro.com/"
+// thumbnails.libretro.com went empty in late 2026, so the sets come from its
+// git repos instead.
+var libretroThumbs = "https://raw.githubusercontent.com/libretro-thumbnails/"
 
 const (
 	artMissTTL   = 6 * time.Hour
 	maxArtBytes  = 16 << 20
 	maxArtMisses = 4096
+	maxLinkHops  = 4
+	maxLinkBytes = 1024
 )
 
 var errNoArt = errors.New("no art at this address")
@@ -91,7 +96,7 @@ func libretroArt(core, systemName, romName, title, role string) []string {
 		if name == "" {
 			continue
 		}
-		u := libretroThumbs + url.PathEscape(n[0]) + "/" + libretroFolder(role) + "/" + url.PathEscape(name) + ".png"
+		u := libretroThumbs + url.PathEscape(strings.ReplaceAll(n[0], " ", "_")) + "/master/" + libretroFolder(role) + "/" + url.PathEscape(name) + ".png"
 		if !slices.Contains(out, u) {
 			out = append(out, u)
 		}
@@ -147,29 +152,60 @@ func (a *artFetcher) fetch(ctx context.Context, u, file string) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	for hops := 0; ; hops++ {
+		b, err := a.get(ctx, u)
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(http.DetectContentType(b), "image/") {
+			return writeFileAtomic(file, b)
+		}
+		link := linkTarget(b)
+		if link == "" || hops == maxLinkHops || !strings.HasPrefix(u, libretroThumbs) {
+			return errNoArt
+		}
+		u = u[:strings.LastIndex(u, "/")+1] + url.PathEscape(link)
+	}
+}
+
+func (a *artFetcher) get(ctx context.Context, u string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return errNoArt
+		return nil, errNoArt
 	}
 	resp, err := a.http.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
-		return errNoArt
+		return nil, errNoArt
 	case resp.StatusCode != http.StatusOK:
-		return fmt.Errorf("art server answered %d", resp.StatusCode)
+		return nil, fmt.Errorf("art server answered %d", resp.StatusCode)
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxArtBytes+1))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if len(b) > maxArtBytes || !strings.HasPrefix(http.DetectContentType(b), "image/") {
-		return errNoArt
+	if len(b) > maxArtBytes {
+		return nil, errNoArt
 	}
-	return writeFileAtomic(file, b)
+	return b, nil
+}
+
+// linkTarget reads a git symlink, which raw.githubusercontent.com serves as
+// the name it points to. libretro's always point within the same folder, so
+// only a short single-line .png name with no path in it counts.
+func linkTarget(b []byte) string {
+	if len(b) <= 4 || len(b) > maxLinkBytes || !utf8.Valid(b) {
+		return ""
+	}
+	s := string(b)
+	if !strings.EqualFold(s[len(s)-4:], ".png") || strings.ContainsAny(s, `/\`) || strings.ContainsFunc(s, unicode.IsControl) {
+		return ""
+	}
+	return s
 }
 
 func (g *games) handleThumb(w http.ResponseWriter, r *http.Request) {
