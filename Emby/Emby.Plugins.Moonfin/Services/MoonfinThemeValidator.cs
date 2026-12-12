@@ -99,7 +99,8 @@ namespace Emby.Plugins.Moonfin.Services
                 new[] { "backdrop", "logo", "release", "info", "ratings", "overview", "buttons", "dots", "arrows" },
                 Array.Empty<string>(),
                 new[] { "logo" },
-                new[] { ("backdrop", "scrim", Scrims), ("backdrop", "image", BackdropImages), ("backdrop", "position", TreeAligns), ("dots", "style", new[] { "dots", "bars" }), ("arrows", "style", new[] { "edges", "pair" }) }),
+                new[] { ("backdrop", "scrim", Scrims), ("backdrop", "image", BackdropImages), ("backdrop", "position", TreeAligns), ("dots", "style", new[] { "dots", "bars" }), ("arrows", "style", new[] { "edges", "pair" }) },
+                new[] { "moonfin", "makd", "aya", "banner" }),
         };
 
         private static readonly string[] ContainerTypes = { "column", "row", "grid", "rail", "overlay" };
@@ -322,6 +323,11 @@ namespace Emby.Plugins.Moonfin.Services
 
                 ValidateTreeNumber(raw, "flex", 1, 12, true, at, errors);
                 ValidateOptionalEnum(raw, "align", at + ".align", TreeAligns, errors);
+                if (TryGetProperty(raw, "look", out _))
+                {
+                    if (depth != 1 || screen.Looks == null) errors.Add(at + ".look only applies to the top box of a media bar tree.");
+                    else ValidateOptionalEnum(raw, "look", at + ".look", screen.Looks, errors);
+                }
 
                 var block = raw;
                 if (raw.ValueKind == JsonValueKind.String || TryGetProperty(raw, "block", out block))
@@ -618,6 +624,7 @@ namespace Emby.Plugins.Moonfin.Services
             string[] Ids,
             string[] Focusable,
             string[] Required,
-            (string Block, string Key, string[] Values)[] Options);
+            (string Block, string Key, string[] Values)[] Options,
+            string[]? Looks = null);
     }
 }

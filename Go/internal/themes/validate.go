@@ -93,6 +93,7 @@ var (
 			name: "mediaBar", root: "overlay",
 			ids:      []string{"backdrop", "logo", "release", "info", "ratings", "overview", "buttons", "dots", "arrows"},
 			required: []string{"logo"},
+			looks:    []string{"moonfin", "makd", "aya", "banner"},
 			options: []blockOption{
 				{"backdrop", "scrim", scrims},
 				{"backdrop", "image", []string{"backdrop", "thumb", "banner"}},
@@ -118,6 +119,7 @@ type screenCatalog struct {
 	name, root               string
 	ids, focusable, required []string
 	options                  []blockOption
+	looks                    []string
 }
 
 type blockOption struct {
@@ -368,6 +370,13 @@ func (c *checker) tree(raw any, s screenCatalog, where string) {
 		}
 		number(n, "flex", 1, 12, true, at)
 		c.optionalEnum(n, "align", at+".align", treeAligns)
+		if _, set := n["look"]; set {
+			if depth != 1 || s.looks == nil {
+				c.add("%s.look only applies to the top box of a media bar tree.", at)
+			} else {
+				c.optionalEnum(n, "look", at+".look", s.looks)
+			}
+		}
 
 		if block, isBlock := n["block"]; isBlock {
 			if _, hasType := n["type"]; hasType {

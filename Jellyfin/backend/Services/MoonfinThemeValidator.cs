@@ -115,7 +115,8 @@ public sealed class MoonfinThemeValidator
             ["backdrop", "logo", "release", "info", "ratings", "overview", "buttons", "dots", "arrows"],
             [],
             ["logo"],
-            [("backdrop", "scrim", Scrims), ("backdrop", "image", BackdropImages), ("backdrop", "position", TreeAligns), ("dots", "style", ["dots", "bars"]), ("arrows", "style", ["edges", "pair"])]),
+            [("backdrop", "scrim", Scrims), ("backdrop", "image", BackdropImages), ("backdrop", "position", TreeAligns), ("dots", "style", ["dots", "bars"]), ("arrows", "style", ["edges", "pair"])],
+            ["moonfin", "makd", "aya", "banner"]),
     ];
 
     private static readonly string[] ContainerTypes = ["column", "row", "grid", "rail", "overlay"];
@@ -452,6 +453,17 @@ public sealed class MoonfinThemeValidator
 
             ValidateTreeNumber(raw, "flex", 1, 12, whole: true, at, errors);
             ValidateOptionalEnum(raw, "align", at + ".align", TreeAligns, errors);
+            if (TryGetProperty(raw, "look", out _))
+            {
+                if (depth != 1 || screen.Looks == null)
+                {
+                    errors.Add(at + ".look only applies to the top box of a media bar tree.");
+                }
+                else
+                {
+                    ValidateOptionalEnum(raw, "look", at + ".look", screen.Looks, errors);
+                }
+            }
 
             var block = raw;
             if (raw.ValueKind == JsonValueKind.String || TryGetProperty(raw, "block", out block))
@@ -1001,5 +1013,6 @@ public sealed class MoonfinThemeValidator
         string[] Ids,
         string[] Focusable,
         string[] Required,
-        (string Block, string Key, string[] Values)[] Options);
+        (string Block, string Key, string[] Values)[] Options,
+        string[]? Looks = null);
 }
