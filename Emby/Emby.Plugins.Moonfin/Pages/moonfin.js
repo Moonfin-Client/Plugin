@@ -3159,6 +3159,10 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             view.querySelector('#AnimeMarkerVerboseLogging').checked = config.AnimeMarkerVerboseLogging === true;
             loadLibraryPicker(view, '#AnimeMarkerLibraryPicker', 'animeMarkerLibraryCb', config.AnimeMarkerLibraryIds || []);
             setPosterBadgeRules(view, config.PosterBadgeRules, config.PosterBadgeDefaults);
+            view.querySelector('#ReleaseCountry').value = config.ReleaseCountry != null ? config.ReleaseCountry : 'US';
+            view.querySelector('#ReleaseCountryFallback').value = config.ReleaseCountryFallback != null ? config.ReleaseCountryFallback : 'US';
+            view.querySelector('#ReleaseWorldwideFallback').checked = config.ReleaseWorldwideFallback !== false;
+            loadReleaseInfoStatus(view);
             view.querySelector('#FcmServiceAccountJson').value = config.FcmServiceAccountJson || '';
             view.querySelector('#FcmServiceAccountPath').value = config.FcmServiceAccountPath || '';
             view.querySelector('#PushRelayEnabled').checked = config.PushRelayEnabled !== false;
@@ -3609,6 +3613,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             }
             config.PosterBadgeRules = getPosterBadgeRules();
             config.PosterBadgeDefaults = getPosterBadgeDefaults();
+            config.ReleaseCountry = releaseCountryValue(view, '#ReleaseCountry') || 'US';
+            config.ReleaseCountryFallback = releaseCountryValue(view, '#ReleaseCountryFallback');
+            config.ReleaseWorldwideFallback = view.querySelector('#ReleaseWorldwideFallback').checked;
             config.FcmServiceAccountJson = view.querySelector('#FcmServiceAccountJson').value || null;
             config.FcmServiceAccountPath = view.querySelector('#FcmServiceAccountPath').value || null;
             config.PushRelayEnabled = view.querySelector('#PushRelayEnabled').checked;
@@ -3677,6 +3684,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
             return ApiClient.updatePluginConfiguration(PluginUniqueId, config).then(function (result) {
                 Dashboard.processPluginConfigurationUpdateResult(result);
+                // Whether release dates are read depends on the labels just saved.
+                loadReleaseInfoStatus(view);
             });
         }).catch(function (error) {
             // Rethrown so runApplyDefaults, which chains on this, stops rather than
@@ -4502,10 +4511,38 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         ['Video.Codec', 'Video: codec'],
         ['Video.VideoRange', 'Video: HDR type'],
         ['Subtitle.Language', 'Subtitle: language'],
-        ['Subtitle.Title', 'Subtitle: title']
+        ['Subtitle.Title', 'Subtitle: title'],
+        ['Item.Type', 'Item: type'],
+        ['Release.Theatrical', 'Cinema release: days since'],
+        ['Release.Digital', 'Digital release: days since'],
+        ['Release.Physical', 'Disc release: days since'],
+        ['Series.Status', 'Series status'],
+        ['Series.FirstAired', 'First episode: days since'],
+        ['Season.Latest', 'Newest season: days since'],
+        ['Season.Next', 'Next season: days until'],
+        ['Episode.Last', 'Last episode: days since'],
+        ['Episode.Next', 'Next episode: days until']
     ];
 
-    var LABEL_NUMBER_FIELDS = ['Audio.Channels', 'Audio.Count', 'Audio.LanguageCount', 'Video.Height', 'Video.Width'];
+    // Read from Seerr by the server, see ReleaseFacts.Fields.
+    var LABEL_RELEASE_FIELDS = ['Release.Theatrical', 'Release.Digital', 'Release.Physical', 'Series.Status', 'Series.FirstAired', 'Season.Latest', 'Season.Next', 'Episode.Last', 'Episode.Next'];
+
+    var LABEL_NUMBER_FIELDS = ['Audio.Channels', 'Audio.Count', 'Audio.LanguageCount', 'Video.Height', 'Video.Width',
+        'Release.Theatrical', 'Release.Digital', 'Release.Physical', 'Series.FirstAired', 'Season.Latest', 'Season.Next', 'Episode.Last', 'Episode.Next'];
+
+    // What the value box suggests, for fields whose values aren't obvious.
+    var LABEL_FIELD_HINTS = {
+        'Item.Type': 'Movie, Series, Season or Episode',
+        'Series.Status': 'Continuing, Ended, Canceled or Upcoming',
+        'Release.Theatrical': 'days',
+        'Release.Digital': 'days',
+        'Release.Physical': 'days',
+        'Series.FirstAired': 'days',
+        'Season.Latest': 'days',
+        'Season.Next': 'days',
+        'Episode.Last': 'days',
+        'Episode.Next': 'days'
+    };
 
     var LABEL_TEXT_OPERATORS = [['contains', 'contains'], ['is', 'is'], ['oneOf', 'is one of'], ['matches', 'matches pattern']];
 
@@ -4514,7 +4551,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     // The path and a count are one value, so they read "when" or "unless" rather than
     // naming tracks.
     function labelMatchChoices(field) {
-        return field === 'Path' || field === 'Rating' || /Count$/.test(field)
+        return field === 'Path' || field === 'Rating' || field === 'Item.Type' || /Count$/.test(field) || LABEL_RELEASE_FIELDS.indexOf(field) !== -1
             ? [['any', 'When'], ['none', 'Unless']]
             : [['any', 'Any'], ['none', 'No'], ['every', 'Every']];
     }
@@ -5259,7 +5296,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                         + '<select class="homeCustomListInput" data-key="Match" aria-label="Which tracks">' + posterBadgeOptions(labelMatchChoices(condition.Field), condition.Match) + '</select>'
                         + '<select class="homeCustomListInput" data-key="Field" aria-label="Field">' + posterBadgeOptions(POSTER_BADGE_FIELDS, condition.Field) + '</select>'
                         + '<select class="homeCustomListInput" data-key="Operator" aria-label="Test">' + posterBadgeOptions(labelOperatorChoices(condition.Field, condition.Operator), condition.Operator) + '</select>'
-                        + '<input type="text" class="homeCustomListInput" data-key="Value" aria-label="Value"' + (number ? ' inputmode="decimal"' : '') + ' value="' + esc(condition.Value) + '" />'
+                        + '<input type="text" class="homeCustomListInput" data-key="Value" aria-label="Value"' + (number ? ' inputmode="decimal"' : '') + (LABEL_FIELD_HINTS[condition.Field] ? ' placeholder="' + esc(LABEL_FIELD_HINTS[condition.Field]) + '"' : '') + ' value="' + esc(condition.Value) + '" />'
                         + '<button type="button" class="homeLayoutIconButton" data-action="removeCondition" title="Remove condition" aria-label="Remove condition"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>'
                         + '</div>';
                 }).join('') + '<button type="button" class="moonfinLinkButton" data-action="addCondition">+ Add condition</button>';
@@ -5490,6 +5527,65 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         labelTestTimer = setTimeout(function() { runLabelTest(view); }, 400);
     }
 
+    // Two letters in upper case, or empty for anything else.
+    function releaseCountryValue(view, selector) {
+        var value = (view.querySelector(selector).value || '').trim().toUpperCase();
+        return /^[A-Z]{2}$/.test(value) ? value : '';
+    }
+
+    // Says whether release dates can be fetched, under the country settings.
+    function loadReleaseInfoStatus(view) {
+        var line = view.querySelector('#ReleaseInfoStatus');
+        if (!line) {
+            return;
+        }
+
+        ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Moonfin/ReleaseInfo/Status'), dataType: 'json' }).then(function(status) {
+            if (!status.seerrEnabled) {
+                line.textContent = 'Seerr is off, so no release dates are read.';
+            } else if (!status.adminSession) {
+                line.textContent = 'No Seerr admin has signed in to Seerr in a Moonfin app yet, so no release dates can be read.';
+            } else if (!status.inUse) {
+                line.textContent = 'Release dates are read once a saved label uses a Movie or Series release field.';
+            } else {
+                line.textContent = status.stored + ' titles have release dates' + (status.pending ? ', ' + status.pending + ' more on the way.' : '.');
+            }
+        }).catch(function() {
+            line.textContent = '';
+        });
+    }
+
+    // What the test found of the item's release data from Seerr.
+    var RELEASE_STATE_TEXT = {
+        seerrOff: 'Seerr is off.',
+        notSaved: 'Save a label that uses a release field first, then test again.',
+        episode: 'Episodes have no release values. Their series and seasons do.',
+        noTmdbId: 'This item has no TMDB id, so Seerr can\'t be asked about it.',
+        noSession: 'No Seerr admin session, so the dates can\'t be read.',
+        pending: 'The dates are being read from Seerr. Test again in a moment.',
+        notFound: 'Seerr doesn\'t know this title.'
+    };
+
+    function labelReleaseHtml(release) {
+        if (!release) {
+            return '';
+        }
+
+        var names = {};
+        POSTER_BADGE_FIELDS.forEach(function(field) { names[field[0]] = field[1]; });
+        var facts = release.facts || [];
+        var rows = facts.map(function(fact) {
+            var value = fact.value == null ? 'none' : fact.value;
+            var source = fact.source ? ' (' + (fact.source === 'world' ? 'earliest anywhere' : fact.source) + ')' : '';
+            return '<div class="labelsTrack">' + esc((names[fact.field] || fact.field) + ': ' + value + source) + '</div>';
+        }).join('');
+        var why = RELEASE_STATE_TEXT[release.state];
+        return '<details><summary>Release dates from Seerr (' + facts.length + ')</summary>'
+            + (why ? '<div class="labelsReportWhy">' + esc(why) + '</div>' : '')
+            + rows
+            + '</details>';
+    }
+
     function runLabelTest(view) {
         var item = labelTestItem;
         if (!item) {
@@ -5576,18 +5672,21 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     : '<span class="labelsReportWhy">No label matches this item.</span>')
                 + '</div>'
                 + '<div class="labelsTrack">Age rating: ' + esc(labelTestResult.rating ? labelTestResult.rating + (labelTestResult.age != null ? ', age ' + labelTestResult.age : ', age unknown') : 'none') + '</div>'
+                + labelReleaseHtml(labelTestResult.release)
                 + '<details><summary>Tracks in this file (' + tracks.length + ')</summary>'
                 + '<div class="labelsTrack">' + esc(labelTestResult.path || '') + '</div>'
                 + tracks.map(function(track) { return '<div class="labelsTrack">' + esc(labelTrackText(track)) + '</div>'; }).join('')
                 + '</details>';
         }
 
-        // The fold stays open across reruns while rules are edited.
-        var wasOpen = report.querySelector('details') && report.querySelector('details').open;
+        // The folds stay open across reruns while rules are edited.
+        var wasOpen = Array.prototype.map.call(report.querySelectorAll('details'), function(fold) { return fold.open; });
         report.innerHTML = head + poster + body;
-        if (wasOpen && report.querySelector('details')) {
-            report.querySelector('details').open = true;
-        }
+        Array.prototype.forEach.call(report.querySelectorAll('details'), function(fold, index) {
+            if (wasOpen[index]) {
+                fold.open = true;
+            }
+        });
 
         var testPoster = report.querySelector('#LabelsTestPoster');
         setLabelPosterArt(testPoster, labelTestItem);

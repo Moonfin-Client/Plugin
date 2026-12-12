@@ -149,7 +149,7 @@ func TestBadgesForViewer(t *testing.T) {
 	if got := labels(badgesForViewer(rules, "abcd", "")); !reflect.DeepEqual(got, []string{"All", "Guid"}) {
 		t.Errorf("dashless id: %v", got)
 	}
-	if badgeVersion(rules, newBadgeDefaults()) == badgeVersion(rules[:3], newBadgeDefaults()) {
+	if badgeVersion(rules, newBadgeDefaults(), "") == badgeVersion(rules[:3], newBadgeDefaults(), "") {
 		t.Error("the version didn't change with the rules")
 	}
 }

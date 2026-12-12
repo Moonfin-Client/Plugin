@@ -308,6 +308,26 @@ public class PluginConfiguration : BasePluginConfiguration, IGamesConfig
     /// </summary>
     public PosterBadgeDefaults? PosterBadgeDefaults { get; set; }
 
+    // ---------------------------------------------------------------------
+    // Release info (from Seerr, for poster labels on release dates)
+    // ---------------------------------------------------------------------
+
+    /// <summary>
+    /// The country whose cinema, digital and disc release dates count, as an ISO 3166-1 code.
+    /// TMDB's volunteers keep the United States best, so it starts there.
+    /// </summary>
+    public string ReleaseCountry { get; set; } = "US";
+
+    /// <summary>
+    /// The country read when the one above has no date for a kind of release. Empty for none.
+    /// </summary>
+    public string ReleaseCountryFallback { get; set; } = "US";
+
+    /// <summary>
+    /// When neither country has a date, use the earliest one anywhere.
+    /// </summary>
+    public bool ReleaseWorldwideFallback { get; set; } = true;
+
     /// <summary>
     /// Optional default server URL shown in the Moonfin web Add Server dialog.
     /// </summary>

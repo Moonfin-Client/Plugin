@@ -47,6 +47,7 @@ namespace Emby.Plugins.Moonfin
         public SeasonalRowService? SeasonalRows { get; private set; }
         public StudioLogoCacheService? StudioLogoCache { get; private set; }
         public StudioLogoFetchService? StudioLogoFetch { get; private set; }
+        public ReleaseInfoService? ReleaseInfo { get; private set; }
         public GameThumbService? GameThumbs { get; private set; }
 
         public GamesService? Games { get; private set; }
@@ -252,6 +253,8 @@ namespace Emby.Plugins.Moonfin
             SeasonalRows = new SeasonalRowService(configManager, SettingsService, RatingLimits, TmdbRatings, SeasonalKeywords, SeasonalSuggestions, SeerrAvailability, seasonalLogger);
             StudioLogoCache = new StudioLogoCacheService(mdbLogger);
             StudioLogoFetch = new StudioLogoFetchService(StudioLogoCache, mdbLogger);
+            var releaseLogger = logManager.GetLogger("MoonfinReleaseInfo");
+            ReleaseInfo = new ReleaseInfoService(new ReleaseInfoCacheService(releaseLogger), SeerrService, releaseLogger);
             // One client for every RomM call. A ROM stream outlives the timeout, which only covers the headers.
             var rommHttp = MoonfinHttp.CreateClient(TimeSpan.FromSeconds(100), "Moonfin/1.0");
             Romm = new RommSource(

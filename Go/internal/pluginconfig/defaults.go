@@ -22,5 +22,6 @@ func Defaults() map[string]any {
 		"CalendarDaysBack": 14, "CalendarDaysAhead": 90, "CalendarAdminsOnly": false, "CalendarCacheMinutes": 5,
 		"WatchPartiesEnabled": true, "WatchPartyChat": true, "WatchPartyReactions": true, "WatchPartyAlerts": true,
 		"WatchPartyEveryoneControl": true, "WatchPartyMaxMembers": 20,
+		"ReleaseCountry": "US", "ReleaseCountryFallback": "US", "ReleaseWorldwideFallback": true,
 	}
 }

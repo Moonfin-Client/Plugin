@@ -43,6 +43,30 @@ type BadgeFile struct {
 	Rating string
 	// NoFile is a series or season: no path, no tracks, only a rating.
 	NoFile bool
+	// Kind is Movie, Series, Season or Episode, empty when the host doesn't say.
+	Kind string
+	// TmdbID is the movie's or the show's TMDB id, for a season its show's. 0 when unknown.
+	TmdbID int
+	// Season is a season's number, 0 for anything else.
+	Season int
+
+	// release is the item's release values, worked out by the server before matching.
+	release *releaseFacts
+}
+
+// releaseKey is the stored release data the item reads: its movie's, or its
+// show's for a show or season. Empty for anything else.
+func (f BadgeFile) releaseKey() string {
+	if f.TmdbID <= 0 {
+		return ""
+	}
+	switch f.Kind {
+	case kindMovie:
+		return releaseKey("movie", f.TmdbID)
+	case kindSeries, kindSeason:
+		return releaseKey("tv", f.TmdbID)
+	}
+	return ""
 }
 
 // BadgeCatalog is a host that can read its movies' and episodes' files.
@@ -137,7 +161,10 @@ func (s *Server) handleBadgeItems(w http.ResponseWriter, r *http.Request) {
 	all, defaults := s.badgeConfig(ctx)
 	caller := callerOf(r)
 	rules := badgesForViewer(all, strconv.Itoa(caller.UserID), r.URL.Query().Get("profile"))
-	version := badgeVersion(all, defaults)
+	releaseOn, lookup := s.release.settings(ctx)
+	version := badgeVersion(all, defaults, s.release.versionStamp(releaseOn, lookup))
+	// Release values are only worked out when one of this viewer's labels reads them.
+	readsRelease := usesReleaseFields(rules)
 	catalog, ok := s.catalog.(BadgeCatalog)
 	if len(rules) == 0 || !ok {
 		// Lets a client stop asking while this viewer has no rules.
@@ -165,6 +192,9 @@ func (s *Server) handleBadgeItems(w http.ResponseWriter, r *http.Request) {
 		// none: only labels from the rating can show.
 		if file.Tracks == nil {
 			file.Path, file.NoFile = "", true
+		}
+		if readsRelease {
+			file.release = s.release.facts(ctx, file, releaseOn, lookup)
 		}
 		if badges := matchBadges(rules, file, defaults); len(badges) > 0 {
 			items[id] = badges
@@ -215,6 +245,8 @@ func (s *Server) handleBadgeTest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Pick a movie, an episode or a series.")
 		return
 	}
+	releaseOn, lookup := s.release.settings(r.Context())
+	file.release = s.release.facts(r.Context(), file, releaseOn, lookup)
 	results := []M{}
 	for _, res := range explainBadges(req.Rules, file) {
 		results = append(results, M{"index": res.index, "outcome": res.outcome, "conditions": res.conditions})
@@ -225,6 +257,8 @@ func (s *Server) handleBadgeTest(w http.ResponseWriter, r *http.Request) {
 		"rating":       cleanRating(file.Rating),
 		"age":          ageInText(file.Rating),
 		"tracks":       describeTracks(file.Tracks),
+		"itemType":     nullIfEmpty(file.Kind),
+		"release":      s.releaseTest(r.Context(), file, file.release, releaseOn),
 		"results":      results,
 		"badges":       matchBadges(req.Rules, file, defaults),
 		"maxPerCorner": defaults.perCorner(),
@@ -308,12 +342,19 @@ func badgeUserID(id string) string {
 // badgeVersion fingerprints the rules and the look. Clients keep labels for
 // the session and drop them when this changes, so an edit shows without a
 // restart.
-func badgeVersion(rules []badgeRule, d badgeDefaults) string {
+//
+// extra is anything else the labels depend on: the release fields are counted
+// from today and from what Seerr answered, so the server passes the day and
+// its release data's generation.
+func badgeVersion(rules []badgeRule, d badgeDefaults, extra string) string {
 	h := fnv.New64a()
 	add := func(values ...any) {
 		for _, v := range values {
 			fmt.Fprint(h, v, "\x1f")
 		}
+	}
+	if extra != "" {
+		add(extra)
 	}
 	add(d.Style, d.Opacity, d.Size, d.Corner, d.Shape, d.MaxPerCorner)
 	for _, r := range rules {

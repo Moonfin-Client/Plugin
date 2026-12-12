@@ -5607,6 +5607,37 @@
                     </div>
 
                     <div class="verticalSection">
+                        <h3 class="sectionTitle">Release dates</h3>
+                        <p class="labelsLead">
+                            For custom labels on the <em>Movie</em> and <em>Series</em> release fields. Moonbase reads the dates
+                            from Seerr through a Seerr admin's session each night, and as titles are added. TMDB's volunteers keep
+                            the United States best, so keep it as the fallback when you pick another country.
+                        </p>
+                        <div class="labelsField">
+                            <label class="labelsFieldName" for="ReleaseCountry">Country</label>
+                            <div class="labelsInline">
+                                <input type="text" class="homeCustomListInput" id="ReleaseCountry" maxlength="2" placeholder="US" style="width:5em;text-transform:uppercase;" />
+                                <span class="fieldDescription" style="margin:0;">Two letters, such as DE or GB.</span>
+                            </div>
+                        </div>
+                        <div class="labelsField">
+                            <label class="labelsFieldName" for="ReleaseCountryFallback">Fallback country</label>
+                            <div class="labelsInline">
+                                <input type="text" class="homeCustomListInput" id="ReleaseCountryFallback" maxlength="2" placeholder="none" style="width:5em;text-transform:uppercase;" />
+                                <span class="fieldDescription" style="margin:0;">Read when the country has no date for a kind of release. Empty for none.</span>
+                            </div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label>
+                                <input type="checkbox" id="ReleaseWorldwideFallback" is="emby-checkbox" />
+                                <span>Then use the earliest date anywhere</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">When neither country has a date. More labels show, but a date may be from a country far away.</div>
+                        </div>
+                        <div class="fieldDescription" id="ReleaseInfoStatus"></div>
+                    </div>
+
+                    <div class="verticalSection">
                         <h3 class="sectionTitle">Built-in labels</h3>
                         <p class="labelsLead">
                             Switch on the ones you want. Moonbase reads them from the server's own track data, and each
@@ -5640,6 +5671,15 @@
                                 <a href="https://learn.microsoft.com/dotnet/standard/base-types/regular-expression-language-quick-reference" target="_blank">regular expression</a>.
                                 Labels with the same text are alternatives: the label shows once if any of them holds. Track
                                 values are the ones in Jellyfin's Media Info for the file.
+                                <br><br>
+                                The <em>Movie</em> and <em>Series</em> fields at the end of the list come from Seerr and count
+                                days from today, so a label runs out by itself. Days since a release that is still to come are
+                                negative. For example, <em>When</em> days since digital release <em>is at least</em> 0 and
+                                <em>When</em> it <em>is at most</em> 30 says "new on digital". <em>Unless</em> days since digital
+                                release <em>is at least</em> 0 holds while a movie isn't out digitally yet. A running series has
+                                its last episode at most 10 days ago and its next one at most 10 days ahead. Series dates are the
+                                first airing in the show's own country. Combine them with <em>Item: type</em> to keep a label off
+                                seasons.
                             </div>
                         </details>
                     </div>
@@ -9724,10 +9764,38 @@
                 ['Video.Codec', 'Video: codec'],
                 ['Video.VideoRangeType', 'Video: HDR type'],
                 ['Subtitle.Language', 'Subtitle: language'],
-                ['Subtitle.Title', 'Subtitle: title']
+                ['Subtitle.Title', 'Subtitle: title'],
+                ['Item.Type', 'Item: type'],
+                ['Release.Theatrical', 'Cinema release: days since'],
+                ['Release.Digital', 'Digital release: days since'],
+                ['Release.Physical', 'Disc release: days since'],
+                ['Series.Status', 'Series status'],
+                ['Series.FirstAired', 'First episode: days since'],
+                ['Season.Latest', 'Newest season: days since'],
+                ['Season.Next', 'Next season: days until'],
+                ['Episode.Last', 'Last episode: days since'],
+                ['Episode.Next', 'Next episode: days until']
             ];
 
-            var LABEL_NUMBER_FIELDS = ['Audio.Channels', 'Audio.Count', 'Audio.LanguageCount', 'Video.Height', 'Video.Width'];
+            // Read from Seerr by the server, see ReleaseFacts.Fields.
+            var LABEL_RELEASE_FIELDS = ['Release.Theatrical', 'Release.Digital', 'Release.Physical', 'Series.Status', 'Series.FirstAired', 'Season.Latest', 'Season.Next', 'Episode.Last', 'Episode.Next'];
+
+            var LABEL_NUMBER_FIELDS = ['Audio.Channels', 'Audio.Count', 'Audio.LanguageCount', 'Video.Height', 'Video.Width',
+                'Release.Theatrical', 'Release.Digital', 'Release.Physical', 'Series.FirstAired', 'Season.Latest', 'Season.Next', 'Episode.Last', 'Episode.Next'];
+
+            // What the value box suggests, for fields whose values aren't obvious.
+            var LABEL_FIELD_HINTS = {
+                'Item.Type': 'Movie, Series, Season or Episode',
+                'Series.Status': 'Continuing, Ended, Canceled or Upcoming',
+                'Release.Theatrical': 'days',
+                'Release.Digital': 'days',
+                'Release.Physical': 'days',
+                'Series.FirstAired': 'days',
+                'Season.Latest': 'days',
+                'Season.Next': 'days',
+                'Episode.Last': 'days',
+                'Episode.Next': 'days'
+            };
 
             var LABEL_TEXT_OPERATORS = [['contains', 'contains'], ['is', 'is'], ['oneOf', 'is one of'], ['matches', 'matches pattern']];
 
@@ -9736,7 +9804,7 @@
             // The path and a count are one value, so they read "when" or "unless" rather than
             // naming tracks.
             function labelMatchChoices(field) {
-                return field === 'Path' || field === 'Rating' || /Count$/.test(field)
+                return field === 'Path' || field === 'Rating' || field === 'Item.Type' || /Count$/.test(field) || LABEL_RELEASE_FIELDS.indexOf(field) !== -1
                     ? [['any', 'When'], ['none', 'Unless']]
                     : [['any', 'Any'], ['none', 'No'], ['every', 'Every']];
             }
@@ -10481,7 +10549,7 @@
                                 + '<select class="homeCustomListInput" data-key="Match" aria-label="Which tracks">' + posterBadgeOptions(labelMatchChoices(condition.Field), condition.Match) + '</select>'
                                 + '<select class="homeCustomListInput" data-key="Field" aria-label="Field">' + posterBadgeOptions(POSTER_BADGE_FIELDS, condition.Field) + '</select>'
                                 + '<select class="homeCustomListInput" data-key="Operator" aria-label="Test">' + posterBadgeOptions(labelOperatorChoices(condition.Field, condition.Operator), condition.Operator) + '</select>'
-                                + '<input type="text" class="homeCustomListInput" data-key="Value" aria-label="Value"' + (number ? ' inputmode="decimal"' : '') + ' value="' + esc(condition.Value) + '" />'
+                                + '<input type="text" class="homeCustomListInput" data-key="Value" aria-label="Value"' + (number ? ' inputmode="decimal"' : '') + (LABEL_FIELD_HINTS[condition.Field] ? ' placeholder="' + esc(LABEL_FIELD_HINTS[condition.Field]) + '"' : '') + ' value="' + esc(condition.Value) + '" />'
                                 + '<button type="button" class="homeLayoutIconButton" data-action="removeCondition" title="Remove condition" aria-label="Remove condition"><span class="material-icons" aria-hidden="true" style="font-size:16px;">close</span></button>'
                                 + '</div>';
                         }).join('') + '<button type="button" class="moonfinLinkButton" data-action="addCondition">+ Add condition</button>';
@@ -10712,6 +10780,65 @@
                 labelTestTimer = setTimeout(function() { runLabelTest(); }, 400);
             }
 
+            // Two letters in upper case, or empty for anything else.
+            function releaseCountryValue(selector) {
+                var value = (document.querySelector(selector).value || '').trim().toUpperCase();
+                return /^[A-Z]{2}$/.test(value) ? value : '';
+            }
+
+            // Says whether release dates can be fetched, under the country settings.
+            function loadReleaseInfoStatus() {
+                var line = document.querySelector('#ReleaseInfoStatus');
+                if (!line) {
+                    return;
+                }
+
+                ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Moonfin/ReleaseInfo/Status'), dataType: 'json' }).then(function(status) {
+                    if (!status.seerrEnabled) {
+                        line.textContent = 'Seerr is off, so no release dates are read.';
+                    } else if (!status.adminSession) {
+                        line.textContent = 'No Seerr admin has signed in to Seerr in a Moonfin app yet, so no release dates can be read.';
+                    } else if (!status.inUse) {
+                        line.textContent = 'Release dates are read once a saved label uses a Movie or Series release field.';
+                    } else {
+                        line.textContent = status.stored + ' titles have release dates' + (status.pending ? ', ' + status.pending + ' more on the way.' : '.');
+                    }
+                }).catch(function() {
+                    line.textContent = '';
+                });
+            }
+
+            // What the test found of the item's release data from Seerr.
+            var RELEASE_STATE_TEXT = {
+                seerrOff: 'Seerr is off.',
+                notSaved: 'Save a label that uses a release field first, then test again.',
+                episode: 'Episodes have no release values. Their series and seasons do.',
+                noTmdbId: 'This item has no TMDB id, so Seerr can\'t be asked about it.',
+                noSession: 'No Seerr admin session, so the dates can\'t be read.',
+                pending: 'The dates are being read from Seerr. Test again in a moment.',
+                notFound: 'Seerr doesn\'t know this title.'
+            };
+
+            function labelReleaseHtml(release) {
+                if (!release) {
+                    return '';
+                }
+
+                var names = {};
+                POSTER_BADGE_FIELDS.forEach(function(field) { names[field[0]] = field[1]; });
+                var facts = release.facts || [];
+                var rows = facts.map(function(fact) {
+                    var value = fact.value == null ? 'none' : fact.value;
+                    var source = fact.source ? ' (' + (fact.source === 'world' ? 'earliest anywhere' : fact.source) + ')' : '';
+                    return '<div class="labelsTrack">' + esc((names[fact.field] || fact.field) + ': ' + value + source) + '</div>';
+                }).join('');
+                var why = RELEASE_STATE_TEXT[release.state];
+                return '<details><summary>Release dates from Seerr (' + facts.length + ')</summary>'
+                    + (why ? '<div class="labelsReportWhy">' + esc(why) + '</div>' : '')
+                    + rows
+                    + '</details>';
+            }
+
             function runLabelTest() {
                 var item = labelTestItem;
                 if (!item) {
@@ -10798,18 +10925,21 @@
                             : '<span class="labelsReportWhy">No label matches this item.</span>')
                         + '</div>'
                         + '<div class="labelsTrack">Age rating: ' + esc(labelTestResult.rating ? labelTestResult.rating + (labelTestResult.age != null ? ', age ' + labelTestResult.age : ', age unknown') : 'none') + '</div>'
+                        + labelReleaseHtml(labelTestResult.release)
                         + '<details><summary>Tracks in this file (' + tracks.length + ')</summary>'
                         + '<div class="labelsTrack">' + esc(labelTestResult.path || '') + '</div>'
                         + tracks.map(function(track) { return '<div class="labelsTrack">' + esc(labelTrackText(track)) + '</div>'; }).join('')
                         + '</details>';
                 }
 
-                // The fold stays open across reruns while rules are edited.
-                var wasOpen = report.querySelector('details') && report.querySelector('details').open;
+                // The folds stay open across reruns while rules are edited.
+                var wasOpen = Array.prototype.map.call(report.querySelectorAll('details'), function(fold) { return fold.open; });
                 report.innerHTML = head + poster + body;
-                if (wasOpen && report.querySelector('details')) {
-                    report.querySelector('details').open = true;
-                }
+                Array.prototype.forEach.call(report.querySelectorAll('details'), function(fold, index) {
+                    if (wasOpen[index]) {
+                        fold.open = true;
+                    }
+                });
 
                 var testPoster = report.querySelector('#LabelsTestPoster');
                 setLabelPosterArt(testPoster, labelTestItem);
@@ -12186,6 +12316,10 @@
                     document.querySelector('#AnimeMarkerVerboseLogging').checked = config.AnimeMarkerVerboseLogging === true;
                     loadLibraryPicker('#AnimeMarkerLibraryPicker', 'animeMarkerLibraryCb', config.AnimeMarkerLibraryIds || []);
                     setPosterBadgeRules(config.PosterBadgeRules, config.PosterBadgeDefaults);
+                    document.querySelector('#ReleaseCountry').value = config.ReleaseCountry != null ? config.ReleaseCountry : 'US';
+                    document.querySelector('#ReleaseCountryFallback').value = config.ReleaseCountryFallback != null ? config.ReleaseCountryFallback : 'US';
+                    document.querySelector('#ReleaseWorldwideFallback').checked = config.ReleaseWorldwideFallback !== false;
+                    loadReleaseInfoStatus();
                     document.querySelector('#WebDefaultServerUrl').value = config.WebDefaultServerUrl || '';
                     document.querySelector('#WebForcedServerUrl').value = config.WebForcedServerUrl || '';
                     document.querySelector('#WebEnableWebRtcScan').checked = config.WebEnableWebRtcScan !== false;
@@ -13395,6 +13529,9 @@
                         ).map(function (cb) { return cb.getAttribute('data-id'); });
                         config.PosterBadgeRules = getPosterBadgeRules();
                         config.PosterBadgeDefaults = getPosterBadgeDefaults();
+                        config.ReleaseCountry = releaseCountryValue('#ReleaseCountry') || 'US';
+                        config.ReleaseCountryFallback = releaseCountryValue('#ReleaseCountryFallback');
+                        config.ReleaseWorldwideFallback = document.querySelector('#ReleaseWorldwideFallback').checked;
                         config.WebDefaultServerUrl = document.querySelector('#WebDefaultServerUrl').value || null;
                         config.WebForcedServerUrl = document.querySelector('#WebForcedServerUrl').value || null;
                         config.WebEnableWebRtcScan = document.querySelector('#WebEnableWebRtcScan').checked;
@@ -13449,6 +13586,8 @@
                             return ApiClient.updatePluginConfiguration(MoonfinConfig.pluginUniqueId, payload);
                         }).then(function(result) {
                             Dashboard.processPluginConfigurationUpdateResult(result);
+                            // Whether release dates are read depends on the labels just saved.
+                            loadReleaseInfoStatus();
                         });
                     });
                 }

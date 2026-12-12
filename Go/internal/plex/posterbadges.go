@@ -43,7 +43,10 @@ type plexBadgeItem struct {
 	// The show of a season, and of an episode.
 	ParentRatingKey      string `json:"parentRatingKey"`
 	GrandparentRatingKey string `json:"grandparentRatingKey"`
-	Media                []struct {
+	// Index is a season's number.
+	Index int       `json:"index"`
+	GUID  plexGUIDs `json:"Guid"`
+	Media []struct {
 		Part []struct {
 			File string `json:"file"`
 			// Nil when Plex hasn't read the file's tracks yet.
@@ -69,28 +72,38 @@ func (c *Companion) BadgeFiles(ctx context.Context, caller api.Identity, ids []s
 	}
 	files := map[string]api.BadgeFile{}
 	// A season has no rating, and an episode seldom one of its own: theirs is
-	// the show's, read once for all of them.
+	// the show's, read once for all of them. A season's release data is its
+	// show's too, so its show is always read.
 	var missing []string
 	for _, item := range items {
 		if file, ok := badgeFileOf(item); ok {
 			files[item.RatingKey] = file
-			if show := showOf(item); file.Rating == "" && show != "" && !slices.Contains(missing, show) {
+			show := showOf(item)
+			if show != "" && (file.Rating == "" || item.Type == "season") && !slices.Contains(missing, show) {
 				missing = append(missing, show)
 			}
 		}
 	}
 	if len(missing) > 0 {
-		// The show's rating is only a fallback, so a failed lookup leaves it empty.
+		// The show's rating and id are only fallbacks, so a failed lookup leaves them empty.
 		parents, _ := c.badgeItems(ctx, caller, missing)
-		shows := map[string]string{}
+		shows := map[string]plexBadgeItem{}
 		for _, show := range parents {
-			shows[show.RatingKey] = show.ContentRating
+			shows[show.RatingKey] = show
 		}
 		for _, item := range items {
-			if file, ok := files[item.RatingKey]; ok && file.Rating == "" {
-				file.Rating = shows[showOf(item)]
-				files[item.RatingKey] = file
+			file, ok := files[item.RatingKey]
+			show, known := shows[showOf(item)]
+			if !ok || !known {
+				continue
 			}
+			if file.Rating == "" {
+				file.Rating = show.ContentRating
+			}
+			if item.Type == "season" {
+				file.TmdbID = tmdbOf(show.GUID)
+			}
+			files[item.RatingKey] = file
 		}
 	}
 	return files, nil
@@ -112,7 +125,7 @@ func (c *Companion) badgeItems(ctx context.Context, caller api.Identity, keys []
 	var items []plexBadgeItem
 	for start := 0; start < len(keys); start += badgeBatch {
 		batch := keys[start:min(start+badgeBatch, len(keys))]
-		status, body, err := c.get(ctx, c.cfg.PMS+"/library/metadata/"+strings.Join(batch, ","), caller.Token)
+		status, body, err := c.get(ctx, c.cfg.PMS+"/library/metadata/"+strings.Join(batch, ",")+"?includeGuids=1", caller.Token)
 		if err != nil {
 			return nil, err
 		}
@@ -140,13 +153,19 @@ func (c *Companion) badgeItems(ctx context.Context, caller api.Identity, keys []
 // stored more than once. A show or a season has no file, only a rating. False
 // for anything else.
 func badgeFileOf(item plexBadgeItem) (api.BadgeFile, bool) {
-	if item.Type == "show" || item.Type == "season" {
-		return api.BadgeFile{Name: item.Title, Rating: item.ContentRating, NoFile: true}, true
-	}
-	if item.Type != "movie" && item.Type != "episode" {
+	switch item.Type {
+	case "show":
+		return api.BadgeFile{Name: item.Title, Rating: item.ContentRating, NoFile: true, Kind: "Series", TmdbID: tmdbOf(item.GUID)}, true
+	case "season":
+		return api.BadgeFile{Name: item.Title, Rating: item.ContentRating, NoFile: true, Kind: "Season", Season: item.Index}, true
+	case "movie", "episode":
+	default:
 		return api.BadgeFile{}, false
 	}
-	file := api.BadgeFile{Name: item.Title, Rating: item.ContentRating}
+	file := api.BadgeFile{Name: item.Title, Rating: item.ContentRating, Kind: "Episode"}
+	if item.Type == "movie" {
+		file.Kind, file.TmdbID = "Movie", tmdbOf(item.GUID)
+	}
 	best := -1
 	for _, media := range item.Media {
 		if len(media.Part) == 0 {
@@ -299,4 +318,51 @@ func (c *Companion) BadgeSearch(ctx context.Context, caller api.Identity, term s
 		}
 	}
 	return items, nil
+}
+
+// tmdbOf is the TMDB id in Plex's Guid list, or 0 without one.
+func tmdbOf(guids plexGUIDs) int {
+	for _, g := range guids {
+		if id, ok := strings.CutPrefix(g.ID, "tmdb://"); ok {
+			if n, err := strconv.Atoi(id); err == nil && n > 0 {
+				return n
+			}
+		}
+	}
+	return 0
+}
+
+// ReleaseTitles is every movie and show on the server by TMDB id, read as the
+// server owner, for the nightly release info run.
+func (c *Companion) ReleaseTitles(ctx context.Context) ([]string, error) {
+	token := c.ownerToken()
+	if token == "" {
+		return nil, fmt.Errorf("the server owner hasn't signed in on the Moonbase page yet")
+	}
+	sections, err := c.sections(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	var keys []string
+	for _, s := range sections {
+		var kind, mediaType string
+		switch s.Type {
+		case "movie":
+			kind, mediaType = "1", "movie"
+		case "show":
+			kind, mediaType = "2", "tv"
+		default:
+			continue
+		}
+		items, err := c.sectionItems(ctx, token, s.Key, kind, true)
+		if err != nil {
+			return nil, err
+		}
+		for _, it := range items {
+			if id := tmdbOf(it.GUID); id > 0 {
+				keys = append(keys, mediaType+":"+strconv.Itoa(id))
+			}
+		}
+	}
+	return keys, nil
 }

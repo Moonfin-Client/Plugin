@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Moonfin.ReleaseInfo;
 
 namespace Moonfin.PosterBadges;
 
@@ -117,7 +118,9 @@ public class PosterBadgeCondition
     /// <summary>
     /// "Path" for the file path, "Rating" for the age rating, a track type and one of its properties, such as
     /// "Audio.Title" or "Video.Height", or a track type and "Count" or "LanguageCount",
-    /// such as "Audio.LanguageCount".
+    /// such as "Audio.LanguageCount". "Item.Type" for the kind of item, and one of
+    /// <see cref="ReleaseFacts.Fields"/>, such as "Release.Digital", for what Seerr knows
+    /// about its release.
     /// </summary>
     public string Field { get; set; } = "Path";
 
@@ -263,12 +266,20 @@ public static class PosterBadgeMatcher
     /// <summary>
     /// A short fingerprint of the rules and the defaults. Clients keep labels for the whole
     /// session, and drop them when this changes, so an edit shows without a restart. Built by
-    /// hand rather than with string.GetHashCode, which changes on every server start.
+    /// hand rather than with string.GetHashCode, which changes on every server start. The
+    /// extra is anything else the labels depend on: the release fields are counted from today
+    /// and from what Seerr answered, so the server passes the day and its release data's
+    /// generation, and clients ask again when either moves.
     /// </summary>
-    public static string Version(IEnumerable<PosterBadgeRule>? rules, PosterBadgeDefaults? defaults)
+    public static string Version(IEnumerable<PosterBadgeRule>? rules, PosterBadgeDefaults? defaults, string? extra = null)
     {
         var text = new System.Text.StringBuilder();
         void Add(object? value) => text.Append(value).Append('\u001f');
+
+        if (!string.IsNullOrEmpty(extra))
+        {
+            Add(extra);
+        }
 
         if (defaults != null)
         {
@@ -306,6 +317,31 @@ public static class PosterBadgeMatcher
         return hash.ToString("x16", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>
+    /// Whether an enabled rule reads one of the release fields, so the server only asks Seerr
+    /// for release data someone uses.
+    /// </summary>
+    public static bool UsesReleaseFields(IEnumerable<PosterBadgeRule>? rules)
+    {
+        foreach (var rule in rules ?? Array.Empty<PosterBadgeRule>())
+        {
+            if (rule == null || !rule.Enabled || !string.IsNullOrWhiteSpace(rule.Preset) || rule.Conditions == null)
+            {
+                continue;
+            }
+
+            if (rule.Conditions.Exists(condition => ReleaseFacts.IsField(condition?.Field)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The kind of item a condition on "Item.Type" compares with.</summary>
+    public const string ItemTypeField = "Item.Type";
+
     /// <summary>Ids come dashed or not depending on the server and the client, so they are compared as guids.</summary>
     private static Guid? ParseGuid(string? id) => Guid.TryParse(id?.Trim(), out var guid) ? guid : (Guid?)null;
 
@@ -314,7 +350,8 @@ public static class PosterBadgeMatcher
     /// track objects, read by property name, so this works with Jellyfin and Emby alike. A
     /// series or season has no file: its path and streams are null, so only the rating counts.
     /// The age is the server's own reading of the rating, when it has one; otherwise the
-    /// number in the rating's text is used.
+    /// number in the rating's text is used. The item's kind and its release values are null
+    /// when the server doesnt know them, so conditions on them fail.
     /// </summary>
     public static List<PosterBadge> Match(
         IEnumerable<PosterBadgeRule>? rules,
@@ -322,7 +359,9 @@ public static class PosterBadgeMatcher
         IEnumerable? streams,
         PosterBadgeDefaults? defaults = null,
         string? rating = null,
-        int? age = null)
+        int? age = null,
+        string? itemType = null,
+        ReleaseFacts? release = null)
     {
         var badges = new List<PosterBadge>();
         if (rules == null)
@@ -371,7 +410,7 @@ public static class PosterBadgeMatcher
                 // A rule with no conditions would badge every poster on the server.
                 holds = rule.Conditions != null
                     && rule.Conditions.Count > 0
-                    && rule.Conditions.TrueForAll(condition => Holds(condition, path, tracks, rating));
+                    && rule.Conditions.TrueForAll(condition => Holds(condition, path, tracks, rating, itemType, release));
             }
 
             // The rating's text is only known now, and may match another label's.
@@ -495,7 +534,13 @@ public static class PosterBadgeMatcher
     }
 
     /// <summary>Whether one condition holds for the file. Public for the admin page's test.</summary>
-    public static bool Holds(PosterBadgeCondition? condition, string? path, List<object>? tracks, string? rating = null)
+    public static bool Holds(
+        PosterBadgeCondition? condition,
+        string? path,
+        List<object>? tracks,
+        string? rating = null,
+        string? itemType = null,
+        ReleaseFacts? release = null)
     {
         var field = condition?.Field?.Trim();
         if (condition == null || string.IsNullOrEmpty(field))
@@ -518,7 +563,7 @@ public static class PosterBadgeMatcher
             return false;
         }
 
-        var values = ValuesOf(field!, path, tracks, rating);
+        var values = ValuesOf(field!, path, tracks, rating, itemType, release);
         if (values == null)
         {
             return false;
@@ -558,10 +603,22 @@ public static class PosterBadgeMatcher
 
     /// <summary>
     /// The values a condition looks at: the path, the age rating, the number of tracks of a
-    /// type, or that property of each track of the type. Null for a field that names nothing.
+    /// type, or that property of each track of the type, the item's kind or a release value.
+    /// Null for a field that names nothing or a value that isnt known.
     /// </summary>
-    private static List<string?>? ValuesOf(string field, string? path, List<object>? tracks, string? rating)
+    private static List<string?>? ValuesOf(string field, string? path, List<object>? tracks, string? rating, string? itemType, ReleaseFacts? release)
     {
+        if (string.Equals(field, ItemTypeField, StringComparison.OrdinalIgnoreCase))
+        {
+            return string.IsNullOrWhiteSpace(itemType) ? null : new List<string?> { itemType!.Trim() };
+        }
+
+        // Unknown release data is not "no release": "none" never holds before Seerr answered.
+        if (ReleaseFacts.IsField(field))
+        {
+            return release?.Values(field);
+        }
+
         // No path is no file, as on a series, not an empty path: "unless the path says
         // REMUX" doesnt hold there.
         if (string.Equals(field, "Path", StringComparison.OrdinalIgnoreCase))
