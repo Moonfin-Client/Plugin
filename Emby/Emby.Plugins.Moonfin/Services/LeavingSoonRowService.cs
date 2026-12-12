@@ -5,6 +5,8 @@ using System.Linq;
 using System.Net.Http;
 using Emby.Plugins.Moonfin.Api;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Model.Logging;
 using Moonfin.Reclaimerr;
 
@@ -38,7 +40,8 @@ namespace Emby.Plugins.Moonfin.Services
                     config.ReclaimerrUrl,
                     config.ReclaimerrApiKey,
                     config.ReclaimerrKeepDays,
-                    config.ReclaimerrKeepAdminsOnly);
+                    config.ReclaimerrKeepAdminsOnly,
+                    config.ReclaimerrAllowDeleteRequests);
 
         /// <summary>
         /// The item number for the id an app sent, or null when it names no item. An item's GUID
@@ -62,9 +65,9 @@ namespace Emby.Plugins.Moonfin.Services
         /// parental limits and blocked tags; a query by id doesn't limit libraries, so each item
         /// is checked for that on top.
         /// </summary>
-        private IReadOnlyDictionary<string, Func<object>> Visible(IReadOnlyList<string> itemIds, User user)
+        private IReadOnlyDictionary<string, (string? MediaType, Func<object> Card)> Visible(IReadOnlyList<string> itemIds, User user)
         {
-            var visible = new Dictionary<string, Func<object>>(StringComparer.Ordinal);
+            var visible = new Dictionary<string, (string? MediaType, Func<object> Card)>(StringComparer.Ordinal);
             var wanted = itemIds.Select(id => long.Parse(id, CultureInfo.InvariantCulture)).ToArray();
             var libraryManager = PluginServices.LibraryManager;
 
@@ -86,10 +89,13 @@ namespace Emby.Plugins.Moonfin.Services
                 if (!asked.Contains(item.InternalId) || !item.IsVisibleStandalone(user) || !limit.IsAllowed(PosterBadgesService.RatingOf(item))) continue;
 
                 var key = item.InternalId.ToString(CultureInfo.InvariantCulture);
-                visible[key] = () => SettingsService.MapItemToDto(item, user, key);
+                visible[key] = (MediaTypeOf(item), () => SettingsService.MapItemToDto(item, user, key));
             }
 
             return visible;
         }
+
+        /// <summary>Null for what can't be requested: only movies and whole series can.</summary>
+        private static string? MediaTypeOf(BaseItem item) => item is Movie ? "movie" : item is Series ? "series" : null;
     }
 }

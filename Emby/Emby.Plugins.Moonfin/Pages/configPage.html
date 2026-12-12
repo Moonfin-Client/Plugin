@@ -2762,6 +2762,18 @@
                             </label>
                             <div class="fieldDescription">Everyone still sees the Leaving Soon row.</div>
                         </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label>
+                                <input type="checkbox" id="ReclaimerrAllowDeleteRequests" is="emby-checkbox" />
+                                <span>Allow delete requests</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Users can ask for a movie or series they can see to be deleted. Reclaimerr files it under their own
+                                account for an admin to approve. Turning this on needs the <code>delete_requests:create</code> and
+                                <code>delete_requests:read</code> token scopes. Never grant <code>delete_requests:manage</code>, which lets
+                                the token approve deletions. A Keep can hold back a request's approval until the Keep ends.
+                            </div>
+                        </div>
                     </div>
 
                     </section>

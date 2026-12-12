@@ -2483,6 +2483,18 @@
                             </label>
                             <div class="fieldDescription">Everyone still sees the Leaving Soon row.</div>
                         </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input type="checkbox" id="ReclaimerrAllowDeleteRequests" is="emby-checkbox" />
+                                <span>Allow delete requests</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Users can ask for a movie or series they can see to be deleted. Reclaimerr files it under their own
+                                account for an admin to approve. Turning this on needs the <code>delete_requests:create</code> and
+                                <code>delete_requests:read</code> token scopes. Never grant <code>delete_requests:manage</code>, which lets
+                                the token approve deletions. A Keep can hold back a request's approval until the Keep ends.
+                            </div>
+                        </div>
                     </div>
 
                     </section>
@@ -6949,7 +6961,7 @@
                 { parent: 'SeerrEnabled', off: ['true'], fields: ['DefaultSeerrOffNote'] },
                 { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'ArrInclude4kServers', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
                 { parent: 'StuckDownloadNotify', fields: ['StuckDownloadStalledHours'] },
-                { parent: 'ReclaimerrEnabled', fields: ['ReclaimerrUrl', 'ReclaimerrApiKey', 'ReclaimerrKeepDays', 'ReclaimerrKeepAdminsOnly'] },
+                { parent: 'ReclaimerrEnabled', fields: ['ReclaimerrUrl', 'ReclaimerrApiKey', 'ReclaimerrKeepDays', 'ReclaimerrKeepAdminsOnly', 'ReclaimerrAllowDeleteRequests'] },
                 { parent: 'MdblistOfficialListsEnabled', fields: ['MdblistOfficialListsMaxItems'] },
                 { parent: 'SmartSearchEnabled', fields: ['SmartSearchModel', 'SmartSearchEpisodes'] },
                 { parent: 'WatchPartiesEnabled', fields: ['WatchPartyEveryoneControl', 'WatchPartyChat', 'WatchPartyReactions', 'WatchPartyAlerts', 'WatchPartyMaxMembers'] },
@@ -12162,6 +12174,7 @@
                     document.querySelector('#ReclaimerrApiKey').value = config.ReclaimerrApiKey || '';
                     document.querySelector('#ReclaimerrKeepDays').value = config.ReclaimerrKeepDays != null ? config.ReclaimerrKeepDays : 30;
                     document.querySelector('#ReclaimerrKeepAdminsOnly').checked = config.ReclaimerrKeepAdminsOnly === true;
+                    document.querySelector('#ReclaimerrAllowDeleteRequests').checked = config.ReclaimerrAllowDeleteRequests === true;
                     document.querySelector('#PublicServerUrl').value = config.PublicServerUrl || '';
                     document.querySelector('#CalendarAdminsOnly').value = config.CalendarAdminsOnly === true ? 'true' : 'false';
                     document.querySelector('#CalendarDaysBack').value = config.CalendarDaysBack != null ? config.CalendarDaysBack : 14;
@@ -13372,6 +13385,7 @@
                         config.ReclaimerrApiKey = document.querySelector('#ReclaimerrApiKey').value.trim() || null;
                         config.ReclaimerrKeepDays = wholeNumberIn(document.querySelector('#ReclaimerrKeepDays').value, 1, 3650, 30);
                         config.ReclaimerrKeepAdminsOnly = document.querySelector('#ReclaimerrKeepAdminsOnly').checked;
+                        config.ReclaimerrAllowDeleteRequests = document.querySelector('#ReclaimerrAllowDeleteRequests').checked;
                         config.PublicServerUrl = document.querySelector('#PublicServerUrl').value || null;
                         config.CalendarAdminsOnly = document.querySelector('#CalendarAdminsOnly').value === 'true';
                         config.CalendarDaysBack = wholeNumberIn(document.querySelector('#CalendarDaysBack').value, 0, 365, 14);

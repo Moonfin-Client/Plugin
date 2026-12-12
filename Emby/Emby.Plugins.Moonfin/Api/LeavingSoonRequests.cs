@@ -23,4 +23,13 @@ namespace Emby.Plugins.Moonfin.Api
     {
         public string ItemId { get; set; } = string.Empty;
     }
+
+    /// <summary>Asks Reclaimerr to delete a movie or series, pending an admin's approval.</summary>
+    [Route("/Moonfin/LeavingSoon/RequestDelete/{ItemId}", "POST")]
+    [Authenticated]
+    public class RequestLeavingSoonDeletionRequest : IReturn<object>, IRequiresRequestStream
+    {
+        public string ItemId { get; set; } = string.Empty;
+        public System.IO.Stream RequestStream { get; set; } = null!;
+    }
 }

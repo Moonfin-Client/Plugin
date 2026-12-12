@@ -27,6 +27,8 @@ public sealed class ReclaimerrClient
 
     public const int MaxResponseBytes = 4 * 1024 * 1024;
 
+    public const int MaxReasonLength = 1000;
+
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
 
     private static readonly JsonSerializerOptions BodyOptions = new JsonSerializerOptions
@@ -78,6 +80,35 @@ public sealed class ReclaimerrClient
                 expires_at = expiresAtUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
             },
             cancellationToken);
+    }
+
+    /// <summary>
+    /// Files a pending delete request in the name of the user linked to a media server account.
+    /// The title is named by the server's own item id, since two titles can share a TMDB id.
+    /// </summary>
+    /// <param name="mediaType">"movie" or "series".</param>
+    /// <param name="itemId">As <see cref="ReclaimerrItemId"/> spells it.</param>
+    /// <param name="service">Reclaimerr's name for the media server, "jellyfin" or "emby".</param>
+    public Task RequestDeleteAsync(string mediaType, string itemId, string service, Guid userId, string? reason, CancellationToken cancellationToken) =>
+        PostAsync(
+            "/api/v1/delete-requests",
+            new
+            {
+                media_type = mediaType,
+                source_item_id = itemId,
+                requester = new { source_service = service, source_user_id = userId.ToString("N") },
+                reason = string.IsNullOrWhiteSpace(reason) ? null : reason!.Trim(),
+            },
+            cancellationToken);
+
+    /// <summary>
+    /// Every item and user, in <paramref name="service"/>'s spelling, with a pending delete
+    /// request. This needs the delete_requests:read scope; without it Reclaimerr answers 403.
+    /// </summary>
+    public async Task<HashSet<(string ItemId, Guid UserId)>> GetPendingDeleteRequestsAsync(string service, CancellationToken cancellationToken)
+    {
+        var pending = await GetPagesAsync("/api/v1/delete-requests", "status=pending&", element => ParsePendingRequest(element, service), cancellationToken).ConfigureAwait(false);
+        return new HashSet<(string ItemId, Guid UserId)>(pending.SelectMany(request => request));
     }
 
     private async Task PostAsync<T>(string path, T body, CancellationToken cancellationToken)
@@ -188,6 +219,15 @@ public sealed class ReclaimerrClient
 
         var ids = ItemIds(element, service);
         return ids.Count == 0 ? null : new ReclaimerrEntry(target, Text(element, "source"), Int(element, "candidate_id"), leavingAt.UtcDateTime, ids);
+    }
+
+    private static List<(string ItemId, Guid UserId)> ParsePendingRequest(JsonElement element, string service)
+    {
+        var users = Objects(element, "requested_by_media_identities", service)
+            .Select(identity => Guid.TryParse(Text(identity, "source_user_id"), out var id) ? id : (Guid?)null)
+            .OfType<Guid>()
+            .ToList();
+        return ItemIds(element, service).SelectMany(item => users.Select(user => (item, user))).ToList();
     }
 
     /// <summary>The ids of one media server's items an entry names, each once.</summary>

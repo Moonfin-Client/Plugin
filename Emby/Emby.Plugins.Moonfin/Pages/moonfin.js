@@ -561,7 +561,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         { parent: 'SeerrEnabled', off: ['true'], fields: ['DefaultSeerrOffNote'] },
         { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'ArrInclude4kServers', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
         { parent: 'StuckDownloadNotify', fields: ['StuckDownloadStalledHours'] },
-        { parent: 'ReclaimerrEnabled', fields: ['ReclaimerrUrl', 'ReclaimerrApiKey', 'ReclaimerrKeepDays', 'ReclaimerrKeepAdminsOnly'] },
+        { parent: 'ReclaimerrEnabled', fields: ['ReclaimerrUrl', 'ReclaimerrApiKey', 'ReclaimerrKeepDays', 'ReclaimerrKeepAdminsOnly', 'ReclaimerrAllowDeleteRequests'] },
         { parent: 'LiveTvDetectIncompleteRecordings', fields: ['LiveTvAutoRecordCompleteShowing', 'LiveTvDeleteIncompleteCopies', 'LiveTvIncompleteThresholdPercent'] },
         { parent: 'MdblistOfficialListsEnabled', fields: ['MdblistOfficialListsMaxItems'] },
         { parent: 'SmartSearchEnabled', fields: ['SmartSearchModel', 'SmartSearchEpisodes'] },
@@ -3132,6 +3132,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             view.querySelector('#ReclaimerrApiKey').value = config.ReclaimerrApiKey || '';
             view.querySelector('#ReclaimerrKeepDays').value = config.ReclaimerrKeepDays != null ? config.ReclaimerrKeepDays : 30;
             view.querySelector('#ReclaimerrKeepAdminsOnly').checked = config.ReclaimerrKeepAdminsOnly === true;
+            view.querySelector('#ReclaimerrAllowDeleteRequests').checked = config.ReclaimerrAllowDeleteRequests === true;
             view.querySelector('#PublicServerUrl').value = config.PublicServerUrl || '';
             loadWebhookProvisioningStatus(view);
             view.querySelector('#CalendarAdminsOnly').value = config.CalendarAdminsOnly === true ? 'true' : 'false';
@@ -3582,6 +3583,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             config.ReclaimerrApiKey = view.querySelector('#ReclaimerrApiKey').value.trim() || null;
             config.ReclaimerrKeepDays = wholeNumberIn(view.querySelector('#ReclaimerrKeepDays').value, 1, 3650, 30);
             config.ReclaimerrKeepAdminsOnly = view.querySelector('#ReclaimerrKeepAdminsOnly').checked;
+            config.ReclaimerrAllowDeleteRequests = view.querySelector('#ReclaimerrAllowDeleteRequests').checked;
             config.PublicServerUrl = view.querySelector('#PublicServerUrl').value || null;
             config.CalendarAdminsOnly = view.querySelector('#CalendarAdminsOnly').value === 'true';
             config.CalendarDaysBack = wholeNumberIn(view.querySelector('#CalendarDaysBack').value, 0, 365, 14);

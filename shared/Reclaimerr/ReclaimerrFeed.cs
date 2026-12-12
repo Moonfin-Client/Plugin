@@ -17,7 +17,8 @@ public enum ReclaimerrKeepOutcome
 
 /// <summary>
 /// What is leaving one media server soon: Reclaimerr's feed without the protected titles, kept
-/// for a minute so every Home screen doesn't ask again.
+/// for a minute so every Home screen doesn't ask again. The pending delete requests are kept the
+/// same way for every details page.
 /// </summary>
 public sealed class ReclaimerrFeed
 {
@@ -32,6 +33,7 @@ public sealed class ReclaimerrFeed
     private readonly SemaphoreSlim _loading = new SemaphoreSlim(1, 1);
     private readonly object _cacheLock = new object();
     private Cached<IReadOnlyList<ReclaimerrLeaving>?>? _leaving;
+    private Cached<HashSet<(string ItemId, Guid UserId)>>? _pending;
     private int _generation;
 
     /// <param name="httpClient">Hands out the HttpClient each call uses, built on <see cref="ReclaimerrClient.CreateHandler"/>.</param>
@@ -52,6 +54,23 @@ public sealed class ReclaimerrFeed
     /// </summary>
     public Task<IReadOnlyList<ReclaimerrLeaving>?> LoadAsync(ReclaimerrSettings settings, CancellationToken cancellationToken) =>
         CachedAsync<IReadOnlyList<ReclaimerrLeaving>?>(() => _leaving, cached => _leaving = cached, settings, FetchAsync, null, cancellationToken);
+
+    /// <summary>
+    /// Whether this user's delete request for the item is still waiting, so the button isn't
+    /// offered twice. A token without the delete_requests:read scope can't tell, which counts as
+    /// "no" and is logged once per cache window.
+    /// </summary>
+    public async Task<bool> IsDeletePendingAsync(ReclaimerrSettings settings, string itemId, Guid userId, CancellationToken cancellationToken)
+    {
+        var pending = await CachedAsync(
+            () => _pending,
+            cached => _pending = cached,
+            settings,
+            (s, token) => new ReclaimerrClient(_httpClient(), s).GetPendingDeleteRequestsAsync(_service, token),
+            new HashSet<(string ItemId, Guid UserId)>(),
+            cancellationToken).ConfigureAwait(false);
+        return pending.Contains((itemId, userId));
+    }
 
     /// <summary>
     /// Reads the feed afresh, so a schedule made in the last minute counts, then protects
@@ -104,12 +123,14 @@ public sealed class ReclaimerrFeed
         return (ReclaimerrKeepOutcome.Kept, expiresAt);
     }
 
-    private void Invalidate()
+    /// <summary>Forgets what was read, so the next call asks Reclaimerr again.</summary>
+    internal void Invalidate()
     {
         lock (_cacheLock)
         {
             _generation++;
             _leaving = null;
+            _pending = null;
         }
     }
 

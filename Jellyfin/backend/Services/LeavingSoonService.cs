@@ -1,4 +1,6 @@
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.Logging;
 using Moonfin.Reclaimerr;
@@ -47,7 +49,8 @@ public class LeavingSoonService
                 config.ReclaimerrUrl,
                 config.ReclaimerrApiKey,
                 config.ReclaimerrKeepDays,
-                config.ReclaimerrKeepAdminsOnly);
+                config.ReclaimerrKeepAdminsOnly,
+                config.ReclaimerrAllowDeleteRequests);
 
     /// <summary>The calling user, or null when Jellyfin doesn't know them.</summary>
     public LeavingSoonViewer? ViewerFor(Guid userId, string? userName, bool isAdmin)
@@ -63,9 +66,9 @@ public class LeavingSoonService
     /// limits and blocked tags; a query by id doesn't limit libraries, so each item is checked
     /// for that on top.
     /// </summary>
-    private IReadOnlyDictionary<string, Func<object>> Visible(IReadOnlyList<string> ids, object user, Guid userId)
+    private IReadOnlyDictionary<string, (string? MediaType, Func<object> Card)> Visible(IReadOnlyList<string> ids, object user, Guid userId)
     {
-        var visible = new Dictionary<string, Func<object>>();
+        var visible = new Dictionary<string, (string? MediaType, Func<object> Card)>();
         var wanted = ids.Select(Guid.Parse).ToHashSet();
         var query = new InternalItemsQuery
         {
@@ -86,10 +89,13 @@ public class LeavingSoonService
         {
             if (wanted.Contains(item.Id) && UserReflection.IsVisibleStandaloneTo(item, user) && limit.IsAllowed(PosterBadgesController.RatingOf(item)))
             {
-                visible[item.Id.ToString("N")] = () => _mapper.Map(item, user);
+                visible[item.Id.ToString("N")] = (MediaTypeOf(item), () => _mapper.Map(item, user));
             }
         }
 
         return visible;
     }
+
+    /// <summary>Null for what can't be requested: only movies and whole series can.</summary>
+    private static string? MediaTypeOf(BaseItem item) => item is Movie ? "movie" : item is Series ? "series" : null;
 }

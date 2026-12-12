@@ -43,9 +43,22 @@ public class LeavingSoonItemResponse
 
     [JsonPropertyName("canKeep")]
     public bool CanKeep { get; set; }
+
+    /// <summary>Whether to offer "request deletion", leaving soon or not.</summary>
+    [JsonPropertyName("canRequestDelete")]
+    public bool CanRequestDelete { get; set; }
 }
 
-/// <summary>The answer to an action on an item, such as Keep.</summary>
+public class LeavingSoonRequestDeleteBody
+{
+    /// <summary>The cap on the body. A reason is at most 1,000 characters, which JSON spells in 12 bytes each at worst.</summary>
+    public const int MaxBodyBytes = 16 * 1024;
+
+    [JsonPropertyName("reason")]
+    public string? Reason { get; set; }
+}
+
+/// <summary>The answer to Keep or a delete request.</summary>
 public class LeavingSoonActionResponse
 {
     [JsonPropertyName("success")]

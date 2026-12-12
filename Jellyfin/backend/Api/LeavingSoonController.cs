@@ -1,4 +1,5 @@
 using System.Net.Mime;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -95,6 +96,56 @@ public class LeavingSoonController : ControllerBase
         }
 
         var (status, body) = await _leaving.Rows.KeepAsync(Settings, ViewerFor(userId.Value), IdOf(itemId), cancellationToken).ConfigureAwait(false);
+        return StatusCode(status, body);
+    }
+
+    /// <summary>Asks Reclaimerr to delete a movie or series, pending an admin's approval.</summary>
+    [HttpPost("RequestDelete/{itemId}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType(StatusCodes.Status502BadGateway)]
+    public async Task<ActionResult<LeavingSoonActionResponse>> RequestDelete(
+        [FromRoute] Guid itemId,
+        CancellationToken cancellationToken)
+    {
+        var userId = this.GetUserIdFromClaims();
+        if (userId == null)
+        {
+            return Unauthorized(new { Error = "User not authenticated" });
+        }
+
+        // Read the body here rather than letting model binding do it: a request over the cap makes
+        // Kestrel throw while binding, which Jellyfin turns into a 500 instead of a 413.
+        using var buffered = new MemoryStream();
+        var chunk = new byte[4096];
+        int read;
+        while ((read = await Request.Body.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            if (buffered.Length + read > LeavingSoonRequestDeleteBody.MaxBodyBytes)
+            {
+                return StatusCode(StatusCodes.Status413PayloadTooLarge, new LeavingSoonActionResponse { Error = "The request body is too large" });
+            }
+
+            buffered.Write(chunk, 0, read);
+        }
+
+        string? reason = null;
+        if (buffered.Length > 0)
+        {
+            try
+            {
+                reason = JsonSerializer.Deserialize<LeavingSoonRequestDeleteBody>(buffered.ToArray())?.Reason;
+            }
+            catch (JsonException)
+            {
+                return BadRequest(new LeavingSoonActionResponse { Error = "The request body is not valid" });
+            }
+        }
+
+        var (status, body) = await _leaving.Rows.RequestDeleteAsync(Settings, ViewerFor(userId.Value), IdOf(itemId), reason, cancellationToken).ConfigureAwait(false);
         return StatusCode(status, body);
     }
 
