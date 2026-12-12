@@ -45,6 +45,7 @@ namespace Emby.Plugins.Moonfin
         public SeasonalSuggestionsCacheService? SeasonalSuggestions { get; private set; }
         public SeerrAvailabilityService? SeerrAvailability { get; private set; }
         public SeasonalRowService? SeasonalRows { get; private set; }
+        public LeavingSoonRowService? LeavingSoon { get; private set; }
         public StudioLogoCacheService? StudioLogoCache { get; private set; }
         public StudioLogoFetchService? StudioLogoFetch { get; private set; }
         public GameThumbService? GameThumbs { get; private set; }
@@ -250,6 +251,7 @@ namespace Emby.Plugins.Moonfin
             SeasonalSuggestions = new SeasonalSuggestionsCacheService(seasonalLogger);
             SeerrAvailability = new SeerrAvailabilityService(SeerrService, SettingsService);
             SeasonalRows = new SeasonalRowService(configManager, SettingsService, RatingLimits, TmdbRatings, SeasonalKeywords, SeasonalSuggestions, SeerrAvailability, seasonalLogger);
+            LeavingSoon = new LeavingSoonRowService(RatingLimits, logManager.GetLogger("MoonfinLeavingSoon"));
             StudioLogoCache = new StudioLogoCacheService(mdbLogger);
             StudioLogoFetch = new StudioLogoFetchService(StudioLogoCache, mdbLogger);
             // One client for every RomM call. A ROM stream outlives the timeout, which only covers the headers.

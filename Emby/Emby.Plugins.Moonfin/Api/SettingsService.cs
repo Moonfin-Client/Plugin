@@ -106,6 +106,8 @@ namespace Emby.Plugins.Moonfin.Api
                 messagesSupported = true,
                 pinSupported = true,
                 smartSearchEnabled = config?.SmartSearchEnabled ?? false,
+                // The admin connected Reclaimerr, so apps can call /Moonfin/LeavingSoon.
+                leavingSoonSupported = LeavingSoonRowService.Settings(config) != null,
                 recommendationsSupported = config?.RecommendationsProviderEnabled ?? true,
                 incompleteRecordingsSupported = config?.LiveTvDetectIncompleteRecordings ?? true,
                 recordingOwnersSupported = RecordingOwnersSupported(config, PluginServices.RecordingOwners != null),
@@ -897,7 +899,7 @@ namespace Emby.Plugins.Moonfin.Api
         /// A trimmed BaseItemDto for a card. With a user it carries their played state too, which
         /// cards read for the checkmark and the resume bar.
         /// </summary>
-        internal static object MapItemToDto(BaseItem item, User? user)
+        internal static object MapItemToDto(BaseItem item, User? user, string? clientId = null)
         {
             // Every image a card can ask for. Without Thumb and Banner a row set to either falls
             // back to the backdrop even when the library has the real art.
@@ -926,7 +928,7 @@ namespace Emby.Plugins.Moonfin.Api
             // shape the core item APIs return.
             return new
             {
-                Id = item.Id,
+                Id = (object?)clientId ?? item.Id,
                 Name = item.Name,
                 Type = item.GetType().Name,
                 ProductionYear = item.ProductionYear,
