@@ -537,6 +537,9 @@ public class MoonfinSettingsProfile
     [JsonPropertyName("hideDetailsMediaDescriptionBoxSet")]
     public bool? HideDetailsMediaDescriptionBoxSet { get; set; }
 
+    [JsonPropertyName("minimalistEpisodeDetails")]
+    public bool? MinimalistEpisodeDetails { get; set; }
+
     [JsonPropertyName("detailUseSeriesThumbnails")]
     public bool? DetailUseSeriesThumbnails { get; set; }
 

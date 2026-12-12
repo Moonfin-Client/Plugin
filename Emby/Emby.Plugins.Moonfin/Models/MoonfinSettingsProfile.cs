@@ -180,6 +180,7 @@ namespace Emby.Plugins.Moonfin.Models
         [JsonPropertyName("hideDetailsMediaDescriptionSeason")] public bool? HideDetailsMediaDescriptionSeason { get; set; }
         [JsonPropertyName("hideDetailsMediaDescriptionEpisode")] public bool? HideDetailsMediaDescriptionEpisode { get; set; }
         [JsonPropertyName("hideDetailsMediaDescriptionBoxSet")] public bool? HideDetailsMediaDescriptionBoxSet { get; set; }
+        [JsonPropertyName("minimalistEpisodeDetails")] public bool? MinimalistEpisodeDetails { get; set; }
         [JsonPropertyName("detailUseSeriesThumbnails")] public bool? DetailUseSeriesThumbnails { get; set; }
         [JsonPropertyName("hideHomeMediaDescription")] public bool? HideHomeMediaDescription { get; set; }
         [JsonPropertyName("hideHomeWatchProgress")] public bool? HideHomeWatchProgress { get; set; }

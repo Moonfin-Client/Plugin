@@ -4897,6 +4897,15 @@
                                 </select>
                             </div>
                             <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultMinimalistEpisodeDetails">Minimalist Episode Details</label>
+                                <select id="DefaultMinimalistEpisodeDetails" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">Show each episode's description, runtime and progress on Minimalist's episode cards.</div>
+                            </div>
+                            <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultDetailUseSeriesThumbnails">Use Series Thumbnails for Episodes</label>
                                 <select id="DefaultDetailUseSeriesThumbnails" is="emby-select">
                                     <option value="">Not set (user decides)</option>
@@ -12466,6 +12475,7 @@
                     setNullableBoolSelect('#DefaultHideDetailsMediaDescriptionSeason', defaults.hideDetailsMediaDescriptionSeason);
                     setNullableBoolSelect('#DefaultHideDetailsMediaDescriptionEpisode', defaults.hideDetailsMediaDescriptionEpisode);
                     setNullableBoolSelect('#DefaultHideDetailsMediaDescriptionBoxSet', defaults.hideDetailsMediaDescriptionBoxSet);
+                    setNullableBoolSelect('#DefaultMinimalistEpisodeDetails', defaults.minimalistEpisodeDetails);
                     setNullableBoolSelect('#DefaultDetailTrailersExternal', defaults.detailTrailersExternal);
                     setNullableBoolSelect('#DefaultDetailUseSeriesThumbnails', defaults.detailUseSeriesThumbnails);
                     setNullableBoolSelect('#DefaultPersonPageGroupItems', defaults.personPageGroupItems);
@@ -13758,6 +13768,7 @@
                     ds.hideDetailsMediaDescriptionSeason = getNullableBoolSelect('#DefaultHideDetailsMediaDescriptionSeason');
                     ds.hideDetailsMediaDescriptionEpisode = getNullableBoolSelect('#DefaultHideDetailsMediaDescriptionEpisode');
                     ds.hideDetailsMediaDescriptionBoxSet = getNullableBoolSelect('#DefaultHideDetailsMediaDescriptionBoxSet');
+                    ds.minimalistEpisodeDetails = getNullableBoolSelect('#DefaultMinimalistEpisodeDetails');
                     ds.detailTrailersExternal = getNullableBoolSelect('#DefaultDetailTrailersExternal');
                     ds.detailUseSeriesThumbnails = getNullableBoolSelect('#DefaultDetailUseSeriesThumbnails');
                     ds.personPageGroupItems = getNullableBoolSelect('#DefaultPersonPageGroupItems');

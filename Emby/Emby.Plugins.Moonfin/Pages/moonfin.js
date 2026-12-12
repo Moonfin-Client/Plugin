@@ -3474,6 +3474,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         setNullableBoolSelect(view, '#DefaultHideDetailsMediaDescriptionSeason', defaults.hideDetailsMediaDescriptionSeason);
         setNullableBoolSelect(view, '#DefaultHideDetailsMediaDescriptionEpisode', defaults.hideDetailsMediaDescriptionEpisode);
         setNullableBoolSelect(view, '#DefaultHideDetailsMediaDescriptionBoxSet', defaults.hideDetailsMediaDescriptionBoxSet);
+        setNullableBoolSelect(view, '#DefaultMinimalistEpisodeDetails', defaults.minimalistEpisodeDetails);
         setNullableBoolSelect(view, '#DefaultDetailTrailersExternal', defaults.detailTrailersExternal);
         setNullableBoolSelect(view, '#DefaultDetailUseSeriesThumbnails', defaults.detailUseSeriesThumbnails);
         setNullableBoolSelect(view, '#DefaultPersonPageGroupItems', defaults.personPageGroupItems);
@@ -3964,6 +3965,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.hideDetailsMediaDescriptionSeason = getNullableBoolSelect(view, '#DefaultHideDetailsMediaDescriptionSeason');
         d.hideDetailsMediaDescriptionEpisode = getNullableBoolSelect(view, '#DefaultHideDetailsMediaDescriptionEpisode');
         d.hideDetailsMediaDescriptionBoxSet = getNullableBoolSelect(view, '#DefaultHideDetailsMediaDescriptionBoxSet');
+        d.minimalistEpisodeDetails = getNullableBoolSelect(view, '#DefaultMinimalistEpisodeDetails');
         d.detailTrailersExternal = getNullableBoolSelect(view, '#DefaultDetailTrailersExternal');
         d.detailUseSeriesThumbnails = getNullableBoolSelect(view, '#DefaultDetailUseSeriesThumbnails');
         d.personPageGroupItems = getNullableBoolSelect(view, '#DefaultPersonPageGroupItems');
