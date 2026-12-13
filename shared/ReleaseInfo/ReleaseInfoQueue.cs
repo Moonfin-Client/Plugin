@@ -28,7 +28,11 @@ public interface IReleaseInfoHost
 
     void Store(string key, ReleaseInfoEntry entry);
 
-    Task FlushAsync();
+    /// <summary>
+    /// Saves what was stored. The token ends a wait for another save; the queue stops waiting
+    /// after <see cref="ReleaseInfoQueue.FlushTimeout"/> in any case.
+    /// </summary>
+    Task FlushAsync(CancellationToken cancellationToken);
 
     void LogInfo(string message);
 
@@ -65,10 +69,17 @@ public sealed class ReleaseInfoQueue
     /// </summary>
     public static readonly TimeSpan GenerationInterval = TimeSpan.FromMinutes(10);
 
+    /// <summary>
+    /// The longest a run waits for its save, so a stuck disk never holds a stopping run. A save
+    /// that doesnt finish leaves the entries marked for the next one.
+    /// </summary>
+    public static readonly TimeSpan FlushTimeout = TimeSpan.FromSeconds(30);
+
     private readonly IReleaseInfoHost _host;
     private readonly Func<DateTime> _nowUtc;
     private readonly Func<DateTime> _today;
     private readonly TimeSpan _spacing;
+    private readonly TimeSpan _flushTimeout;
     private readonly ConcurrentDictionary<string, byte> _pending = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _fetchLock = new(1, 1);
     private readonly object _workerLock = new();
@@ -80,12 +91,13 @@ public sealed class ReleaseInfoQueue
     private bool _changed;
     private DateTime _generationMovedAt = DateTime.MinValue;
 
-    public ReleaseInfoQueue(IReleaseInfoHost host, Func<DateTime>? nowUtc = null, Func<DateTime>? today = null, TimeSpan? spacing = null)
+    public ReleaseInfoQueue(IReleaseInfoHost host, Func<DateTime>? nowUtc = null, Func<DateTime>? today = null, TimeSpan? spacing = null, TimeSpan? flushTimeout = null)
     {
         _host = host;
         _nowUtc = nowUtc ?? (() => DateTime.UtcNow);
         _today = today ?? (() => DateTime.Now.Date);
         _spacing = spacing ?? Spacing;
+        _flushTimeout = flushTimeout ?? FlushTimeout;
         // Starts from the clock in milliseconds, so a restart never hands out a number a client
         // already holds for older data: it moves by one at most every ten minutes.
         _generation = (long)(_nowUtc() - new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
@@ -256,7 +268,7 @@ public sealed class ReleaseInfoQueue
         {
             // Also when the run is cancelled, so what it fetched survives a shutdown, and when it
             // fetched nothing, so a save that failed earlier is tried again.
-            await _host.FlushAsync().ConfigureAwait(false);
+            await FlushBoundedAsync().ConfigureAwait(false);
         }
 
         return result;
@@ -331,9 +343,25 @@ public sealed class ReleaseInfoQueue
         {
             if (stored > 0)
             {
-                await _host.FlushAsync().ConfigureAwait(false);
+                await FlushBoundedAsync().ConfigureAwait(false);
             }
         }
+    }
+
+    private async Task FlushBoundedAsync()
+    {
+        using var timeout = new CancellationTokenSource(_flushTimeout);
+        var save = _host.FlushAsync(timeout.Token);
+        var expired = Task.Delay(Timeout.Infinite, timeout.Token);
+        if (await Task.WhenAny(save, expired).ConfigureAwait(false) != save)
+        {
+            // Left running: it keeps the entries marked when it fails, so the next save tries again.
+            _ = save.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            _host.LogWarning($"Release info: saving took longer than {_flushTimeout.TotalSeconds:0} seconds, so the run stopped waiting for it");
+            return;
+        }
+
+        await save.ConfigureAwait(false);
     }
 
     /// <summary>Waits until the background worker has nothing left, for tests.</summary>

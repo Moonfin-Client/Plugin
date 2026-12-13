@@ -44,13 +44,25 @@ namespace Emby.Plugins.Moonfin.Services
 
         public async Task FlushAsync() => await TryFlushAsync().ConfigureAwait(false);
 
-        /// <summary>Writes the cache to disk. False when the write failed, so a caller can try again later.</summary>
-        public async Task<bool> TryFlushAsync()
+        /// <summary>
+        /// Writes the cache to disk. False when the write failed, or when the token ended the wait for
+        /// another write, so a caller can try again later. A write that has started is not cut off,
+        /// so the file is never left half written.
+        /// </summary>
+        public async Task<bool> TryFlushAsync(CancellationToken cancellationToken = default)
         {
             var cache = _cache;
             if (cache == null) return true;
 
-            await _fileLock.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                await _fileLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return false;
+            }
+
             try
             {
                 using var stream = File.Create(_cacheFilePath);

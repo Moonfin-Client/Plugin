@@ -259,10 +259,12 @@ public class ReleaseInfoTests
             }
         }
 
-        public Task FlushAsync()
+        public Func<CancellationToken, Task> Save { get; set; } = _ => Task.CompletedTask;
+
+        public Task FlushAsync(CancellationToken cancellationToken)
         {
             Flushes++;
-            return Task.CompletedTask;
+            return Save(cancellationToken);
         }
 
         public void LogInfo(string message)
@@ -623,5 +625,42 @@ public class ReleaseInfoTests
 
         Assert.True(run.StoppedEarly);
         Assert.Empty(host.Asked);
+    }
+
+    [Fact]
+    public async Task ACancelledRunDoesntWaitForAStuckSave()
+    {
+        var stuck = new TaskCompletionSource<bool>();
+        var host = new FakeHost { Save = _ => stuck.Task };
+        var queue = new ReleaseInfoQueue(host, () => Now, () => Today, TimeSpan.Zero, TimeSpan.FromMilliseconds(50));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+
+        var run = queue.RefreshAsync(new[] { "movie:1" }, TimeSpan.FromMinutes(1), null, cancelled.Token);
+        var finished = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(10)));
+
+        Assert.Same(run, finished);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        Assert.Equal(1, host.Flushes);
+        stuck.SetResult(true);
+    }
+
+    [Fact]
+    public async Task TheSaveTokenEndsWhenTheRunStopsWaiting()
+    {
+        var token = CancellationToken.None;
+        var host = new FakeHost
+        {
+            Save = async t =>
+            {
+                token = t;
+                await Task.Delay(Timeout.Infinite, t).ContinueWith(_ => { });
+            },
+        };
+        var queue = new ReleaseInfoQueue(host, () => Now, () => Today, TimeSpan.Zero, TimeSpan.FromMilliseconds(50));
+
+        await queue.RefreshAsync(Array.Empty<string>(), TimeSpan.FromMinutes(1), null, CancellationToken.None);
+
+        Assert.True(token.IsCancellationRequested);
     }
 }

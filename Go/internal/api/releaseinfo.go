@@ -771,8 +771,10 @@ type releaseInfo struct {
 	// save is tried again by the next flush.
 	dirty bool
 
-	// fetchMu keeps the nightly run and the queue from fetching side by side.
-	fetchMu sync.Mutex
+	// fetchGate keeps the nightly run and the queue from fetching side by
+	// side. It is a channel rather than a mutex so a waiter can give up when
+	// its context ends.
+	fetchGate chan struct{}
 	// flushMu keeps two saves in order from snapshot to disk, so an older
 	// snapshot can never be written last.
 	flushMu sync.Mutex
@@ -794,7 +796,7 @@ const (
 )
 
 func newReleaseInfo(s *Server) *releaseInfo {
-	r := &releaseInfo{s: s, entries: map[string]*releaseEntry{}, pending: map[string]bool{}, now: time.Now, spacing: releaseSpacing}
+	r := &releaseInfo{s: s, entries: map[string]*releaseEntry{}, pending: map[string]bool{}, now: time.Now, spacing: releaseSpacing, fetchGate: make(chan struct{}, 1)}
 	r.get = r.seerrGet
 	r.generation = r.now().UnixMilli()
 	return r
@@ -1004,15 +1006,20 @@ const (
 )
 
 // fetch reads one title from Seerr. The settings are read after the wait for
-// fetchMu, so a run never fetches after the admin turned fetching off, nor
+// fetchGate, so a run never fetches after the admin turned fetching off, nor
 // with countries the admin has since changed.
 func (r *releaseInfo) fetch(ctx context.Context, key string) fetchOutcome {
 	mediaType, tmdbID, ok := parseReleaseKey(key)
 	if !ok {
 		return fetchFailed
 	}
-	r.fetchMu.Lock()
-	defer r.fetchMu.Unlock()
+	select {
+	case r.fetchGate <- struct{}{}:
+	case <-ctx.Done():
+		return fetchStopped
+	}
+	defer func() { <-r.fetchGate }()
+	// Both cases can be ready at once, and select picks either.
 	if ctx.Err() != nil {
 		return fetchStopped
 	}
@@ -1074,7 +1081,7 @@ func (r *releaseInfo) refresh(ctx context.Context, keys []string, budget time.Du
 	run.stale = len(stale)
 	start := r.now()
 	failures := 0
-	// Ends the wait for fetchMu and a request in flight when the budget runs
+	// Ends the wait for fetchGate and a request in flight when the budget runs
 	// out, so no request starts after it.
 	budgetCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()

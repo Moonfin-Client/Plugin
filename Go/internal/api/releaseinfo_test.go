@@ -742,14 +742,19 @@ func TestACountryChangeKeepsASeriesAndDropsAMovie(t *testing.T) {
 func TestNoRequestStartsAfterTheBudget(t *testing.T) {
 	seerr := &fakeReleaseSeerr{status: 200, session: true}
 	s := releaseServer(t, seerr)
-	s.release.fetchMu.Lock()
+	// The queue holds the gate for the whole run, so the run can only end by
+	// giving up its wait when the budget runs out.
+	s.release.fetchGate <- struct{}{}
+	defer func() { <-s.release.fetchGate }()
 	done := make(chan releaseRun)
 	go func() { done <- s.release.refresh(context.Background(), []string{"movie:1"}, 20*time.Millisecond) }()
-	time.Sleep(100 * time.Millisecond)
-	s.release.fetchMu.Unlock()
-	run := <-done
-	if !run.stoppedEarly || len(seerr.asked) != 0 {
-		t.Errorf("run %+v, asked %v", run, seerr.asked)
+	select {
+	case run := <-done:
+		if !run.stoppedEarly || len(seerr.asked) != 0 {
+			t.Errorf("run %+v, asked %v", run, seerr.asked)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the run kept waiting for the fetch gate after its budget")
 	}
 }
 

@@ -32,17 +32,40 @@ public class ReleaseInfoCacheService : FileBackedCacheService<ReleaseInfoEntry>
         Volatile.Write(ref _dirty, 1);
     }
 
-    /// <summary>Writes the entries when some haven't reached disk yet, keeping them marked when the write fails.</summary>
-    public async Task SaveAsync()
+    // One save at a time: a save that finds another one writing waits for it, then sees whether
+    // that write failed and left the entries marked.
+    private readonly SemaphoreSlim _saveGate = new(1, 1);
+
+    /// <summary>
+    /// Writes the entries when some haven't reached disk yet, keeping them marked when the write
+    /// fails or the token ends the wait for another save.
+    /// </summary>
+    public async Task SaveAsync(CancellationToken cancellationToken = default)
     {
-        if (Interlocked.Exchange(ref _dirty, 0) == 0)
+        try
+        {
+            await _saveGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
         {
             return;
         }
 
-        if (!await TryFlushAsync().ConfigureAwait(false))
+        try
         {
-            Volatile.Write(ref _dirty, 1);
+            if (Interlocked.Exchange(ref _dirty, 0) == 0)
+            {
+                return;
+            }
+
+            if (!await TryFlushAsync(cancellationToken).ConfigureAwait(false))
+            {
+                Volatile.Write(ref _dirty, 1);
+            }
+        }
+        finally
+        {
+            _saveGate.Release();
         }
     }
 
@@ -195,7 +218,7 @@ public class ReleaseInfoService : IReleaseInfoHost
 
     public void Store(string key, ReleaseInfoEntry entry) => _cache.Set(key, entry);
 
-    public Task FlushAsync() => _cache.SaveAsync();
+    public Task FlushAsync(CancellationToken cancellationToken) => _cache.SaveAsync(cancellationToken);
 
     public void LogInfo(string message) => _logger.LogInformation("{Message}", message);
 
