@@ -16,3 +16,10 @@ var Files embed.FS
 //
 //go:embed all:moonfin
 var Moonfin embed.FS
+
+// Avatars is the avatar pack from shared/Avatars, copied in by make avatars
+// since Go can't embed files from outside its module. Without it the folder
+// holds only a placeholder and Moonbase serves no avatars.
+//
+//go:embed all:avatars
+var Avatars embed.FS

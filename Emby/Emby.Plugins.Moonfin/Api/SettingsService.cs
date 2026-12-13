@@ -124,6 +124,8 @@ namespace Emby.Plugins.Moonfin.Api
                 // Tells the app this server has notification history, quiet hours, recording
                 // notifications, the new media filters, and prefs saves that only change the fields sent.
                 notificationCenter = true,
+                // Older plugins leave this out, so the app hides Choose an avatar.
+                avatarsSupported = true,
                 defaultSettings = MoonfinSettingsService.AdminDefaultsFor(request.Profile, config)
             });
         }

@@ -8,9 +8,9 @@ PLATFORMS := linux/amd64 linux/arm64
 # bundle to build with that one.
 WEB_BUNDLE ?= ../Jellyfin/frontend
 
-.PHONY: build smartsearch test dist silo-index plex-image clean web-bundle
+.PHONY: build smartsearch test dist silo-index plex-image clean web-bundle avatars
 
-build: web-bundle
+build: web-bundle avatars
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/moonbase ./cmd/silo
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/moonbase-plex ./cmd/plex
 
@@ -22,7 +22,7 @@ test:
 	go vet ./...
 	go test -race ./...
 
-dist: web-bundle
+dist: web-bundle avatars
 	rm -f dist/Moonbase.Silo-* dist/SHA256SUMS
 	@for p in $(PLATFORMS); do \
 		GOOS=$${p%/*} GOARCH=$${p#*/} CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" \
@@ -48,6 +48,12 @@ web-bundle:
 	find web/moonfin -mindepth 1 ! -name .keep -delete
 	cp -R $(WEB_BUNDLE)/. web/moonfin/
 	@test -f web/moonfin/index.html || echo "No Moonfin Web in $(WEB_BUNDLE), so this build serves none."
+
+# Go can't embed files from outside its module, so the avatar pack is copied
+# in from shared/Avatars, the one copy the Jellyfin and Emby plugins embed too.
+avatars:
+	find web/avatars -mindepth 1 ! -name .keep -delete
+	cp -R ../shared/Avatars/avatars.json ../shared/Avatars/full ../shared/Avatars/thumbs web/avatars/
 
 clean:
 	rm -rf dist

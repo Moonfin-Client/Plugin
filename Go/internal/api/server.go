@@ -59,6 +59,9 @@ type Host struct {
 	// empty, or a catalog that isn't a SeasonalCatalog, leaves the row off.
 	SeasonalDir   string
 	SeasonalRules string
+	// Avatars is the avatar pack: avatars.json, full/ and thumbs/. Nil, or a
+	// pack without avatars.json, serves none.
+	Avatars fs.FS
 }
 
 var ErrSignedOut = errors.New("caller isn't signed in")
@@ -111,6 +114,7 @@ type Server struct {
 	remindersMu sync.Mutex
 	anime       *animeMarkers
 	seasonal    *seasonalRow
+	avatars     *avatarPack
 }
 
 func NewServer(version string, h Host) *Server {
@@ -129,6 +133,7 @@ func NewServer(version string, h Host) *Server {
 	s.smart.helper = h.SmartSearch
 	s.anime = newAnimeMarkers(h.AnimeDir, h.Catalog)
 	s.seasonal = newSeasonalRow(h.SeasonalDir, h.SeasonalRules, h.Catalog)
+	s.avatars = newAvatarPack(h.Avatars)
 	s.routes()
 	if h.SmartSearch != nil {
 		s.scheduleSmartSearch()
@@ -177,6 +182,7 @@ func (s *Server) routes() {
 	s.animeMarkerRoutes()
 	s.gameRoutes()
 	s.seasonalRoutes()
+	s.avatarRoutes()
 	if s.pins {
 		s.pinRoutes()
 	}

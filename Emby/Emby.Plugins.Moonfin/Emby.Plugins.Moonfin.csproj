@@ -65,6 +65,10 @@
     <Compile Include="../../shared/SmartSearch/*.cs" Link="SmartSearch/%(Filename)%(Extension)" />
     <Compile Include="../../shared/PosterBadges/*.cs" Link="PosterBadges/%(Filename)%(Extension)" />
     <Compile Include="../../shared/WatchParty/*.cs" Link="WatchParty/%(Filename)%(Extension)" />
+    <Compile Include="../../shared/Avatars/*.cs" Link="Avatars/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../shared/Avatars/avatars.json" LogicalName="Moonfin.Avatars.avatars.json" />
+    <EmbeddedResource Include="../../shared/Avatars/full/*.webp" LogicalName="Moonfin.Avatars.full.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../shared/Avatars/thumbs/*.png" LogicalName="Moonfin.Avatars.thumbs.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../shared/WatchParty/preview.png" LogicalName="Moonfin.WatchParty.preview.png" />
     <EmbeddedResource Include="../../shared/WatchParty/invite.html" LogicalName="Moonfin.WatchParty.invite.html" />
     <EmbeddedResource Include="../../shared/Seasonal/seasonal-holidays.json" LogicalName="Moonfin.Seasonal.holidays.json" />

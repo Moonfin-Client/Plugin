@@ -1,3 +1,5 @@
 dist/
 web/moonfin/*
 !web/moonfin/.keep
+web/avatars/*
+!web/avatars/.keep

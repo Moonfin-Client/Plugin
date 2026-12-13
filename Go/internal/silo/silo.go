@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/Moonfin-Client/Plugin/Go/internal/api"
 	"github.com/Moonfin-Client/Plugin/Go/internal/store"
+	"github.com/Moonfin-Client/Plugin/Go/web"
 )
 
 var ErrHostUnavailable = errors.New("silo host isn't connected yet")
@@ -33,6 +35,7 @@ type Plugin struct {
 }
 
 func New(version string) *Plugin {
+	avatars, _ := fs.Sub(web.Avatars, "avatars")
 	return &Plugin{Server: api.NewServer(version, api.Host{
 		Name:          "Silo",
 		KV:            &store.Packed{KV: hostKV{}, Pack: api.PerProfileKey},
@@ -40,6 +43,7 @@ func New(version string) *Plugin {
 		Identify:      Identify,
 		AdminBackURL:  "/admin/plugins",
 		WebPluginMode: true,
+		Avatars:       avatars,
 	})}
 }
 

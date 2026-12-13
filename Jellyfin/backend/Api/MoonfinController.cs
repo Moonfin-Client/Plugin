@@ -159,6 +159,7 @@ public class MoonfinController : ControllerBase
             SocketRelay = config?.EnableSocketRelay ?? false,
             PushSupported = config?.PushEnabled ?? false,
             NotificationCenter = true,
+            AvatarsSupported = true,
             DefaultSettings = _settingsService.AdminDefaultsFor(profile)
         });
     }
@@ -2030,6 +2031,13 @@ public class MoonfinPingResponse
     /// </summary>
     [JsonPropertyName("notificationCenter")]
     public bool? NotificationCenter { get; set; }
+
+    /// <summary>
+    /// True when this plugin serves the avatar pack at /Moonfin/Avatars. Older plugins leave it
+    /// out, so the app hides Choose an avatar.
+    /// </summary>
+    [JsonPropertyName("avatarsSupported")]
+    public bool? AvatarsSupported { get; set; }
 
     [JsonPropertyName("defaultSettings")]
     public MoonfinSettingsProfile? DefaultSettings { get; set; }

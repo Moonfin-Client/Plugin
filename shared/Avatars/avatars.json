@@ -1,0 +1,930 @@
+{
+ "version": "1",
+ "avatars": [
+  {
+   "id": "avatar-001",
+   "group": "people",
+   "label": "Black curls, round cheeks"
+  },
+  {
+   "id": "avatar-002",
+   "group": "people",
+   "label": "Blond tuft of hair, striped top"
+  },
+  {
+   "id": "avatar-003",
+   "group": "people",
+   "label": "Tiny black pigtails"
+  },
+  {
+   "id": "avatar-004",
+   "group": "people",
+   "label": "Knit beanie with bear ears"
+  },
+  {
+   "id": "avatar-005",
+   "group": "people",
+   "label": "Two braids with yellow hair ties"
+  },
+  {
+   "id": "avatar-006",
+   "group": "people",
+   "label": "Short red hair, freckles"
+  },
+  {
+   "id": "avatar-007",
+   "group": "people",
+   "label": "Black pigtails, round glasses"
+  },
+  {
+   "id": "avatar-008",
+   "group": "people",
+   "label": "Backwards red baseball cap"
+  },
+  {
+   "id": "avatar-009",
+   "group": "people",
+   "label": "Two afro puffs"
+  },
+  {
+   "id": "avatar-010",
+   "group": "people",
+   "label": "Short black hair, big grin"
+  },
+  {
+   "id": "avatar-011",
+   "group": "people",
+   "label": "Pink hijab"
+  },
+  {
+   "id": "avatar-012",
+   "group": "people",
+   "label": "Green dinosaur hoodie with the hood up"
+  },
+  {
+   "id": "avatar-013",
+   "group": "people",
+   "label": "Blue patka"
+  },
+  {
+   "id": "avatar-014",
+   "group": "people",
+   "label": "Wavy brown hair, purple hearing aid"
+  },
+  {
+   "id": "avatar-015",
+   "group": "people",
+   "label": "Buzz cut, striped shirt"
+  },
+  {
+   "id": "avatar-016",
+   "group": "people",
+   "label": "Black bob, bunny ears headband"
+  },
+  {
+   "id": "avatar-017",
+   "group": "people",
+   "label": "Short straight brown hair"
+  },
+  {
+   "id": "avatar-018",
+   "group": "people",
+   "label": "Shoulder-length blond hair, sage green background"
+  },
+  {
+   "id": "avatar-019",
+   "group": "people",
+   "label": "Black bowl cut"
+  },
+  {
+   "id": "avatar-020",
+   "group": "people",
+   "label": "Long black braid"
+  },
+  {
+   "id": "avatar-021",
+   "group": "people",
+   "label": "Wavy black hair, blue glasses"
+  },
+  {
+   "id": "avatar-022",
+   "group": "people",
+   "label": "Short brown bob, big smile"
+  },
+  {
+   "id": "avatar-023",
+   "group": "people",
+   "label": "Very short hair, gray hearing aids"
+  },
+  {
+   "id": "avatar-024",
+   "group": "people",
+   "label": "White-blond hair, light eyes"
+  },
+  {
+   "id": "avatar-025",
+   "group": "people",
+   "label": "Brown ponytail, teal background"
+  },
+  {
+   "id": "avatar-026",
+   "group": "people",
+   "label": "Short blond hair, glasses"
+  },
+  {
+   "id": "avatar-027",
+   "group": "people",
+   "label": "Short black bob"
+  },
+  {
+   "id": "avatar-028",
+   "group": "people",
+   "label": "Short black hair, green top"
+  },
+  {
+   "id": "avatar-029",
+   "group": "people",
+   "label": "Curly light brown hair"
+  },
+  {
+   "id": "avatar-030",
+   "group": "people",
+   "label": "Long wavy black hair, headphones around the neck"
+  },
+  {
+   "id": "avatar-031",
+   "group": "people",
+   "label": "Messy brown hair, braces"
+  },
+  {
+   "id": "avatar-032",
+   "group": "people",
+   "label": "Short locs"
+  },
+  {
+   "id": "avatar-033",
+   "group": "people",
+   "label": "Short pastel blue hair"
+  },
+  {
+   "id": "avatar-034",
+   "group": "people",
+   "label": "Red beanie, gray hoodie"
+  },
+  {
+   "id": "avatar-035",
+   "group": "people",
+   "label": "Curly black hair, rectangular glasses"
+  },
+  {
+   "id": "avatar-036",
+   "group": "people",
+   "label": "Box braids in a high ponytail"
+  },
+  {
+   "id": "avatar-037",
+   "group": "people",
+   "label": "Short curly hair, light patches on the face"
+  },
+  {
+   "id": "avatar-038",
+   "group": "people",
+   "label": "Short blond hair, navy hoodie"
+  },
+  {
+   "id": "avatar-039",
+   "group": "people",
+   "label": "Brown ponytail, mint green background"
+  },
+  {
+   "id": "avatar-040",
+   "group": "people",
+   "label": "Straight black hair with bangs"
+  },
+  {
+   "id": "avatar-041",
+   "group": "people",
+   "label": "Black hair, dark lipstick, choker"
+  },
+  {
+   "id": "avatar-042",
+   "group": "people",
+   "label": "Short brown hair, shy smile"
+  },
+  {
+   "id": "avatar-043",
+   "group": "people",
+   "label": "Black sports hijab"
+  },
+  {
+   "id": "avatar-044",
+   "group": "people",
+   "label": "Short mohawk"
+  },
+  {
+   "id": "avatar-045",
+   "group": "people",
+   "label": "Curly brown hair, round face"
+  },
+  {
+   "id": "avatar-046",
+   "group": "people",
+   "label": "Long straight blond hair, lavender background"
+  },
+  {
+   "id": "avatar-047",
+   "group": "people",
+   "label": "Shoulder-length brown hair, glasses"
+  },
+  {
+   "id": "avatar-048",
+   "group": "people",
+   "label": "Short dark hair"
+  },
+  {
+   "id": "avatar-049",
+   "group": "people",
+   "label": "Shaggy black hair with a fringe"
+  },
+  {
+   "id": "avatar-050",
+   "group": "people",
+   "label": "Long black hair"
+  },
+  {
+   "id": "avatar-051",
+   "group": "people",
+   "label": "Short wavy black hair"
+  },
+  {
+   "id": "avatar-052",
+   "group": "people",
+   "label": "Curly dark hair, yellow beanie"
+  },
+  {
+   "id": "avatar-053",
+   "group": "people",
+   "label": "Top knot, brown beard"
+  },
+  {
+   "id": "avatar-054",
+   "group": "people",
+   "label": "Teal hijab"
+  },
+  {
+   "id": "avatar-055",
+   "group": "people",
+   "label": "Navy turban, full black beard"
+  },
+  {
+   "id": "avatar-056",
+   "group": "people",
+   "label": "Big round afro"
+  },
+  {
+   "id": "avatar-057",
+   "group": "people",
+   "label": "Black bob, cat-eye glasses"
+  },
+  {
+   "id": "avatar-058",
+   "group": "people",
+   "label": "Shaved head, gold hoop earrings"
+  },
+  {
+   "id": "avatar-059",
+   "group": "people",
+   "label": "Slicked-back black hair, thin mustache"
+  },
+  {
+   "id": "avatar-060",
+   "group": "people",
+   "label": "Short pink undercut"
+  },
+  {
+   "id": "avatar-061",
+   "group": "people",
+   "label": "Dark ponytail through a baseball cap"
+  },
+  {
+   "id": "avatar-062",
+   "group": "people",
+   "label": "Long locs tied back"
+  },
+  {
+   "id": "avatar-063",
+   "group": "people",
+   "label": "Long wavy red hair, freckles"
+  },
+  {
+   "id": "avatar-064",
+   "group": "people",
+   "label": "Side-parted black hair, denim jacket"
+  },
+  {
+   "id": "avatar-065",
+   "group": "people",
+   "label": "Colorful patterned head wrap"
+  },
+  {
+   "id": "avatar-066",
+   "group": "people",
+   "label": "Short brown hair, light stubble"
+  },
+  {
+   "id": "avatar-067",
+   "group": "people",
+   "label": "Straight shoulder-length brown hair"
+  },
+  {
+   "id": "avatar-068",
+   "group": "people",
+   "label": "Short blond hair, blue eyes"
+  },
+  {
+   "id": "avatar-069",
+   "group": "people",
+   "label": "Short black hair, black hoodie"
+  },
+  {
+   "id": "avatar-070",
+   "group": "people",
+   "label": "Long straight black hair, coral background"
+  },
+  {
+   "id": "avatar-071",
+   "group": "people",
+   "label": "Black hair, short beard"
+  },
+  {
+   "id": "avatar-072",
+   "group": "people",
+   "label": "Long wavy dark brown hair"
+  },
+  {
+   "id": "avatar-073",
+   "group": "people",
+   "label": "Short fade haircut"
+  },
+  {
+   "id": "avatar-074",
+   "group": "people",
+   "label": "Long straight black hair, terracotta background"
+  },
+  {
+   "id": "avatar-075",
+   "group": "people",
+   "label": "Messy auburn bun"
+  },
+  {
+   "id": "avatar-076",
+   "group": "people",
+   "label": "Colorful neck tattoos"
+  },
+  {
+   "id": "avatar-077",
+   "group": "people",
+   "label": "Short dark hair, red birthmark on one cheek"
+  },
+  {
+   "id": "avatar-078",
+   "group": "people",
+   "label": "Short curly hair"
+  },
+  {
+   "id": "avatar-079",
+   "group": "people",
+   "label": "Short dark brown hair, rectangular glasses"
+  },
+  {
+   "id": "avatar-080",
+   "group": "people",
+   "label": "Short brown hair, full brown beard"
+  },
+  {
+   "id": "avatar-081",
+   "group": "people",
+   "label": "Long straight blond hair, slate blue background"
+  },
+  {
+   "id": "avatar-082",
+   "group": "people",
+   "label": "Dark brown ponytail"
+  },
+  {
+   "id": "avatar-083",
+   "group": "people",
+   "label": "Shoulder-length curly brown hair"
+  },
+  {
+   "id": "avatar-084",
+   "group": "people",
+   "label": "Brown bob, round glasses"
+  },
+  {
+   "id": "avatar-085",
+   "group": "people",
+   "label": "Shoulder-length straight black hair"
+  },
+  {
+   "id": "avatar-086",
+   "group": "people",
+   "label": "Long dark hair"
+  },
+  {
+   "id": "avatar-087",
+   "group": "people",
+   "label": "Short black hair"
+  },
+  {
+   "id": "avatar-088",
+   "group": "people",
+   "label": "Short black beard, glasses"
+  },
+  {
+   "id": "avatar-089",
+   "group": "people",
+   "label": "Dark hair with a gray streak"
+  },
+  {
+   "id": "avatar-090",
+   "group": "people",
+   "label": "Bald head, full beard"
+  },
+  {
+   "id": "avatar-091",
+   "group": "people",
+   "label": "Short curly salt-and-pepper hair"
+  },
+  {
+   "id": "avatar-092",
+   "group": "people",
+   "label": "Bushy mustache, trucker cap"
+  },
+  {
+   "id": "avatar-093",
+   "group": "people",
+   "label": "Braids in an updo"
+  },
+  {
+   "id": "avatar-094",
+   "group": "people",
+   "label": "Burgundy hijab, glasses"
+  },
+  {
+   "id": "avatar-095",
+   "group": "people",
+   "label": "Wavy dark hair, black turtleneck"
+  },
+  {
+   "id": "avatar-096",
+   "group": "people",
+   "label": "Silver bob, big earrings"
+  },
+  {
+   "id": "avatar-097",
+   "group": "people",
+   "label": "Short graying hair, cardigan"
+  },
+  {
+   "id": "avatar-098",
+   "group": "people",
+   "label": "Long hair in a low ponytail, stubble"
+  },
+  {
+   "id": "avatar-099",
+   "group": "people",
+   "label": "Short brown hair, polo shirt"
+  },
+  {
+   "id": "avatar-100",
+   "group": "people",
+   "label": "Shoulder-length blond hair, coral background"
+  },
+  {
+   "id": "avatar-101",
+   "group": "people",
+   "label": "Red beard, baseball cap"
+  },
+  {
+   "id": "avatar-102",
+   "group": "people",
+   "label": "Short black bob, glasses"
+  },
+  {
+   "id": "avatar-103",
+   "group": "people",
+   "label": "Long black hair, bindi"
+  },
+  {
+   "id": "avatar-104",
+   "group": "people",
+   "label": "Thick dark eyebrows, graying beard"
+  },
+  {
+   "id": "avatar-105",
+   "group": "people",
+   "label": "Short black hair, mustache"
+  },
+  {
+   "id": "avatar-106",
+   "group": "people",
+   "label": "Short natural curls"
+  },
+  {
+   "id": "avatar-107",
+   "group": "people",
+   "label": "Balding, glasses"
+  },
+  {
+   "id": "avatar-108",
+   "group": "people",
+   "label": "Soft knit cap"
+  },
+  {
+   "id": "avatar-109",
+   "group": "people",
+   "label": "Dark beard, navy kippah"
+  },
+  {
+   "id": "avatar-110",
+   "group": "people",
+   "label": "Long wavy black hair, flower behind the ear"
+  },
+  {
+   "id": "avatar-111",
+   "group": "people",
+   "label": "Short dark hair, stubble, glasses"
+  },
+  {
+   "id": "avatar-112",
+   "group": "people",
+   "label": "Shoulder-length brown hair"
+  },
+  {
+   "id": "avatar-113",
+   "group": "people",
+   "label": "Dark brown hair, gray temples"
+  },
+  {
+   "id": "avatar-114",
+   "group": "people",
+   "label": "Short brown hair, glasses"
+  },
+  {
+   "id": "avatar-115",
+   "group": "people",
+   "label": "Short black hair, glasses"
+  },
+  {
+   "id": "avatar-116",
+   "group": "people",
+   "label": "Short trimmed black beard"
+  },
+  {
+   "id": "avatar-117",
+   "group": "people",
+   "label": "Gray beard, glasses"
+  },
+  {
+   "id": "avatar-118",
+   "group": "people",
+   "label": "White hair in a bun, pearl earrings"
+  },
+  {
+   "id": "avatar-119",
+   "group": "people",
+   "label": "Short gray afro"
+  },
+  {
+   "id": "avatar-120",
+   "group": "people",
+   "label": "White mustache, flat cap"
+  },
+  {
+   "id": "avatar-121",
+   "group": "people",
+   "label": "Floral headscarf"
+  },
+  {
+   "id": "avatar-122",
+   "group": "people",
+   "label": "Bald head, big glasses, bow tie"
+  },
+  {
+   "id": "avatar-123",
+   "group": "people",
+   "label": "Long silver hair"
+  },
+  {
+   "id": "avatar-124",
+   "group": "people",
+   "label": "Orange turban, long white beard"
+  },
+  {
+   "id": "avatar-125",
+   "group": "people",
+   "label": "Curly white hair, round glasses"
+  },
+  {
+   "id": "avatar-126",
+   "group": "people",
+   "label": "Short white beard, hearing aids"
+  },
+  {
+   "id": "avatar-127",
+   "group": "people",
+   "label": "Thinning white hair, cardigan"
+  },
+  {
+   "id": "avatar-128",
+   "group": "people",
+   "label": "Straight gray hair, knit sweater"
+  },
+  {
+   "id": "avatar-129",
+   "group": "people",
+   "label": "Short gray hair, gentle smile"
+  },
+  {
+   "id": "avatar-130",
+   "group": "people",
+   "label": "Gray bun, glasses"
+  },
+  {
+   "id": "avatar-131",
+   "group": "people",
+   "label": "Bald head, gray goatee"
+  },
+  {
+   "id": "avatar-132",
+   "group": "people",
+   "label": "Gray hair, sari over the shoulder"
+  },
+  {
+   "id": "avatar-133",
+   "group": "people",
+   "label": "Short silver hair, earrings"
+  },
+  {
+   "id": "avatar-134",
+   "group": "people",
+   "label": "Big white mustache"
+  },
+  {
+   "id": "avatar-135",
+   "group": "people",
+   "label": "Long gray braid"
+  },
+  {
+   "id": "avatar-136",
+   "group": "people",
+   "label": "Spiky purple hair, bold glasses"
+  },
+  {
+   "id": "avatar-137",
+   "group": "people",
+   "label": "Short white hair, glasses, mint green background"
+  },
+  {
+   "id": "avatar-138",
+   "group": "people",
+   "label": "Short white hair, glasses, sky blue background"
+  },
+  {
+   "id": "avatar-139",
+   "group": "people",
+   "label": "Gray hair, gray mustache"
+  },
+  {
+   "id": "avatar-140",
+   "group": "people",
+   "label": "Gray hair, warm smile"
+  },
+  {
+   "id": "avatar-141",
+   "group": "animals",
+   "label": "Golden retriever"
+  },
+  {
+   "id": "avatar-142",
+   "group": "animals",
+   "label": "Corgi"
+  },
+  {
+   "id": "avatar-143",
+   "group": "animals",
+   "label": "Dachshund"
+  },
+  {
+   "id": "avatar-144",
+   "group": "animals",
+   "label": "Pug"
+  },
+  {
+   "id": "avatar-145",
+   "group": "animals",
+   "label": "Husky"
+  },
+  {
+   "id": "avatar-146",
+   "group": "animals",
+   "label": "Orange tabby cat"
+  },
+  {
+   "id": "avatar-147",
+   "group": "animals",
+   "label": "Black cat"
+  },
+  {
+   "id": "avatar-148",
+   "group": "animals",
+   "label": "Siamese cat"
+  },
+  {
+   "id": "avatar-149",
+   "group": "animals",
+   "label": "Rabbit"
+  },
+  {
+   "id": "avatar-150",
+   "group": "animals",
+   "label": "Hamster"
+  },
+  {
+   "id": "avatar-151",
+   "group": "animals",
+   "label": "Macaw"
+  },
+  {
+   "id": "avatar-152",
+   "group": "animals",
+   "label": "Cow"
+  },
+  {
+   "id": "avatar-153",
+   "group": "animals",
+   "label": "Pig"
+  },
+  {
+   "id": "avatar-154",
+   "group": "animals",
+   "label": "Sheep"
+  },
+  {
+   "id": "avatar-155",
+   "group": "animals",
+   "label": "Horse"
+  },
+  {
+   "id": "avatar-156",
+   "group": "animals",
+   "label": "Chicken"
+  },
+  {
+   "id": "avatar-157",
+   "group": "animals",
+   "label": "Red fox"
+  },
+  {
+   "id": "avatar-158",
+   "group": "animals",
+   "label": "Gray wolf"
+  },
+  {
+   "id": "avatar-159",
+   "group": "animals",
+   "label": "Brown bear"
+  },
+  {
+   "id": "avatar-160",
+   "group": "animals",
+   "label": "Panda with headphones"
+  },
+  {
+   "id": "avatar-161",
+   "group": "animals",
+   "label": "Koala"
+  },
+  {
+   "id": "avatar-162",
+   "group": "animals",
+   "label": "Raccoon"
+  },
+  {
+   "id": "avatar-163",
+   "group": "animals",
+   "label": "Red panda"
+  },
+  {
+   "id": "avatar-164",
+   "group": "animals",
+   "label": "Lion"
+  },
+  {
+   "id": "avatar-165",
+   "group": "animals",
+   "label": "Tiger"
+  },
+  {
+   "id": "avatar-166",
+   "group": "animals",
+   "label": "Elephant"
+  },
+  {
+   "id": "avatar-167",
+   "group": "animals",
+   "label": "Giraffe"
+  },
+  {
+   "id": "avatar-168",
+   "group": "animals",
+   "label": "Monkey"
+  },
+  {
+   "id": "avatar-169",
+   "group": "animals",
+   "label": "Sloth"
+  },
+  {
+   "id": "avatar-170",
+   "group": "animals",
+   "label": "Hedgehog"
+  },
+  {
+   "id": "avatar-171",
+   "group": "animals",
+   "label": "Owl with glasses"
+  },
+  {
+   "id": "avatar-172",
+   "group": "animals",
+   "label": "Penguin"
+  },
+  {
+   "id": "avatar-173",
+   "group": "animals",
+   "label": "Toucan"
+  },
+  {
+   "id": "avatar-174",
+   "group": "animals",
+   "label": "Flamingo"
+  },
+  {
+   "id": "avatar-175",
+   "group": "animals",
+   "label": "Duckling"
+  },
+  {
+   "id": "avatar-176",
+   "group": "animals",
+   "label": "Octopus"
+  },
+  {
+   "id": "avatar-177",
+   "group": "animals",
+   "label": "Dolphin"
+  },
+  {
+   "id": "avatar-178",
+   "group": "animals",
+   "label": "Orca"
+  },
+  {
+   "id": "avatar-179",
+   "group": "animals",
+   "label": "Sea turtle"
+  },
+  {
+   "id": "avatar-180",
+   "group": "animals",
+   "label": "Sea otter"
+  },
+  {
+   "id": "avatar-181",
+   "group": "animals",
+   "label": "Axolotl"
+  },
+  {
+   "id": "avatar-182",
+   "group": "animals",
+   "label": "Frog"
+  },
+  {
+   "id": "avatar-183",
+   "group": "animals",
+   "label": "Baby dragon"
+  },
+  {
+   "id": "avatar-184",
+   "group": "animals",
+   "label": "Unicorn"
+  },
+  {
+   "id": "avatar-185",
+   "group": "animals",
+   "label": "T-rex"
+  }
+ ]
+}

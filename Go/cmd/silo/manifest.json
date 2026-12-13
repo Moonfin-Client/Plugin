@@ -48,6 +48,12 @@
       "access": "public"
     },
     {
+      "id": "avatars",
+      "method": "GET",
+      "path": "/Moonfin/Avatars/*",
+      "access": "public"
+    },
+    {
       "id": "moonfin",
       "method": "*",
       "path": "/Moonfin/*",
