@@ -264,6 +264,13 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         return isNaN(parsed) ? null : parsed;
     }
 
+    function getNullableNumberInput(view, selector) {
+        var input = view.querySelector(selector);
+        var raw = input ? (input.value || '').trim() : '';
+        var parsed = raw === '' ? NaN : parseFloat(raw);
+        return isNaN(parsed) ? null : parsed;
+    }
+
     function setNullableRangeInput(view, selectorId, value, unit) {
         var select = view.querySelector(selectorId + '_Set');
         var range = view.querySelector(selectorId);
@@ -3844,7 +3851,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.maxBitrate = view.querySelector('#DefaultMaxBitrate').value || null;
         d.maxVideoResolution = view.querySelector('#DefaultMaxVideoResolution').value || null;
         d.showChapterMarkers = getNullableBoolSelect(view, '#DefaultShowChapterMarkers');
-        d.subtitlesTextSize = getNullableIntInput(view, '#DefaultSubtitlesTextSize');
+        d.subtitlesTextSize = getNullableNumberInput(view, '#DefaultSubtitlesTextSize');
         d.subtitlesTextWeight = getNullableIntInput(view, '#DefaultSubtitlesTextWeight');
         d.subtitlesTextColor = view.querySelector('#DefaultSubtitlesTextColor').value || null;
         d.subtitleTextStrokeColor = view.querySelector('#DefaultSubtitleTextStrokeColor').value || null;

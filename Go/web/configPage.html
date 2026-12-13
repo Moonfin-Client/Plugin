@@ -7323,6 +7323,13 @@
                 return Number.isNaN(parsed) ? null : parsed;
             }
 
+            function getNullableNumberInput(selector) {
+                var input = document.querySelector(selector);
+                var raw = input ? (input.value || '').trim() : '';
+                var parsed = raw === '' ? NaN : parseFloat(raw);
+                return Number.isNaN(parsed) ? null : parsed;
+            }
+
             function setNullableRangeInput(selectorId, value, unit) {
                 var select = document.querySelector(selectorId + '_Set');
                 var range = document.querySelector(selectorId);
@@ -13770,7 +13777,7 @@
                     ds.maxBitrate = document.querySelector('#DefaultMaxBitrate').value || null;
                     ds.maxVideoResolution = document.querySelector('#DefaultMaxVideoResolution').value || null;
                     ds.showChapterMarkers = getNullableBoolSelect('#DefaultShowChapterMarkers');
-                    ds.subtitlesTextSize = getNullableIntInput('#DefaultSubtitlesTextSize');
+                    ds.subtitlesTextSize = getNullableNumberInput('#DefaultSubtitlesTextSize');
                     ds.subtitlesTextWeight = getNullableIntInput('#DefaultSubtitlesTextWeight');
                     ds.subtitlesTextColor = document.querySelector('#DefaultSubtitlesTextColor').value || null;
                     ds.subtitleTextStrokeColor = document.querySelector('#DefaultSubtitleTextStrokeColor').value || null;
