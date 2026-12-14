@@ -43,6 +43,15 @@ namespace Emby.Plugins.Moonfin
         /// <summary>Emby library ids the row covers. Empty means every movie and show library.</summary>
         public List<string> LeavingSoonLibraryIds { get; set; } = new List<string>();
 
+        /// <summary>Lets users ask for a movie or show to be deleted. An admin approves each request with a date, and the title then shows in the Leaving Soon row until then. Off by default.</summary>
+        public bool LeavingSoonRequestsEnabled { get; set; }
+
+        /// <summary>Lets the "Moonfin Leaving Soon Delete" task delete the titles an admin scheduled, files included. Nothing else is ever deleted. Off by default.</summary>
+        public bool LeavingSoonDeleteEnabled { get; set; }
+
+        /// <summary>With the delete on, the task only writes "would delete" to the log. An admin has to turn this off for anything to be deleted. On by default.</summary>
+        public bool LeavingSoonDeleteDryRun { get; set; } = true;
+
         /// <summary>Keeps the Sonarr and Radarr calendar to server admins.</summary>
         public bool CalendarAdminsOnly { get; set; }
 

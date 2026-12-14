@@ -23,4 +23,48 @@ namespace Emby.Plugins.Moonfin.Api
     {
         public string ItemId { get; set; } = string.Empty;
     }
+
+    /// <summary>Asks for a movie or series to be deleted. An admin has to approve it before anything happens.</summary>
+    [Route("/Moonfin/LeavingSoon/RequestDelete/{ItemId}", "POST")]
+    [Authenticated]
+    public class RequestLeavingSoonDeletionRequest : IReturn<object>, IRequiresRequestStream
+    {
+        public string ItemId { get; set; } = string.Empty;
+        public System.IO.Stream RequestStream { get; set; } = null!;
+    }
+
+    /// <summary>The deletion requests, for the admin's queue. Admins only.</summary>
+    [Route("/Moonfin/LeavingSoon/Requests", "GET")]
+    [Authenticated]
+    public class GetLeavingSoonRequestsRequest : IReturn<object>
+    {
+        public string? Status { get; set; }
+    }
+
+    /// <summary>Schedules a request for deletion on a date. Admins only.</summary>
+    [Route("/Moonfin/LeavingSoon/Requests/{Id}/Approve", "POST")]
+    [Authenticated]
+    public class ApproveLeavingSoonRequestRequest : IReturn<object>, IRequiresRequestStream
+    {
+        public string Id { get; set; } = string.Empty;
+        public System.IO.Stream RequestStream { get; set; } = null!;
+    }
+
+    /// <summary>Turns a waiting request down, with an optional note. Admins only.</summary>
+    [Route("/Moonfin/LeavingSoon/Requests/{Id}/Reject", "POST")]
+    [Authenticated]
+    public class RejectLeavingSoonRequestRequest : IReturn<object>, IRequiresRequestStream
+    {
+        public string Id { get; set; } = string.Empty;
+        public System.IO.Stream RequestStream { get; set; } = null!;
+    }
+
+    /// <summary>Takes a scheduled request off its date. Admins only.</summary>
+    [Route("/Moonfin/LeavingSoon/Requests/{Id}/Cancel", "POST")]
+    [Authenticated]
+    public class CancelLeavingSoonRequestRequest : IReturn<object>, IRequiresRequestStream
+    {
+        public string Id { get; set; } = string.Empty;
+        public System.IO.Stream RequestStream { get; set; } = null!;
+    }
 }

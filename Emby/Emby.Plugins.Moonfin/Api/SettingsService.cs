@@ -109,6 +109,8 @@ namespace Emby.Plugins.Moonfin.Api
                 recommendationsSupported = config?.RecommendationsProviderEnabled ?? true,
                 // The admin turned Leaving Soon on, so apps show the row and call /Moonfin/LeavingSoon.
                 leavingSoonSupported = config?.LeavingSoonEnabled ?? false,
+                // The admin lets users ask for a title to be deleted.
+                leavingSoonRequestsSupported = config?.LeavingSoonRequestsEnabled ?? false,
                 incompleteRecordingsSupported = config?.LiveTvDetectIncompleteRecordings ?? true,
                 recordingOwnersSupported = RecordingOwnersSupported(config, PluginServices.RecordingOwners != null),
                 extendedCompleteShowingsSupported = config?.LiveTvDetectIncompleteRecordings ?? true,

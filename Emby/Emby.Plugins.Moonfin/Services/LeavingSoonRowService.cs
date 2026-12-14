@@ -28,15 +28,39 @@ namespace Emby.Plugins.Moonfin.Services
         {
             _ratingLimits = ratingLimits;
             _logger = logger;
-            Tracker = new LeavingSoonTracker(
-                Path.Combine(dataFolderPath, "leaving-soon"),
-                new EmbyStateFile(),
-                Scan,
-                // Passed as an argument so braces in an exception message can't be read as format items.
-                reason => _logger.Warn("{0}", "Leaving Soon: " + reason));
+
+            var folder = Path.Combine(dataFolderPath, "leaving-soon");
+            var files = new EmbyStateFile();
+            // Passed as an argument so braces in an exception message can't be read as format items.
+            Action<string> warn = reason => _logger.Warn("{0}", "Leaving Soon: " + reason);
+            Queue = new LeavingSoonDeleteQueue(folder, files, warn);
+            Tracker = new LeavingSoonTracker(folder, files, Scan, warn, schedule: Queue);
+            var library = new EmbyLeavingSoonLibrary(() => PluginServices.LibraryManager);
+            Requests = new LeavingSoonRequests(Tracker, Queue, library);
+            Deleter = new LeavingSoonDeleter(
+                Queue,
+                library,
+                line => _logger.Info("{0}", line),
+                line => _logger.Warn("{0}", line));
         }
 
         public LeavingSoonTracker Tracker { get; }
+
+        /// <summary>The admin's queue of deletion requests.</summary>
+        public LeavingSoonDeleteQueue Queue { get; }
+
+        public LeavingSoonRequests Requests { get; }
+
+        /// <summary>What the scheduled delete task runs. It deletes only what an admin scheduled.</summary>
+        public LeavingSoonDeleter Deleter { get; }
+
+        /// <summary>The admin's switches for deletion requests and the scheduled delete. Dry run is on unless the admin turned it off.</summary>
+        internal static LeavingSoonDeleteSettings DeleteSettings(PluginConfiguration? config) =>
+            LeavingSoonDeleteSettings.From(
+                config?.LeavingSoonRequestsEnabled ?? false,
+                config?.LeavingSoonDeleteEnabled ?? false,
+                config?.LeavingSoonDeleteDryRun ?? true,
+                config?.LeavingSoonGraceDays ?? LeavingSoonSettings.DefaultGraceDays);
 
         /// <summary>The admin's settings as they are now, or null when Leaving Soon is off.</summary>
         internal static LeavingSoonSettings? Settings(PluginConfiguration? config) =>
@@ -75,7 +99,9 @@ namespace Emby.Plugins.Moonfin.Services
             new LeavingSoonViewer(
                 user.Policy?.IsAdministrator == true,
                 keys => Visible(keys, user, PluginServices.LibraryManager),
-                () => OpenableLibraries(user, PluginServices.LibraryManager));
+                () => OpenableLibraries(user, PluginServices.LibraryManager),
+                user.Id.ToString("N"),
+                user.Name ?? string.Empty);
 
         /// <summary>
         /// The libraries this user can open, by item number, or null when they can't be read,
