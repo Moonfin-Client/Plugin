@@ -148,7 +148,7 @@ namespace Emby.Plugins.Moonfin.Services
         private IReadOnlyList<LeavingSoonTitle> Scan(CancellationToken cancellationToken)
         {
             var libraryManager = PluginServices.LibraryManager;
-            if (libraryManager == null) return Array.Empty<LeavingSoonTitle>();
+            if (libraryManager == null) throw new InvalidOperationException("the library isn't ready yet");
 
             var scan = new LeavingSoonScan();
             var titleQuery = new InternalItemsQuery
@@ -181,8 +181,8 @@ namespace Emby.Plugins.Moonfin.Services
             var userDataManager = PluginServices.UserDataManager;
             if (userManager == null || userDataManager == null)
             {
-                _logger.Warn("Leaving Soon: users or play data can't be read yet, so only adds count");
-                return scan.Titles();
+                // Without plays, a title someone watched yesterday would look idle. The tracker keeps the last scan.
+                throw new InvalidOperationException("users or play data can't be read yet");
             }
 
             foreach (var user in userManager.GetUserList(new UserQuery()))

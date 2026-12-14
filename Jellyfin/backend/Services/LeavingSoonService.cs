@@ -211,8 +211,8 @@ public class LeavingSoonService
         var users = UserReflection.AllUsers(_serviceProvider);
         if (users == null || _getUserData == null)
         {
-            _logger.LogWarning("Leaving Soon: this server's users or play data can't be read, so only adds count");
-            return scan.Titles();
+            // Without plays, a title someone watched yesterday would look idle. The tracker keeps the last scan.
+            throw new InvalidOperationException("this server's users or play data can't be read");
         }
 
         foreach (var user in users.Cast<object>())
