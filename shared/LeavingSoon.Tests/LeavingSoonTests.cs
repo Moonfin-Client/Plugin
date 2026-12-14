@@ -398,6 +398,78 @@ public sealed class LeavingSoonTests : IDisposable
     }
 
     [Fact]
+    public void AnEmptyScanKeepsTheLastOneAndEveryDateFirstSeen()
+    {
+        _library = new List<LeavingSoonTitle> { Unseen("a", Now.AddDays(-2000)) };
+        var now = Now;
+        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now, work => work());
+        Assert.Equal(1, tracker.Refresh(CancellationToken.None));
+
+        // A library that isn't ready answers with nothing.
+        now = Now.AddDays(30);
+        _library = new List<LeavingSoonTitle>();
+        Assert.Equal(1, tracker.Refresh(CancellationToken.None));
+        Assert.Contains("no titles", Assert.Single(_warnings));
+        Assert.Equal(Now, Assert.Single(SavedTitles()).Seen);
+
+        // And is not asked again for every Home load.
+        var scans = _scans;
+        tracker.Row(Settings(), Viewer());
+        Assert.Equal(scans, _scans);
+
+        now = Now.AddDays(60);
+        _library = new List<LeavingSoonTitle> { Unseen("a", Now.AddDays(-2000)) };
+        tracker.Refresh(CancellationToken.None);
+        Assert.Equal(Now, Assert.Single(SavedTitles()).Seen);
+    }
+
+    [Fact]
+    public void AnEmptyFirstScanIsSavedAndKeepsEveryKeep()
+    {
+        _files.Write(Path.Combine(_folder, LeavingSoonTracker.KeepsFileName), "{\"a\":\"" + Now.ToString("O") + "\"}");
+        _library = new List<LeavingSoonTitle>();
+        var tracker = Tracker();
+
+        Assert.Equal(0, tracker.Refresh(CancellationToken.None));
+        Assert.Empty(SavedTitles());
+        Assert.Equal(1, _files.WritesOf(LeavingSoonTracker.KeepsFileName));
+    }
+
+    [Fact]
+    public void ANewScanIsOnlyUsedOnceItIsSaved()
+    {
+        _library = new List<LeavingSoonTitle> { Title("a", added: Now.AddDays(-200)) };
+        var tracker = Tracker();
+        tracker.Refresh(CancellationToken.None);
+
+        _library = new List<LeavingSoonTitle> { Title("a", added: Now.AddDays(-200)), Title("b", added: Now.AddDays(-200)) };
+        _files.FailWrites = true;
+        Assert.Throws<IOException>(() => tracker.Refresh(CancellationToken.None));
+
+        _files.FailWrites = false;
+        var row = tracker.Row(Settings(), Viewer());
+        Assert.Equal("a", Assert.Single(row.Schedule).ItemId);
+        Assert.False(tracker.Item(Settings(), Viewer(), "b").Leaving);
+    }
+
+    [Fact]
+    public void AKeepIsOnlyUsedOnceItIsSaved()
+    {
+        _library = new List<LeavingSoonTitle> { Title("a", added: Now.AddDays(-200)) };
+        var tracker = Tracker();
+        tracker.Refresh(CancellationToken.None);
+
+        _files.FailWrites = true;
+        Assert.Throws<IOException>(() => tracker.Keep(Settings(), Viewer(), "a"));
+
+        // Not kept in this process either, so a restart does not undo what the user was shown.
+        _files.FailWrites = false;
+        Assert.True(tracker.Item(Settings(), Viewer(), "a").Leaving);
+        Assert.Equal(200, tracker.Keep(Settings(), Viewer(), "a").Status);
+        Assert.False(tracker.Item(Settings(), Viewer(), "a").Leaving);
+    }
+
+    [Fact]
     public void AFailedScanIsLoggedAndTheRowStaysEmpty()
     {
         var tracker = new LeavingSoonTracker(_folder, _files, _ => throw new InvalidOperationException("library {busy}"), _warnings.Add, () => Now, work => work());
@@ -525,8 +597,12 @@ public sealed class LeavingSoonTests : IDisposable
         public T? Read<T>(string path, Func<string, T?> parse)
             where T : class => _files.TryGetValue(path, out var text) ? parse(text) : null;
 
+        /// <summary>Makes every write fail, as a full or read-only disk would.</summary>
+        public bool FailWrites { get; set; }
+
         public void Write(string path, string contents)
         {
+            if (FailWrites) throw new IOException("disk full");
             _files[path] = contents;
             _written.Add(path);
         }

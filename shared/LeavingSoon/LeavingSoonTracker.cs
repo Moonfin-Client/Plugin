@@ -195,8 +195,7 @@ public sealed class LeavingSoonTracker
         var keeps = Keeps();
         if (LeavingAt(title, settings, now) != null)
         {
-            keeps[key] = now;
-            SaveKeeps(keeps);
+            CommitKeeps(saved => saved[key] = now);
             return Kept(now, settings);
         }
 
@@ -230,14 +229,20 @@ public sealed class LeavingSoonTracker
                 throw;
             }
 
-            Interlocked.Exchange(ref _failedAtTicks, 0);
+            var previous = Saved().Titles;
+            if (titles.Count == 0 && previous.Count > 0)
+            {
+                // More likely a library that isn't ready than one that was emptied. Saving it would
+                // forget every title's first-seen day, and every countdown would start over.
+                Interlocked.Exchange(ref _failedAtTicks, _utcNow().Ticks);
+                _warn("the scan found no titles, so the last scan is kept");
+                return previous.Count;
+            }
 
             // A title keeps the day it was first seen, and one that is new today starts its clock
             // today, whatever date the server holds for its file. Titles the scan no longer finds
-            // drop out here. An empty scan, more likely a library that isn't ready than one that
-            // was emptied, restarts every clock the next time, which only delays a countdown.
+            // drop out here.
             var scannedAt = _utcNow();
-            var previous = Saved().Titles;
             foreach (var title in titles)
             {
                 title.Seen ??= previous.TryGetValue(title.Id, out var before) && before.Seen != null ? before.Seen : scannedAt;
@@ -245,24 +250,41 @@ public sealed class LeavingSoonTracker
 
             var snapshot = new LeavingSoonSnapshot { ScannedAt = scannedAt, Titles = titles.ToList() };
             var loaded = new Loaded(snapshot);
-            _loaded = loaded;
-            Directory.CreateDirectory(_folder);
-            _files.Write(Path.Combine(_folder, SnapshotFileName), JsonSerializer.Serialize(snapshot));
 
-            // Keeps of titles that are gone mean nothing any more. An empty scan is more likely a
-            // library that isn't ready than one that was emptied, so it keeps them all.
-            if (loaded.Titles.Count > 0)
+            // Saved before it is used, so a write that fails leaves the last scan in place.
+            try
             {
-                var keeps = Keeps();
-                var gone = keeps.Keys.Where(id => !loaded.Titles.ContainsKey(id)).ToList();
-                foreach (var id in gone)
-                {
-                    keeps.TryRemove(id, out _);
-                }
+                Directory.CreateDirectory(_folder);
+                _files.Write(Path.Combine(_folder, SnapshotFileName), JsonSerializer.Serialize(snapshot));
+            }
+            catch
+            {
+                Interlocked.Exchange(ref _failedAtTicks, _utcNow().Ticks);
+                throw;
+            }
 
-                if (gone.Count > 0)
+            _loaded = loaded;
+            Interlocked.Exchange(ref _failedAtTicks, 0);
+
+            // Keeps of titles that are gone mean nothing any more. An empty scan keeps them all, as
+            // it is more likely a library that isn't ready. Losing them is harmless, so a write that
+            // fails here is only logged.
+            var gone = loaded.Titles.Count == 0 ? new List<string>() : Keeps().Keys.Where(id => !loaded.Titles.ContainsKey(id)).ToList();
+            if (gone.Count > 0)
+            {
+                try
                 {
-                    SaveKeeps(keeps);
+                    CommitKeeps(keeps =>
+                    {
+                        foreach (var id in gone)
+                        {
+                            keeps.Remove(id);
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    _warn("the Keeps of titles that are gone could not be saved: " + ex.Message);
                 }
             }
 
@@ -393,13 +415,29 @@ public sealed class LeavingSoonTracker
         }
     }
 
-    private void SaveKeeps(ConcurrentDictionary<string, DateTime> keeps)
+    /// <summary>
+    /// Changes the Keeps and saves them, one writer at a time. The change is made to a copy and
+    /// saved first; the Keeps in use only change once the write has worked.
+    /// </summary>
+    private void CommitKeeps(Action<Dictionary<string, DateTime>> change)
     {
-        // One writer at a time, each writing everything it sees, so the last write holds every Keep.
+        var live = Keeps();
         lock (_saveGate)
         {
+            var candidate = new Dictionary<string, DateTime>(live, StringComparer.Ordinal);
+            change(candidate);
             Directory.CreateDirectory(_folder);
-            _files.Write(Path.Combine(_folder, KeepsFileName), JsonSerializer.Serialize(new Dictionary<string, DateTime>(keeps, StringComparer.Ordinal)));
+            _files.Write(Path.Combine(_folder, KeepsFileName), JsonSerializer.Serialize(candidate));
+
+            foreach (var key in live.Keys.Where(key => !candidate.ContainsKey(key)).ToList())
+            {
+                live.TryRemove(key, out _);
+            }
+
+            foreach (var pair in candidate)
+            {
+                live[pair.Key] = pair.Value;
+            }
         }
     }
 
