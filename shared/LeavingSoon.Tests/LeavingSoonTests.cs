@@ -323,6 +323,32 @@ public sealed class LeavingSoonTests : IDisposable
     }
 
     [Fact]
+    public void AFailedScanIsNotRetriedOnEveryHomeLoad()
+    {
+        var now = Now;
+        var attempts = 0;
+        var tracker = new LeavingSoonTracker(_folder, _files, _ =>
+        {
+            attempts++;
+            throw new InvalidOperationException("library busy");
+        }, _warnings.Add, () => now, work => work());
+
+        tracker.Row(Settings(), Viewer());
+        tracker.Row(Settings(), Viewer());
+        tracker.Item(Settings(), Viewer(), "a");
+        Assert.Equal(1, attempts);
+
+        now = Now + LeavingSoonTracker.RetryAfterFailure - TimeSpan.FromMinutes(1);
+        tracker.Row(Settings(), Viewer());
+        Assert.Equal(1, attempts);
+
+        now = Now + LeavingSoonTracker.RetryAfterFailure + TimeSpan.FromMinutes(1);
+        tracker.Row(Settings(), Viewer());
+        Assert.Equal(2, attempts);
+        Assert.Equal(2, _warnings.Count);
+    }
+
+    [Fact]
     public void SettingsAreClampedAndOffMeansNone()
     {
         Assert.Null(LeavingSoonSettings.From(false, 90, 14, false, null));

@@ -34,6 +34,9 @@ public sealed class LeavingSoonTracker
     /// <summary>A scan older than this is refreshed in the background, in case the task stopped running.</summary>
     internal static readonly TimeSpan StaleAfter = TimeSpan.FromDays(2);
 
+    /// <summary>After a failed scan, how long Home loads wait before starting another one.</summary>
+    internal static readonly TimeSpan RetryAfterFailure = TimeSpan.FromHours(1);
+
     private readonly string _folder;
     private readonly IStateFile _files;
     private readonly Func<CancellationToken, IReadOnlyList<LeavingSoonTitle>> _scan;
@@ -47,6 +50,9 @@ public sealed class LeavingSoonTracker
     private volatile Loaded? _loaded;
     private volatile ConcurrentDictionary<string, DateTime>? _keeps;
     private int _backgroundScan;
+
+    // When the last scan failed, in ticks, or 0 when it didn't.
+    private long _failedAtTicks;
 
     /// <param name="folder">Where the scan and the Keeps are saved.</param>
     /// <param name="files">The server's safe-write helper.</param>
@@ -212,8 +218,19 @@ public sealed class LeavingSoonTracker
         _scanGate.Wait(cancellationToken);
         try
         {
-            var titles = _scan(cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<LeavingSoonTitle> titles;
+            try
+            {
+                titles = _scan(cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            catch (Exception ex) when (!(ex is OperationCanceledException))
+            {
+                Interlocked.Exchange(ref _failedAtTicks, _utcNow().Ticks);
+                throw;
+            }
+
+            Interlocked.Exchange(ref _failedAtTicks, 0);
 
             var snapshot = new LeavingSoonSnapshot { ScannedAt = _utcNow(), Titles = titles.ToList() };
             var loaded = new Loaded(snapshot);
@@ -284,7 +301,10 @@ public sealed class LeavingSoonTracker
             }
         }
 
-        if (loaded.ScannedAt == null || _utcNow() - loaded.ScannedAt.Value > StaleAfter)
+        var now = _utcNow();
+        var failedAt = Interlocked.Read(ref _failedAtTicks);
+        var backingOff = failedAt != 0 && now.Ticks - failedAt < RetryAfterFailure.Ticks;
+        if (!backingOff && (loaded.ScannedAt == null || now - loaded.ScannedAt.Value > StaleAfter))
         {
             ScanInBackground();
 
