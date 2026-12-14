@@ -57,6 +57,8 @@ public sealed class LiveTvChannelGroupsService(
         var partial = !settled || !sameImport || !_guideImport.IsSettled(initialImport);
         if (lineup.Count == 0 && partial) return null;
         var result = new ChannelGroupResult { Partial = partial };
+        var xtreamReadPending = sameImport && snapshot.XtreamReadPending && _guideImport.IsCurrent(initialImport);
+        List<string>? pendingXtreamIds = null;
         var visibleIds = lineup.Select(channel => channel.Id).ToHashSet();
         foreach (var channel in sameImport ? GroupCapableChannels(visible) : [])
         {
@@ -66,11 +68,17 @@ public sealed class LiveTvChannelGroupsService(
             // A display-name edit within the same completed import does not replace the station.
             var membership = snapshot.Find(channel.Id, channel.ExternalId, channel.Name, allowRename: !partial);
             if (membership is null)
+            {
                 result.Partial = true;
+                if (xtreamReadPending && IsNativeXtreamChannel(channel.ExternalId))
+                    (pendingXtreamIds ??= []).Add(channel.Id.ToString("N"));
+            }
             else if ((snapshot.RetainedXtreamGroups?.GetValueOrDefault(channel.Id) ?? membership.Groups) is { Length: > 0 } groups)
                 result.Groups[channel.Id.ToString("N")] = groups;
         }
 
+        if (result.Partial)
+            result.UnresolvedChannelIds = pendingXtreamIds ?? (IReadOnlyList<string>)Array.Empty<string>();
         result.SetChannels(lineup, token);
         return result;
     }
@@ -187,7 +195,7 @@ public sealed class LiveTvChannelGroupsService(
                 CollectGroups(readyGroups, null, channelsByXtream[true], read: false);
                 PublishSnapshot(new Snapshot(initial, readyGroups, retry, RetryXtream: true,
                     M3uFiles: retryFiles, UseCachedM3u: useCachedM3u, RetainedXtreamGroups: sameImport?.RetainedXtreamGroups,
-                    StartupXtreamPending: startupXtreamPending));
+                    StartupXtreamPending: startupXtreamPending, XtreamReadPending: true));
             }
 
             return (retry, retryFiles);
@@ -226,9 +234,10 @@ public sealed class LiveTvChannelGroupsService(
             }
         }
         var retryXtream = recheckXtreamCategories || (xtreamChannels.Any() && (xtream is null || xtream.MissingTuner));
+        var retryStartupXtream = startupXtreamPending && retryXtream;
         var snapshot = new Snapshot(initial, memberships, RetryM3u: retryM3u, RetryXtream: retryXtream,
             M3uFiles: retryFiles, UseCachedM3u: useCachedM3u, RetainedXtreamGroups: retainedXtreamGroups,
-            StartupXtreamPending: startupXtreamPending && retryXtream);
+            StartupXtreamPending: retryStartupXtream, XtreamReadPending: retryStartupXtream && xtream is null);
         PublishSnapshot(snapshot, recheckXtreamCategories);
     }
 
@@ -487,7 +496,7 @@ public sealed class LiveTvChannelGroupsService(
 
     private sealed record Snapshot(GuideImportState Import, IReadOnlyDictionary<Guid, ChannelGroups> Channels,
         bool RetryM3u, bool RetryXtream, IReadOnlyDictionary<string, M3uFile>? M3uFiles, bool UseCachedM3u,
-        IReadOnlyDictionary<Guid, string[]>? RetainedXtreamGroups, bool StartupXtreamPending = false)
+        IReadOnlyDictionary<Guid, string[]>? RetainedXtreamGroups, bool StartupXtreamPending = false, bool XtreamReadPending = false)
     {
         internal ChannelGroups? Find(Guid id, string externalId, string name, bool allowRename = false) =>
             Channels.TryGetValue(id, out var channel) && channel.ExternalId == externalId && (allowRename || channel.Name == name)
@@ -522,8 +531,10 @@ public sealed class LiveTvChannelGroupsService(
         // Jellyfin can hold its history lock during a disk write. The viewer uses the worker's
         // last observation and the task's live state without taking either history lock.
         public bool IsSettled(GuideImportState published) =>
-            FindGuideTask()?.State == TaskState.Idle && _observed == published &&
-            Volatile.Read(ref _generation) == published.Generation;
+            FindGuideTask()?.State == TaskState.Idle && IsCurrent(published);
+
+        public bool IsCurrent(GuideImportState published) =>
+            _observed == published && Volatile.Read(ref _generation) == published.Generation;
 
         public GuideImportState State()
         {

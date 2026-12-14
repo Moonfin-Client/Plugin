@@ -66,6 +66,7 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
     {
         Assert.NotNull(result);
         Assert.False(result.Partial);
+        Assert.Null(result.UnresolvedChannelIds);
         AssertGroups(result, expected);
     }
 
@@ -74,6 +75,16 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
         Assert.NotNull(result);
         Assert.True(result.Partial);
         Assert.Empty(result.UnresolvedChannelIds!);
+        AssertGroups(result, expected);
+    }
+
+    private void AssertXtreamPending(ChannelGroupResult? result, params (LiveTvChannel Channel, string Group)[] expected)
+    {
+        Assert.NotNull(result);
+        Assert.True(result.Partial);
+        var json = JsonSerializer.SerializeToElement(result);
+        var unresolved = Assert.Single(json.GetProperty("unresolvedChannelIds").EnumerateArray());
+        Assert.Equal(_native.Id.ToString("N"), unresolved.GetString());
         AssertGroups(result, expected);
     }
 
@@ -477,7 +488,7 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
 
             var response = Assert.IsType<OkObjectResult>(Controller(restarted).Get(default));
             var lineup = Assert.IsType<ChannelGroupResult>(response.Value);
-            AssertPartial(lineup, (_m3u, "Sports"));
+            AssertXtreamPending(lineup, (_m3u, "Sports"));
             Assert.Equal(2, lineup.Channels.Length);
             Assert.Equal(1, viewerLookups);
         }
@@ -526,7 +537,7 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
             Assert.Same(_started.Task, await Task.WhenAny(_started.Task, recovery).WaitAsync(limit));
             using var publishDeadline = new CancellationTokenSource(limit);
             var provisional = await WaitForLineupAsync(restarted, publishDeadline.Token, partial: true);
-            AssertPartial(provisional, (_m3u, "News"));
+            AssertXtreamPending(provisional, (_m3u, "News"));
             _importState = TaskState.Running;
             _taskExecuting?.Invoke(_refreshTask, new GenericEventArgs<IScheduledTaskWorker>(_refreshTask!));
         }
@@ -570,7 +581,7 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
             onReadM3u: () => Interlocked.Increment(ref m3uReads));
 
         await RefreshWhileXtreamIsBlockedAsync(service);
-        AssertPartial(service.GetLineup(_viewer, default), savedGroups);
+        AssertXtreamPending(service.GetLineup(_viewer, default), savedGroups);
 
         _tunerReady = true;
         _readyXtreamChannels = [];
@@ -1368,10 +1379,11 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
         var m3uStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var viewerLookups = 0;
         var m3uReads = 0;
+        var hiddenXtream = Channel("xtream_hidden");
         using var service = Service(userId =>
         {
             if (userId == _viewer) viewerLookups++;
-            return [_m3u, _native];
+            return userId == _viewer ? [_m3u, _native] : [_m3u, _native, hiddenXtream];
         }, onReadM3u: () =>
         {
             Interlocked.Increment(ref m3uReads);
@@ -1386,12 +1398,12 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
             using var publishDeadline = new CancellationTokenSource(limit);
             var provisional = await WaitForLineupAsync(service, publishDeadline.Token, partial: true);
             Assert.False(refresh.IsCompleted);
-            AssertPartial(provisional, (_m3u, "News"));
+            AssertXtreamPending(provisional, (_m3u, "News"));
             Assert.Equal(2, provisional.Channels.Length);
             Assert.Equal(1, viewerLookups);
 
             viewerLookups = 0;
-            _pending.SetResult(Stations("New"));
+            _pending.SetResult([XtreamStation(_native.ExternalId, "New"), XtreamStation(hiddenXtream.ExternalId, "Hidden")]);
 
             await refresh.WaitAsync(limit);
             var tunerReads = (M3u: m3uReads, Xtream: _calls);

@@ -34,9 +34,9 @@ namespace Moonfin.LiveTv
             Supported = visibleChannels.Any(channel => channel.groups.Length != 0);
         }
 
-        // An empty list tells the client to use the server's saved groups without restoring unverified labels from its own cache.
+        // Only the listed channels may use cached client labels in a partial response.
         [JsonPropertyName("unresolvedChannelIds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public string[]? UnresolvedChannelIds => Partial ? Array.Empty<string>() : null;
+        public IReadOnlyList<string>? UnresolvedChannelIds { get; set; }
     }
 
     internal sealed class ChannelGroupSnapshot
