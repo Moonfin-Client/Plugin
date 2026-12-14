@@ -2,6 +2,8 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
 using Moonfin.LeavingSoon;
 using Moonfin.LeavingSoon.Tests;
 using Moonfin.Server.Api;
@@ -39,6 +41,7 @@ public sealed class LeavingSoonContractTests
         Assert.Equal(LeavingSoonJsonShape.Leaving, JsonSerializer.Serialize(LeavingSoonJsonShape.SampleItem(), ApiOptions));
         Assert.Equal(LeavingSoonJsonShape.Kept, JsonSerializer.Serialize(LeavingSoonJsonShape.SampleKept(), ApiOptions));
         Assert.Equal(LeavingSoonJsonShape.Refused, JsonSerializer.Serialize(LeavingSoonJsonShape.SampleRefused(), ApiOptions));
+        LeavingSoonJsonShape.AssertShapes(answer => JsonSerializer.Serialize(answer, answer.GetType(), ApiOptions));
     }
 
     [Fact]
@@ -47,6 +50,85 @@ public sealed class LeavingSoonContractTests
         using var doc = JsonDocument.Parse(JsonSerializer.Serialize(new MoonfinPingResponse { LeavingSoonSupported = true }));
 
         Assert.True(doc.RootElement.GetProperty("leavingSoonSupported").GetBoolean());
+    }
+
+    [Fact]
+    public void ThePingFlagForRequestsHasTheNameTheClientsRead()
+    {
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(new MoonfinPingResponse { LeavingSoonRequestsSupported = true }));
+
+        Assert.True(doc.RootElement.GetProperty("leavingSoonRequestsSupported").GetBoolean());
+    }
+
+    [Fact]
+    public void RequestsAndTheDeleteAreOffAndTheDryRunIsOnUntilAnAdminSaysOtherwise()
+    {
+        var config = new PluginConfiguration();
+
+        Assert.False(config.LeavingSoonRequestsEnabled);
+        Assert.False(config.LeavingSoonDeleteEnabled);
+        Assert.True(config.LeavingSoonDeleteDryRun);
+
+        var settings = LeavingSoonService.DeleteSettings(config);
+        Assert.Equal((false, false, true, 14), (settings.RequestsEnabled, settings.DeleteEnabled, settings.DryRun, settings.GraceDays));
+
+        // Without a configuration it is as safe.
+        var none = LeavingSoonService.DeleteSettings(null);
+        Assert.Equal((false, false, true), (none.RequestsEnabled, none.DeleteEnabled, none.DryRun));
+
+        config.LeavingSoonGraceDays = 30;
+        Assert.Equal(30, LeavingSoonService.DeleteSettings(config).GraceDays);
+    }
+
+    [Fact]
+    public void ADryRunSavedAsOffInTheConfigurationStaysOff()
+    {
+        var serializer = new System.Xml.Serialization.XmlSerializer(typeof(PluginConfiguration));
+        using var written = new StringWriter();
+        serializer.Serialize(written, new PluginConfiguration { LeavingSoonDeleteDryRun = false, LeavingSoonDeleteEnabled = true });
+
+        using var read = new StringReader(written.ToString());
+        var config = (PluginConfiguration)serializer.Deserialize(read)!;
+
+        Assert.False(config.LeavingSoonDeleteDryRun);
+        Assert.True(config.LeavingSoonDeleteEnabled);
+
+        // A configuration saved before the switch existed keeps the safe default.
+        using var older = new StringReader("<PluginConfiguration><LeavingSoonEnabled>true</LeavingSoonEnabled></PluginConfiguration>");
+        Assert.True(((PluginConfiguration)serializer.Deserialize(older)!).LeavingSoonDeleteDryRun);
+    }
+
+    [Fact]
+    public void OnlyAMovieOrSeriesIsFoundAndDeletedThroughTheLibrary()
+    {
+        var movie = new Movie { Id = new Guid("aaaaaaaa-0000-0000-0000-000000000001"), Name = "Heat", ProductionYear = 1995, Path = "/media/Heat" };
+        var series = new Series { Id = new Guid("aaaaaaaa-0000-0000-0000-000000000002"), Name = "Lost" };
+        var episode = new Episode { Id = new Guid("aaaaaaaa-0000-0000-0000-000000000003"), Name = "Pilot" };
+        var items = new[] { (BaseItem)movie, series, episode }.ToDictionary(item => item.Id);
+        var deleted = new List<(BaseItem Item, bool WithFiles)>();
+        var library = new FakeLibraryManager
+        {
+            ItemByIdHandler = id => items.TryGetValue(id, out var item) ? item : null,
+            DeleteItemHandler = (item, options) => deleted.Add((item, options.DeleteFileLocation))
+        };
+        var adapter = new JellyfinLeavingSoonLibrary(library);
+
+        Assert.Equal(new LeavingSoonLibraryItem("aaaaaaaa000000000000000000000001", "Heat", 1995, "Movie", "/media/Heat"), adapter.Find("aaaaaaaa000000000000000000000001"));
+        Assert.Equal("Series", adapter.Find("aaaaaaaa000000000000000000000002")!.Type);
+        Assert.Null(adapter.Find("aaaaaaaa000000000000000000000003"));
+        Assert.Null(adapter.Find("aaaaaaaa000000000000000000000009"));
+        Assert.Null(adapter.Find("not-a-guid"));
+        Assert.Null(adapter.Find("00000000000000000000000000000000"));
+        Assert.Empty(deleted);
+
+        adapter.Delete("aaaaaaaa000000000000000000000001");
+        var only = Assert.Single(deleted);
+        Assert.Same(movie, only.Item);
+        Assert.True(only.WithFiles);
+
+        Assert.Throws<InvalidOperationException>(() => adapter.Delete("aaaaaaaa000000000000000000000003"));
+        Assert.Throws<InvalidOperationException>(() => adapter.Delete("aaaaaaaa000000000000000000000009"));
+        Assert.Single(deleted);
     }
 
     [Fact]

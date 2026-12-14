@@ -149,6 +149,7 @@ public class MoonfinController : ControllerBase
             ExtendedCompleteShowingsSupported = config?.LiveTvDetectIncompleteRecordings ?? true,
             RecommendationsSupported = config?.RecommendationsProviderEnabled ?? true,
             LeavingSoonSupported = config?.LeavingSoonEnabled ?? false,
+            LeavingSoonRequestsSupported = config?.LeavingSoonRequestsEnabled ?? false,
             SmartSearchEnabled = config?.SmartSearchEnabled ?? false,
             CalendarAvailable = config?.SeerrEnabled == true
                 && !string.IsNullOrEmpty(config.GetEffectiveSeerrUrl())
@@ -1991,6 +1992,10 @@ public class MoonfinPingResponse
     /// <summary>True when the admin turned Leaving Soon on, so clients show the row and call /Moonfin/LeavingSoon.</summary>
     [JsonPropertyName("leavingSoonSupported")]
     public bool? LeavingSoonSupported { get; set; }
+
+    /// <summary>True when the admin lets users ask for a title to be deleted, so clients offer Request deletion.</summary>
+    [JsonPropertyName("leavingSoonRequestsSupported")]
+    public bool? LeavingSoonRequestsSupported { get; set; }
 
     /// <summary>
     /// True when the websocket relay for clients without TLS sockets, such as Roku, is on.

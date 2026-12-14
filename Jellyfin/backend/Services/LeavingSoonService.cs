@@ -53,14 +53,38 @@ public class LeavingSoonService
         _ratingLimits = ratingLimits;
         _mapper = mapper;
         _logger = logger;
-        Tracker = new LeavingSoonTracker(
-            Path.Combine(MoonfinPlugin.ResolveDataFolderPath(), "leaving-soon"),
-            new JellyfinStateFile(),
-            Scan,
-            reason => _logger.LogWarning("Leaving Soon: {Reason}", reason));
+
+        var folder = Path.Combine(MoonfinPlugin.ResolveDataFolderPath(), "leaving-soon");
+        var files = new JellyfinStateFile();
+        void Warn(string reason) => _logger.LogWarning("Leaving Soon: {Reason}", reason);
+        Queue = new LeavingSoonDeleteQueue(folder, files, Warn);
+        Tracker = new LeavingSoonTracker(folder, files, Scan, Warn, schedule: Queue);
+        var library = new JellyfinLeavingSoonLibrary(libraryManager);
+        Requests = new LeavingSoonRequests(Tracker, Queue, library);
+        Deleter = new LeavingSoonDeleter(
+            Queue,
+            library,
+            line => _logger.LogInformation("{Line}", line),
+            line => _logger.LogWarning("{Line}", line));
     }
 
     public LeavingSoonTracker Tracker { get; }
+
+    /// <summary>The admin's queue of deletion requests.</summary>
+    public LeavingSoonDeleteQueue Queue { get; }
+
+    public LeavingSoonRequests Requests { get; }
+
+    /// <summary>What the scheduled delete task runs. It deletes only what an admin scheduled.</summary>
+    public LeavingSoonDeleter Deleter { get; }
+
+    /// <summary>The admin's switches for deletion requests and the scheduled delete. Dry run is on unless the admin turned it off.</summary>
+    internal static LeavingSoonDeleteSettings DeleteSettings(PluginConfiguration? config) =>
+        LeavingSoonDeleteSettings.From(
+            config?.LeavingSoonRequestsEnabled ?? false,
+            config?.LeavingSoonDeleteEnabled ?? false,
+            config?.LeavingSoonDeleteDryRun ?? true,
+            config?.LeavingSoonGraceDays ?? LeavingSoonSettings.DefaultGraceDays);
 
     /// <summary>The admin's settings as they are now, or null when Leaving Soon is off.</summary>
     internal static LeavingSoonSettings? Settings(PluginConfiguration? config) =>
@@ -90,12 +114,12 @@ public class LeavingSoonService
     internal static string ClientIdOf(Guid id) => id.ToString("N");
 
     /// <summary>The calling user, or null when Jellyfin doesn't know them.</summary>
-    public LeavingSoonViewer? ViewerFor(Guid userId, bool isAdmin)
+    public LeavingSoonViewer? ViewerFor(Guid userId, bool isAdmin, string? userName = null)
     {
         var user = UserReflection.ResolveUser(_serviceProvider, userId);
         return user == null
             ? null
-            : new LeavingSoonViewer(isAdmin, keys => Visible(keys, user, userId), () => OpenableLibraries(user));
+            : new LeavingSoonViewer(isAdmin, keys => Visible(keys, user, userId), () => OpenableLibraries(user), userId.ToString("N"), userName ?? string.Empty);
     }
 
     /// <summary>
