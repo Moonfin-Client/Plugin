@@ -232,7 +232,18 @@ public sealed class LeavingSoonTracker
 
             Interlocked.Exchange(ref _failedAtTicks, 0);
 
-            var snapshot = new LeavingSoonSnapshot { ScannedAt = _utcNow(), Titles = titles.ToList() };
+            // A title keeps the day it was first seen, and one that is new today starts its clock
+            // today, whatever date the server holds for its file. Titles the scan no longer finds
+            // drop out here. An empty scan, more likely a library that isn't ready than one that
+            // was emptied, restarts every clock the next time, which only delays a countdown.
+            var scannedAt = _utcNow();
+            var previous = Saved().Titles;
+            foreach (var title in titles)
+            {
+                title.Seen ??= previous.TryGetValue(title.Id, out var before) && before.Seen != null ? before.Seen : scannedAt;
+            }
+
+            var snapshot = new LeavingSoonSnapshot { ScannedAt = scannedAt, Titles = titles.ToList() };
             var loaded = new Loaded(snapshot);
             _loaded = loaded;
             Directory.CreateDirectory(_folder);
@@ -274,32 +285,42 @@ public sealed class LeavingSoonTracker
         return LeavingSoonClock.LeavingAt(LeavingSoonClock.Start(title, keptAt), settings, now);
     }
 
-    /// <summary>The saved scan, read from its file the first time, and a background scan when it is missing or old.</summary>
-    private Loaded Current()
+    /// <summary>The saved scan, read from its file the first time. Never starts a scan.</summary>
+    private Loaded Saved()
     {
         var loaded = _loaded;
-        if (loaded == null)
+        if (loaded != null)
         {
-            lock (_loadGate)
-            {
-                loaded = _loaded;
-                if (loaded == null)
-                {
-                    LeavingSoonSnapshot? snapshot = null;
-                    try
-                    {
-                        snapshot = _files.Read(Path.Combine(_folder, SnapshotFileName), text => JsonSerializer.Deserialize<LeavingSoonSnapshot>(text));
-                    }
-                    catch (Exception ex)
-                    {
-                        _warn("the saved scan could not be read, so the library is scanned again: " + ex.Message);
-                    }
-
-                    loaded = new Loaded(snapshot ?? new LeavingSoonSnapshot());
-                    _loaded = loaded;
-                }
-            }
+            return loaded;
         }
+
+        lock (_loadGate)
+        {
+            loaded = _loaded;
+            if (loaded == null)
+            {
+                LeavingSoonSnapshot? snapshot = null;
+                try
+                {
+                    snapshot = _files.Read(Path.Combine(_folder, SnapshotFileName), text => JsonSerializer.Deserialize<LeavingSoonSnapshot>(text));
+                }
+                catch (Exception ex)
+                {
+                    _warn("the saved scan could not be read, so the library is scanned again: " + ex.Message);
+                }
+
+                loaded = new Loaded(snapshot ?? new LeavingSoonSnapshot());
+                _loaded = loaded;
+            }
+
+            return loaded;
+        }
+    }
+
+    /// <summary>The saved scan, and a background scan when it is missing or old.</summary>
+    private Loaded Current()
+    {
+        var loaded = Saved();
 
         var now = _utcNow();
         var failedAt = Interlocked.Read(ref _failedAtTicks);
@@ -405,6 +426,12 @@ public sealed class LeavingSoonTracker
             {
                 if (title != null && !string.IsNullOrEmpty(title.Id))
                 {
+                    // Saved before titles carried the day they were first seen: that was the scan's day.
+                    if (title.Seen == null && ScannedAt != null)
+                    {
+                        title.Seen = ScannedAt;
+                    }
+
                     Titles[title.Id] = title;
                 }
             }

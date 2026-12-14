@@ -44,6 +44,90 @@ public sealed class LeavingSoonTests : IDisposable
         Assert.Equal(Now.AddDays(-10), LeavingSoonClock.Start(title, keptAt: Now.AddDays(-10)));
         Assert.Equal(Now.AddDays(-150), LeavingSoonClock.Start(title, keptAt: Now.AddDays(-300)));
         Assert.Equal(Now.AddDays(-5), LeavingSoonClock.Start(Title("2", added: Now.AddDays(-5)), keptAt: null));
+        Assert.Equal(Now.AddDays(-20), LeavingSoonClock.Start(Title("3", added: Now.AddDays(-500), seen: Now.AddDays(-20)), keptAt: null));
+        Assert.Equal(Now.AddDays(-8), LeavingSoonClock.Start(Title("4", added: Now.AddDays(-500), played: Now.AddDays(-8), seen: Now.AddDays(-20)), keptAt: null));
+    }
+
+    [Fact]
+    public void ATitleWithAnOldAddDateIsNotDueUntilTheInactiveDaysPassedSinceItWasFirstSeen()
+    {
+        // A file's date from years back, in a library the plugin only just met.
+        _library = new List<LeavingSoonTitle> { Unseen("old-file", Now.AddDays(-2000)) };
+        var now = Now;
+        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now, work => work());
+
+        Assert.Empty(tracker.Row(Settings(), Viewer()).Items);
+        Assert.False(tracker.Item(Settings(), Viewer(), "old-file").Leaving);
+
+        now = Now.AddDays(90).AddSeconds(-1);
+        Assert.Empty(tracker.Row(Settings(), Viewer()).Items);
+
+        now = Now.AddDays(90);
+        var row = tracker.Row(Settings(), Viewer());
+        Assert.Equal(LeavingSoonClock.Format(Now.AddDays(104)), Assert.Single(row.Schedule).LeavingAt);
+    }
+
+    [Fact]
+    public void ADateFirstSeenSurvivesLaterScansAndARestart()
+    {
+        _library = new List<LeavingSoonTitle> { Unseen("a", Now.AddDays(-2000)) };
+        var now = Now;
+        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now, work => work());
+        tracker.Refresh(CancellationToken.None);
+
+        // The next night's scan reads the same file date; it must not move the day it was first seen.
+        now = Now.AddDays(40);
+        _library = new List<LeavingSoonTitle> { Unseen("a", Now.AddDays(-2000)) };
+        tracker.Refresh(CancellationToken.None);
+        Assert.Equal(Now, SavedTitles().Single().Seen);
+
+        // And a restart reads it back from the file.
+        now = Now.AddDays(91);
+        _library = new List<LeavingSoonTitle> { Unseen("a", Now.AddDays(-2000)) };
+        var restarted = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now, work => work());
+        restarted.Refresh(CancellationToken.None);
+        Assert.Equal(Now, SavedTitles().Single().Seen);
+        Assert.Equal("a", Assert.Single(restarted.Row(Settings(), Viewer()).Schedule).ItemId);
+    }
+
+    [Fact]
+    public void ATitleThatLeftTheLibraryForgetsWhenItWasSeen()
+    {
+        _library = new List<LeavingSoonTitle> { Unseen("gone", Now.AddDays(-2000)), Unseen("stays", Now.AddDays(-2000)) };
+        var now = Now;
+        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now, work => work());
+        tracker.Refresh(CancellationToken.None);
+
+        now = Now.AddDays(30);
+        _library = new List<LeavingSoonTitle> { Unseen("stays", Now.AddDays(-2000)) };
+        tracker.Refresh(CancellationToken.None);
+        Assert.Equal(new[] { "stays" }, SavedTitles().Select(t => t.Id));
+
+        // Back again later, it is new: its clock starts then.
+        now = Now.AddDays(60);
+        _library = new List<LeavingSoonTitle> { Unseen("gone", Now.AddDays(-2000)), Unseen("stays", Now.AddDays(-2000)) };
+        tracker.Refresh(CancellationToken.None);
+        var byId = SavedTitles().ToDictionary(t => t.Id);
+        Assert.Equal(Now, byId["stays"].Seen);
+        Assert.Equal(Now.AddDays(60), byId["gone"].Seen);
+    }
+
+    [Fact]
+    public void AScanSavedBeforeTitlesCarriedADateFirstSeenCountsEachAsSeenWhenThatScanRan()
+    {
+        var scannedAt = Now.AddDays(-1);
+        _library = new List<LeavingSoonTitle> { Unseen("old", Now.AddDays(-7000)) };
+        _files.Write(
+            Path.Combine(_folder, LeavingSoonTracker.SnapshotFileName),
+            "{\"scannedAt\":\"" + scannedAt.ToString("O") + "\",\"titles\":[{\"id\":\"old\",\"added\":\"2005-09-05T18:07:09Z\",\"lastPlayed\":null,\"libraries\":[\"movies\"]}]}");
+        var now = Now;
+        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now, work => work());
+
+        Assert.Empty(tracker.Row(Settings(), Viewer()).Items);
+        Assert.Equal(0, _scans);
+
+        now = scannedAt.AddDays(90);
+        Assert.Equal("old", Assert.Single(tracker.Row(Settings(), Viewer()).Schedule).ItemId);
     }
 
     [Fact]
@@ -392,6 +476,9 @@ public sealed class LeavingSoonTests : IDisposable
         return (answer.Status, answer.Body.Error);
     }
 
+    private IReadOnlyList<LeavingSoonTitle> SavedTitles() =>
+        _files.Read(Path.Combine(_folder, LeavingSoonTracker.SnapshotFileName), text => JsonSerializer.Deserialize<LeavingSoonSnapshot>(text))!.Titles;
+
     private IReadOnlyList<LeavingSoonTitle> Scan(CancellationToken cancellationToken)
     {
         _scans++;
@@ -404,8 +491,13 @@ public sealed class LeavingSoonTests : IDisposable
     private static LeavingSoonSettings Settings(int inactiveDays = 90, int graceDays = 14, bool keepAdminsOnly = false, string[]? libraries = null) =>
         LeavingSoonSettings.From(true, inactiveDays, graceDays, keepAdminsOnly, libraries)!;
 
-    private static LeavingSoonTitle Title(string id, DateTime added, DateTime? played = null, string library = "movies") =>
-        new LeavingSoonTitle { Id = id, Added = added, LastPlayed = played, Libraries = new List<string> { library } };
+    /// <summary>A title long since seen, so only its add, play and Keep dates count, unless <paramref name="seen"/> says otherwise.</summary>
+    private static LeavingSoonTitle Title(string id, DateTime added, DateTime? played = null, string library = "movies", DateTime? seen = null) =>
+        new LeavingSoonTitle { Id = id, Added = added, LastPlayed = played, Seen = seen ?? DateTime.SpecifyKind(new DateTime(2000, 1, 1), DateTimeKind.Utc), Libraries = new List<string> { library } };
+
+    /// <summary>A title as a scan leaves it, before the tracker records when it was first seen.</summary>
+    private static LeavingSoonTitle Unseen(string id, DateTime added) =>
+        new LeavingSoonTitle { Id = id, Added = added, Libraries = new List<string> { "movies" } };
 
     /// <summary>A user who sees everything.</summary>
     private static LeavingSoonViewer Viewer() => new LeavingSoonViewer(false, keys => Visible(keys));

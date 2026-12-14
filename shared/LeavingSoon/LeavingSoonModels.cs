@@ -25,7 +25,7 @@ public sealed class LeavingSoonSettings
         _libraries = libraries;
     }
 
-    /// <summary>Days a title has had no add, play or Keep before its countdown starts.</summary>
+    /// <summary>Days a title has had no add, play or Keep before its countdown starts, counted from when Moonbase first saw it at the earliest.</summary>
     public int InactiveDays { get; }
 
     /// <summary>How long the countdown runs.</summary>
@@ -63,6 +63,11 @@ public sealed class LeavingSoonSettings
 /// One movie or series as the last scan saw it. A series counts as one title: its newest episode
 /// counts as its add, and a play of any episode as its play.
 /// </summary>
+/// <remarks>
+/// A server's add date is often a file's old date, so a library that held a title for years would
+/// list it the day the feature went on. <see cref="Seen"/> is when this plugin first saw the title,
+/// which counts as an add as well.
+/// </remarks>
 public sealed class LeavingSoonTitle
 {
     /// <summary>The server's own key for the item: Jellyfin's GUID without dashes, Emby's item number.</summary>
@@ -71,6 +76,13 @@ public sealed class LeavingSoonTitle
 
     [JsonPropertyName("added")]
     public DateTime Added { get; set; }
+
+    /// <summary>
+    /// When a scan first saw the title, kept from scan to scan. A scan leaves it null and the
+    /// tracker fills it in; a title saved before it existed counts as seen when that scan ran.
+    /// </summary>
+    [JsonPropertyName("seen")]
+    public DateTime? Seen { get; set; }
 
     /// <summary>The newest play by any user, or null when nobody played it.</summary>
     [JsonPropertyName("lastPlayed")]
@@ -176,10 +188,11 @@ public static class LeavingSoonClock
     // Past this, adding the longest countdown would overflow DateTime.
     private static readonly DateTime Latest = DateTime.MaxValue.AddDays(-(LeavingSoonSettings.MaxInactiveDays + LeavingSoonSettings.MaxGraceDays + 1));
 
-    /// <summary>Where the countdown is measured from: the newest of the add, the last play and the last Keep.</summary>
+    /// <summary>Where the countdown is measured from: the newest of the add, when it was first seen, the last play and the last Keep.</summary>
     public static DateTime Start(LeavingSoonTitle title, DateTime? keptAt)
     {
         var start = title.Added;
+        if (title.Seen is { } seen && seen > start) start = seen;
         if (title.LastPlayed is { } played && played > start) start = played;
         if (keptAt is { } kept && kept > start) start = kept;
         return start;
