@@ -87,7 +87,41 @@ public class LeavingSoonService
     public LeavingSoonViewer? ViewerFor(Guid userId, bool isAdmin)
     {
         var user = UserReflection.ResolveUser(_serviceProvider, userId);
-        return user == null ? null : new LeavingSoonViewer(isAdmin, keys => Visible(keys, user, userId));
+        return user == null
+            ? null
+            : new LeavingSoonViewer(isAdmin, keys => Visible(keys, user, userId), () => OpenableLibraries(user));
+    }
+
+    /// <summary>
+    /// The libraries this user can open, GUIDs without dashes, or null when they can't be read,
+    /// which leaves every title to the item query.
+    /// </summary>
+    internal IReadOnlyCollection<string>? OpenableLibraries(object user)
+    {
+        try
+        {
+            var openable = new List<string>();
+            foreach (var info in _libraryManager.GetVirtualFolders())
+            {
+                if (!Guid.TryParse(info.ItemId, out var id))
+                {
+                    continue;
+                }
+
+                var folder = _libraryManager.GetItemById(id);
+                if (folder != null && UserReflection.IsVisibleTo(folder, user))
+                {
+                    openable.Add(id.ToString("N"));
+                }
+            }
+
+            return openable;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Leaving Soon: couldn't read which libraries a user can open");
+            return null;
+        }
     }
 
     /// <summary>

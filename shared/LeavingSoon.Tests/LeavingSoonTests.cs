@@ -146,6 +146,58 @@ public sealed class LeavingSoonTests : IDisposable
     }
 
     [Fact]
+    public void AUserWhoCanOpenNoLibraryCostsNoItemQuery()
+    {
+        _library = new List<LeavingSoonTitle> { Title("movie", added: Now.AddDays(-500), library: "movies") };
+        var lookups = 0;
+        var viewer = new LeavingSoonViewer(false, keys =>
+        {
+            lookups++;
+            return Visible(keys);
+        }, () => new string[0]);
+
+        Assert.Empty(Tracker().Row(Settings(), viewer).Items);
+        Assert.Equal(0, lookups);
+    }
+
+    [Fact]
+    public void TitlesInLibrariesTheUserCannotOpenAreDroppedBeforeAnyQuery()
+    {
+        _library = new List<LeavingSoonTitle>
+        {
+            Title("movie", added: Now.AddDays(-500), library: "movies"),
+            Title("kids", added: Now.AddDays(-500), library: "kids"),
+        };
+        var asked = new List<string>();
+        var viewer = new LeavingSoonViewer(false, keys =>
+        {
+            asked.AddRange(keys);
+            return Visible(keys);
+        }, () => new[] { "MOVIES" });
+
+        Assert.Equal("movie", Assert.Single(Tracker().Row(Settings(), viewer).Schedule).ItemId);
+        Assert.Equal(new[] { "movie" }, asked);
+    }
+
+    [Fact]
+    public void ARowStopsAskingAfterAFewBatchesEvenWhenLittleIsVisible()
+    {
+        _library = Enumerable.Range(0, 1000).Select(i => Title("t" + i.ToString("D4"), added: Now.AddDays(-500 - i))).ToList();
+        var lookups = 0;
+        var viewer = new LeavingSoonViewer(false, keys =>
+        {
+            lookups++;
+            return Visible(keys, "t0999", "t0000");
+        });
+
+        var row = Tracker().Row(Settings(), viewer);
+
+        Assert.Equal(LeavingSoonTracker.MaxQueryBatches, lookups);
+        // Soonest first, so the oldest title is in the first batch and the newest is never reached.
+        Assert.Equal(new[] { "t0999" }, row.Schedule.Select(s => s.ItemId));
+    }
+
+    [Fact]
     public void TheItemAnswerSaysWhenItLeavesAndHidesWhatTheUserCannotSee()
     {
         _library = new List<LeavingSoonTitle> { Title("old", added: Now.AddDays(-100)), Title("new", added: Now) };

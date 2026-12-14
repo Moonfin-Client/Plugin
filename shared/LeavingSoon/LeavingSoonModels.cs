@@ -96,9 +96,15 @@ public sealed class LeavingSoonSnapshot
 /// The items among the keys given that this user can see, given their libraries, parental rating
 /// and blocked tags, keyed by the key asked for. Never called with an empty list.
 /// </param>
+/// <param name="Libraries">
+/// The libraries this user can open, in the spelling the scan writes on each title, read once
+/// per row so titles in other libraries are dropped before any item query. Null, or an answer
+/// of null, when the server can't tell, which leaves it all to <paramref name="Visible"/>.
+/// </param>
 public sealed record LeavingSoonViewer(
     bool IsAdmin,
-    Func<IReadOnlyList<string>, IReadOnlyDictionary<string, LeavingSoonVisibleItem>> Visible);
+    Func<IReadOnlyList<string>, IReadOnlyDictionary<string, LeavingSoonVisibleItem>> Visible,
+    Func<IReadOnlyCollection<string>?>? Libraries = null);
 
 /// <summary>An item the viewer can see: the id its card carries, and a builder for the card.</summary>
 public sealed record LeavingSoonVisibleItem(string ClientId, Func<object> Card);

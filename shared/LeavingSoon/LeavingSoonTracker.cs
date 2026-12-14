@@ -25,6 +25,12 @@ public sealed class LeavingSoonTracker
     private const int MaxRowItems = 40;
     private const int QueryBatch = 100;
 
+    /// <summary>
+    /// The most item queries one row may cost. Titles are already cut to the user's libraries,
+    /// so what is left is mostly parental limits and blocked tags.
+    /// </summary>
+    internal const int MaxQueryBatches = 3;
+
     /// <summary>A scan older than this is refreshed in the background, in case the task stopped running.</summary>
     internal static readonly TimeSpan StaleAfter = TimeSpan.FromDays(2);
 
@@ -75,9 +81,16 @@ public sealed class LeavingSoonTracker
 
         var loaded = Current();
         var now = _utcNow();
+        var libraries = viewer.Libraries?.Invoke();
+        var openable = libraries == null ? null : new HashSet<string>(libraries, StringComparer.OrdinalIgnoreCase);
         var leaving = new List<(string Key, DateTime LeavingAt)>();
         foreach (var title in loaded.Titles.Values)
         {
+            if (openable != null && (title.Libraries == null || !title.Libraries.Any(openable.Contains)))
+            {
+                continue;
+            }
+
             if (LeavingAt(title, settings, now) is { } at)
             {
                 leaving.Add((title.Id, at));
@@ -91,7 +104,8 @@ public sealed class LeavingSoonTracker
         });
 
         var mayKeep = MayKeep(settings, viewer);
-        for (var offset = 0; offset < leaving.Count && response.Items.Count < MaxRowItems; offset += QueryBatch)
+        var maxTitles = QueryBatch * MaxQueryBatches;
+        for (var offset = 0; offset < leaving.Count && offset < maxTitles && response.Items.Count < MaxRowItems; offset += QueryBatch)
         {
             var batch = leaving.Skip(offset).Take(QueryBatch).ToList();
             var visible = viewer.Visible(batch.Select(l => l.Key).ToList());

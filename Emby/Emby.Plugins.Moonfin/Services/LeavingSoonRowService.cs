@@ -70,7 +70,39 @@ namespace Emby.Plugins.Moonfin.Services
 
         /// <param name="user">The user from the auth context.</param>
         public LeavingSoonViewer ViewerFor(User user) =>
-            new LeavingSoonViewer(user.Policy?.IsAdministrator == true, keys => Visible(keys, user, PluginServices.LibraryManager));
+            new LeavingSoonViewer(
+                user.Policy?.IsAdministrator == true,
+                keys => Visible(keys, user, PluginServices.LibraryManager),
+                () => OpenableLibraries(user, PluginServices.LibraryManager));
+
+        /// <summary>
+        /// The libraries this user can open, by item number, or null when they can't be read,
+        /// which leaves every title to the item query.
+        /// </summary>
+        internal IReadOnlyCollection<string>? OpenableLibraries(User user, ILibraryManager? libraryManager)
+        {
+            if (libraryManager == null) return null;
+
+            try
+            {
+                var openable = new List<string>();
+                foreach (var info in libraryManager.GetVirtualFolders())
+                {
+                    BaseItem? folder = null;
+                    if (long.TryParse(info.ItemId, NumberStyles.None, CultureInfo.InvariantCulture, out var number)) folder = libraryManager.GetItemById(number);
+                    else if (Guid.TryParse(info.ItemId, out var guid)) folder = libraryManager.GetItemById(guid);
+
+                    if (folder != null && folder.IsVisible(user)) openable.Add(KeyOf(folder.InternalId));
+                }
+
+                return openable;
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug("{0}", "Leaving Soon: couldn't read which libraries a user can open: " + ex.Message);
+                return null;
+            }
+        }
 
         /// <summary>
         /// The items among <paramref name="keys"/> this user can see. The query applies their
