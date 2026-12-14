@@ -50,14 +50,15 @@ public sealed class LiveTvChannelGroupsService(
         var lineup = GetVisibleChannelDtos(visible, options, userId);
         token.ThrowIfCancellationRequested();
 
-        // The worker decides which memberships are safe to publish. Use the latest published
-        // snapshot for the whole join, even if a new one arrived during the lineup lookup.
+        // Use the latest snapshot for this import. A new import can change viewer access,
+        // so return the checked lineup without attaching labels from the new import.
         snapshot = _published ?? snapshot;
-        var partial = !settled || snapshot.Import != initialImport || !_guideImport.IsSettled(initialImport);
+        var sameImport = snapshot.Import == initialImport;
+        var partial = !settled || !sameImport || !_guideImport.IsSettled(initialImport);
         if (lineup.Count == 0 && partial) return null;
         var result = new ChannelGroupResult { Partial = partial };
         var visibleIds = lineup.Select(channel => channel.Id).ToHashSet();
-        foreach (var channel in GroupCapableChannels(visible))
+        foreach (var channel in sameImport ? GroupCapableChannels(visible) : [])
         {
             token.ThrowIfCancellationRequested();
             if (!visibleIds.Contains(channel.Id)) continue;

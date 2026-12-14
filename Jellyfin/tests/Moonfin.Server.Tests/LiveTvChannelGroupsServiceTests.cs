@@ -1277,9 +1277,10 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RequestUsesThePublishedGroupsAfterAConflictIsResolved()
+    public async Task GuideRequestKeepsItsLineupWhenTheGroupSnapshotMovesToANewImport()
     {
         var holdViewer = false;
+        var lineupLookups = 0;
         var viewerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var limit = TimeSpan.FromSeconds(5);
@@ -1287,6 +1288,7 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
         {
             if (userId == _viewer && holdViewer)
             {
+                Interlocked.Increment(ref lineupLookups);
                 viewerEntered.TrySetResult();
                 resume.Task.WaitAsync(limit).GetAwaiter().GetResult();
             }
@@ -1318,7 +1320,13 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
                 ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
         }
 
-        AssertPartial(await request.WaitAsync(limit), (_m3u, "Sports"));
+        var result = await request.WaitAsync(limit);
+        AssertPartial(result);
+        Assert.Single(result!.Channels);
+        Assert.Equal(1, lineupLookups);
+
+        holdViewer = false;
+        AssertComplete(service.GetLineup(_viewer, default), (_m3u, "Sports"));
     }
 
     [Fact]
