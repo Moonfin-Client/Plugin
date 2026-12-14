@@ -202,7 +202,7 @@ public sealed class LeavingSoonTests : IDisposable
             Assert.NotEmpty(keys);
             asked.Add(keys);
             return Visible(keys, "mine");
-        });
+        }, () => AllLibraries);
 
         var row = Tracker().Row(Settings(), viewer);
 
@@ -272,7 +272,7 @@ public sealed class LeavingSoonTests : IDisposable
         {
             lookups++;
             return Visible(keys, "t0999", "t0000");
-        });
+        }, () => AllLibraries);
 
         var row = Tracker().Row(Settings(), viewer);
 
@@ -348,7 +348,7 @@ public sealed class LeavingSoonTests : IDisposable
         {
             lookups++;
             return Visible(keys);
-        });
+        }, () => AllLibraries);
         var settings = Settings(keepAdminsOnly: true);
 
         var keep = tracker.Keep(settings, viewer, "a");
@@ -486,6 +486,57 @@ public sealed class LeavingSoonTests : IDisposable
     }
 
     [Fact]
+    public void AViewerWhoseLibrariesCannotBeReadSeesAndKeepsNothing()
+    {
+        _library = new List<LeavingSoonTitle> { Title("a", added: Now.AddDays(-100)) };
+        var tracker = Tracker();
+
+        foreach (var viewer in new[]
+        {
+            new LeavingSoonViewer(true, keys => Visible(keys)),
+            new LeavingSoonViewer(true, keys => Visible(keys), () => null),
+            new LeavingSoonViewer(true, keys => Visible(keys), () => throw new InvalidOperationException("libraries")),
+        })
+        {
+            Assert.Empty(tracker.Row(Settings(), viewer).Items);
+            Assert.False(tracker.Item(Settings(), viewer, "a").Leaving);
+            Assert.Equal((404, "Item not found"), Refusal(tracker.Keep(Settings(), viewer, "a")));
+        }
+
+        Assert.Equal(0, _files.WritesOf(LeavingSoonTracker.KeepsFileName));
+        Assert.True(tracker.Item(Settings(), Viewer(), "a").Leaving);
+    }
+
+    [Fact]
+    public void ATitleInALibraryTheViewerCannotOpenAnswersLikeAnIdThatDoesNotExist()
+    {
+        _library = new List<LeavingSoonTitle>
+        {
+            Title("movie", added: Now.AddDays(-100), library: "movies"),
+            Title("kids", added: Now.AddDays(-100), library: "kids"),
+        };
+        var tracker = Tracker();
+
+        // The by-id query does not limit libraries, so it finds the title; only the unknown id is missing.
+        var viewer = new LeavingSoonViewer(
+            false,
+            keys => keys.Contains("nope") ? new Dictionary<string, LeavingSoonVisibleItem>() : Visible(keys),
+            () => new[] { "movies" });
+
+        Assert.False(tracker.Item(Settings(), viewer, "kids").Leaving);
+        Assert.Equal(
+            JsonSerializer.Serialize(tracker.Item(Settings(), viewer, "nope")),
+            JsonSerializer.Serialize(tracker.Item(Settings(), viewer, "kids")));
+        Assert.Equal(Refusal(tracker.Keep(Settings(), viewer, "nope")), Refusal(tracker.Keep(Settings(), viewer, "kids")));
+        Assert.Equal(0, _files.WritesOf(LeavingSoonTracker.KeepsFileName));
+
+        // The title they can open still works, and the other one was not kept behind their back.
+        Assert.True(tracker.Item(Settings(), viewer, "movie").Leaving);
+        Assert.Equal(200, tracker.Keep(Settings(), viewer, "movie").Status);
+        Assert.True(tracker.Item(Settings(), Viewer(), "kids").Leaving);
+    }
+
+    [Fact]
     public void AFailedScanIsLoggedAndTheRowStaysEmpty()
     {
         var tracker = new LeavingSoonTracker(_folder, _files, _ => throw new InvalidOperationException("library {busy}"), _warnings.Add, () => Now, work => work());
@@ -588,10 +639,12 @@ public sealed class LeavingSoonTests : IDisposable
         new LeavingSoonTitle { Id = id, Added = added, Libraries = new List<string> { "movies" } };
 
     /// <summary>A user who sees everything.</summary>
-    private static LeavingSoonViewer Viewer() => new LeavingSoonViewer(false, keys => Visible(keys));
+    private static LeavingSoonViewer Viewer() => new LeavingSoonViewer(false, keys => Visible(keys), () => AllLibraries);
 
     /// <summary>A user who sees only <paramref name="key"/>.</summary>
-    private static LeavingSoonViewer ViewerSeeing(string key) => new LeavingSoonViewer(false, keys => Visible(keys, key));
+    private static LeavingSoonViewer ViewerSeeing(string key) => new LeavingSoonViewer(false, keys => Visible(keys, key), () => AllLibraries);
+
+    private static readonly string[] AllLibraries = { "movies", "tv", "kids" };
 
     private static IReadOnlyDictionary<string, LeavingSoonVisibleItem> Visible(IReadOnlyList<string> keys, params string[] visible)
     {

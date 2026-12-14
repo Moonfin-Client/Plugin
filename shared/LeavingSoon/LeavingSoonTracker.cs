@@ -85,14 +85,19 @@ public sealed class LeavingSoonTracker
             return response;
         }
 
+        // A viewer whose libraries can't be read sees nothing, rather than everything.
+        var openable = Openable(viewer);
+        if (openable == null)
+        {
+            return response;
+        }
+
         var loaded = Current();
         var now = _utcNow();
-        var libraries = viewer.Libraries?.Invoke();
-        var openable = libraries == null ? null : new HashSet<string>(libraries, StringComparer.OrdinalIgnoreCase);
         var leaving = new List<(string Key, DateTime LeavingAt)>();
         foreach (var title in loaded.Titles.Values)
         {
-            if (openable != null && (title.Libraries == null || !title.Libraries.Any(openable.Contains)))
+            if (!IsOpenable(openable, title))
             {
                 continue;
             }
@@ -144,8 +149,15 @@ public sealed class LeavingSoonTracker
             return response;
         }
 
+        var openable = Openable(viewer);
+        if (openable == null)
+        {
+            return response;
+        }
+
         var loaded = Current();
         if (!loaded.Titles.TryGetValue(key, out var title)
+            || !IsOpenable(openable, title)
             || LeavingAt(title, settings, _utcNow()) is not { } at
             || !IsVisible(viewer, key))
         {
@@ -180,13 +192,27 @@ public sealed class LeavingSoonTracker
             return Refused(403, AdminsOnlyError);
         }
 
-        if (!IsVisible(viewer, key))
+        // A viewer whose libraries can't be read can't keep anything.
+        var openable = Openable(viewer);
+        if (openable == null || !IsVisible(viewer, key))
         {
             return Refused(404, "Item not found");
         }
 
         var loaded = Current();
-        if (!loaded.Titles.TryGetValue(key, out var title) || !settings.Covers(title.Libraries))
+
+        if (!loaded.Titles.TryGetValue(key, out var title))
+        {
+            return Refused(404, "This item is not leaving");
+        }
+
+        // A title in a library the viewer can't open answers as an id that doesn't exist.
+        if (!IsOpenable(openable, title))
+        {
+            return Refused(404, "Item not found");
+        }
+
+        if (!settings.Covers(title.Libraries))
         {
             return Refused(404, "This item is not leaving");
         }
@@ -440,6 +466,23 @@ public sealed class LeavingSoonTracker
             }
         }
     }
+
+    /// <summary>The libraries the viewer can open, or null when they can't be read.</summary>
+    private static HashSet<string>? Openable(LeavingSoonViewer viewer)
+    {
+        try
+        {
+            var libraries = viewer.Libraries?.Invoke();
+            return libraries == null ? null : new HashSet<string>(libraries, StringComparer.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool IsOpenable(HashSet<string> openable, LeavingSoonTitle title) =>
+        title.Libraries != null && title.Libraries.Any(openable.Contains);
 
     private static bool MayKeep(LeavingSoonSettings settings, LeavingSoonViewer viewer) =>
         !settings.KeepAdminsOnly || viewer.IsAdmin;

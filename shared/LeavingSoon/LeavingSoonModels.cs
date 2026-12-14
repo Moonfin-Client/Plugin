@@ -125,9 +125,9 @@ public sealed class LeavingSoonSnapshot
 /// and blocked tags, keyed by the key asked for. Never called with an empty list.
 /// </param>
 /// <param name="Libraries">
-/// The libraries this user can open, in the spelling the scan writes on each title, read once
-/// per row so titles in other libraries are dropped before any item query. Null, or an answer
-/// of null, when the server can't tell, which leaves it all to <paramref name="Visible"/>.
+/// The libraries this user can open, in the spelling the scan writes on each title. Titles in
+/// other libraries are dropped before any item query, and can be neither answered nor kept. Null,
+/// or an answer of null, when the server can't tell: that user sees and keeps nothing.
 /// </param>
 public sealed record LeavingSoonViewer(
     bool IsAdmin,
