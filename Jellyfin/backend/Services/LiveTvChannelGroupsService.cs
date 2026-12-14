@@ -44,9 +44,11 @@ public sealed class LiveTvChannelGroupsService(
         var settled = initialImport.Successful && _guideImport.IsSettled(initialImport);
         var query = new LiveTvChannelQuery { UserId = userId, AddCurrentProgram = false };
         var options = new DtoOptions(false) { EnableImages = true, EnableUserData = true, AddCurrentProgram = false };
+        token.ThrowIfCancellationRequested();
         var visible = liveTv.GetInternalChannels(query, options, token).Items;
         token.ThrowIfCancellationRequested();
         var lineup = GetVisibleChannelDtos(visible, options, userId);
+        token.ThrowIfCancellationRequested();
 
         // The worker decides which memberships are safe to publish. Use the latest published
         // snapshot for the whole join, even if a new one arrived during the lineup lookup.
@@ -57,6 +59,7 @@ public sealed class LiveTvChannelGroupsService(
         var visibleIds = lineup.Select(channel => channel.Id).ToHashSet();
         foreach (var channel in GroupCapableChannels(visible))
         {
+            token.ThrowIfCancellationRequested();
             if (!visibleIds.Contains(channel.Id)) continue;
 
             // A display-name edit within the same completed import does not replace the station.
@@ -67,7 +70,7 @@ public sealed class LiveTvChannelGroupsService(
                 result.Groups[channel.Id.ToString("N")] = groups;
         }
 
-        result.SetChannels(lineup);
+        result.SetChannels(lineup, token);
         return result;
     }
 

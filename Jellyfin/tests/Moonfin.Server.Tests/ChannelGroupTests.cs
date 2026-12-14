@@ -1,3 +1,4 @@
+using MediaBrowser.Model.Dto;
 using Moonfin.LiveTv;
 using Xunit;
 
@@ -5,6 +6,24 @@ namespace Moonfin.Tests;
 
 public class ChannelGroupTests
 {
+    [Fact]
+    public void CancelledGuideRequestStopsProjectingChannels()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var result = new ChannelGroupResult();
+
+        IEnumerable<BaseItemDto> Channels()
+        {
+            yield return new BaseItemDto();
+            cancellation.Cancel();
+            yield return new BaseItemDto();
+        }
+
+        var error = Assert.Throws<OperationCanceledException>(() => result.SetChannels(Channels(), cancellation.Token));
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+        Assert.Empty(result.Channels);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

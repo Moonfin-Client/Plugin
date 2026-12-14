@@ -16,10 +16,11 @@ namespace Moonfin.LiveTv
         public Dictionary<string, string[]> Groups { get; } = new Dictionary<string, string[]>(StringComparer.Ordinal);
         [JsonPropertyName("channels")] public object[] Channels { get; private set; } = Array.Empty<object>();
 
-        public void SetChannels(IEnumerable<BaseItemDto> channels)
+        public void SetChannels(IEnumerable<BaseItemDto> channels, CancellationToken token)
         {
             var visibleChannels = channels.Select(channel =>
             {
+                token.ThrowIfCancellationRequested();
                 var id = channel.Id.ToString("N");
                 return new
                 {

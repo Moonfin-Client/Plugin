@@ -344,8 +344,11 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
         Assert.Equal(1, lineupLookups);
     }
 
-    [Fact]
-    public async Task CancelledViewerLookupSkipsLineupConversion()
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task CancelledGuideRequestStopsBuildingTheLineup(bool cancelBeforeLookup, bool cancelDuringConversion)
     {
         using var cancellation = new CancellationTokenSource();
         var lineupLookups = 0;
@@ -355,20 +358,22 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
             if (userId == _viewer)
             {
                 lineupLookups++;
-                cancellation.Cancel();
+                if (!cancelDuringConversion) cancellation.Cancel();
             }
             return [_m3u];
         }, includeInDtos: _ =>
         {
             conversions++;
+            if (cancelDuringConversion) cancellation.Cancel();
             return true;
         });
         await service.RefreshSnapshotAsync(default);
+        if (cancelBeforeLookup) cancellation.Cancel();
 
         var error = Assert.Throws<OperationCanceledException>(() => service.GetLineup(_viewer, cancellation.Token));
         Assert.Equal(cancellation.Token, error.CancellationToken);
-        Assert.Equal(1, lineupLookups);
-        Assert.Equal(0, conversions);
+        Assert.Equal(cancelBeforeLookup ? 0 : 1, lineupLookups);
+        Assert.Equal(cancelDuringConversion ? 1 : 0, conversions);
     }
 
     [Theory]
