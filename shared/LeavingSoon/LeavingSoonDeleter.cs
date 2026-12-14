@@ -2,6 +2,8 @@ namespace Moonfin.LeavingSoon;
 
 /// <summary>A movie or series as the server's library holds it.</summary>
 /// <param name="Key">The server's key for it, as <see cref="LeavingSoonTitle.Id"/>.</param>
+/// <param name="Name">What the server calls it.</param>
+/// <param name="Year">Its production year, when the server has one.</param>
 /// <param name="Type">Movie or Series. Nothing else is ever deleted.</param>
 /// <param name="Path">Where it lives on disk, for the log.</param>
 public sealed record LeavingSoonLibraryItem(string Key, string Name, int? Year, string Type, string? Path)
@@ -57,6 +59,9 @@ public sealed class LeavingSoonDeleter
     private readonly Action<string> _warn;
     private readonly Func<DateTime> _utcNow;
 
+    /// <param name="queue">The requests to work through.</param>
+    /// <param name="library">The only way the deletes reach the library.</param>
+    /// <param name="utcNow">The clock, for tests.</param>
     /// <param name="info">Gets one line for every delete, or every delete a dry run skipped.</param>
     /// <param name="warn">Gets what went wrong.</param>
     public LeavingSoonDeleter(LeavingSoonDeleteQueue queue, ILeavingSoonLibrary library, Action<string> info, Action<string> warn, Func<DateTime>? utcNow = null)
@@ -69,6 +74,7 @@ public sealed class LeavingSoonDeleter
     }
 
     /// <param name="settings">Read again before every title, so switching the delete off stops the run at the next one.</param>
+    /// <param name="cancellationToken">Stops the run before the next title.</param>
     public LeavingSoonDeleteRun Run(Func<LeavingSoonDeleteSettings> settings, CancellationToken cancellationToken)
     {
         var run = new LeavingSoonDeleteRun();

@@ -66,7 +66,7 @@ public sealed class LeavingSoonDeleteQueue : ILeavingSoonSchedule
 
     /// <summary>
     /// Adds a request, unless this user has one open for the title already, which comes back
-    /// instead with <see cref="Created"/> false.
+    /// instead with Created false.
     /// </summary>
     public (Outcome Outcome, bool Created) Submit(string itemKey, string itemName, int? year, string type, string userId, string userName, string reason)
     {
