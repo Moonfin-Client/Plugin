@@ -1,0 +1,383 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using Moonfin.LiveTv;
+
+namespace Moonfin.LeavingSoon;
+
+/// <summary>
+/// Leaving Soon, built into Moonbase: the titles nobody added to, played or kept for a while, as
+/// a Home row with a countdown, and the Keep action that restarts one title's clock. It only
+/// warns. Nothing here deletes anything.
+/// </summary>
+/// <remarks>
+/// Play data comes from one scan of the library, run by the scheduled task, or in the background
+/// when there is none or it is old. A Home load only reads what the scan saved, so no request
+/// walks every user's play data. Keep changes one entry, in memory and in its own small file.
+/// </remarks>
+public sealed class LeavingSoonTracker
+{
+    public const string SnapshotFileName = "titles.json";
+    public const string KeepsFileName = "keeps.json";
+
+    /// <summary>The error a refused Keep answers with when only admins may keep.</summary>
+    public const string AdminsOnlyError = "Only admins can keep titles";
+
+    private const int MaxRowItems = 40;
+    private const int QueryBatch = 100;
+
+    /// <summary>A scan older than this is refreshed in the background, in case the task stopped running.</summary>
+    internal static readonly TimeSpan StaleAfter = TimeSpan.FromDays(2);
+
+    private readonly string _folder;
+    private readonly IStateFile _files;
+    private readonly Func<CancellationToken, IReadOnlyList<LeavingSoonTitle>> _scan;
+    private readonly Action<string> _warn;
+    private readonly Func<DateTime> _utcNow;
+    private readonly Action<Action> _inBackground;
+    private readonly object _loadGate = new object();
+    private readonly object _saveGate = new object();
+    private readonly SemaphoreSlim _scanGate = new SemaphoreSlim(1, 1);
+
+    private volatile Loaded? _loaded;
+    private volatile ConcurrentDictionary<string, DateTime>? _keeps;
+    private int _backgroundScan;
+
+    /// <param name="folder">Where the scan and the Keeps are saved.</param>
+    /// <param name="files">The server's safe-write helper.</param>
+    /// <param name="scan">Reads every movie and series with its newest add and play. It should stop once the token is cancelled.</param>
+    /// <param name="warn">Told what failed, for the log.</param>
+    /// <param name="utcNow">The clock, for tests.</param>
+    /// <param name="inBackground">Runs a background scan, for tests. Defaults to the thread pool.</param>
+    public LeavingSoonTracker(
+        string folder,
+        IStateFile files,
+        Func<CancellationToken, IReadOnlyList<LeavingSoonTitle>> scan,
+        Action<string> warn,
+        Func<DateTime>? utcNow = null,
+        Action<Action>? inBackground = null)
+    {
+        _folder = folder;
+        _files = files;
+        _scan = scan;
+        _warn = warn;
+        _utcNow = utcNow ?? (() => DateTime.UtcNow);
+        _inBackground = inBackground ?? (work => Task.Run(work));
+    }
+
+    /// <summary>The row for one user. Empty when the feature is off, the user is unknown or no scan has finished yet.</summary>
+    public LeavingSoonRowResponse Row(LeavingSoonSettings? settings, LeavingSoonViewer? viewer)
+    {
+        var response = new LeavingSoonRowResponse();
+        if (settings == null || viewer == null)
+        {
+            return response;
+        }
+
+        var loaded = Current();
+        var now = _utcNow();
+        var leaving = new List<(string Key, DateTime LeavingAt)>();
+        foreach (var title in loaded.Titles.Values)
+        {
+            if (LeavingAt(title, settings, now) is { } at)
+            {
+                leaving.Add((title.Id, at));
+            }
+        }
+
+        leaving.Sort((a, b) =>
+        {
+            var byDate = a.LeavingAt.CompareTo(b.LeavingAt);
+            return byDate != 0 ? byDate : string.CompareOrdinal(a.Key, b.Key);
+        });
+
+        var mayKeep = MayKeep(settings, viewer);
+        for (var offset = 0; offset < leaving.Count && response.Items.Count < MaxRowItems; offset += QueryBatch)
+        {
+            var batch = leaving.Skip(offset).Take(QueryBatch).ToList();
+            var visible = viewer.Visible(batch.Select(l => l.Key).ToList());
+            foreach (var (key, at) in batch)
+            {
+                if (response.Items.Count >= MaxRowItems || !visible.TryGetValue(key, out var item))
+                {
+                    continue;
+                }
+
+                response.Items.Add(item.Card());
+                response.Schedule.Add(new LeavingSoonScheduleEntry
+                {
+                    ItemId = item.ClientId,
+                    LeavingAt = LeavingSoonClock.Format(at),
+                    CanKeep = mayKeep
+                });
+            }
+        }
+
+        return response;
+    }
+
+    /// <summary>Whether one title is leaving, for its details page. An item the user can't see answers like one that isn't leaving.</summary>
+    public LeavingSoonItemResponse Item(LeavingSoonSettings? settings, LeavingSoonViewer? viewer, string? key)
+    {
+        var response = new LeavingSoonItemResponse();
+        if (settings == null || viewer == null || key == null)
+        {
+            return response;
+        }
+
+        var loaded = Current();
+        if (!loaded.Titles.TryGetValue(key, out var title)
+            || LeavingAt(title, settings, _utcNow()) is not { } at
+            || !IsVisible(viewer, key))
+        {
+            return response;
+        }
+
+        response.Leaving = true;
+        response.LeavingAt = LeavingSoonClock.Format(at);
+        response.CanKeep = MayKeep(settings, viewer);
+        return response;
+    }
+
+    /// <summary>
+    /// Restarts one title's countdown, answering with the HTTP status to send. Pressing it again
+    /// while the title is still kept succeeds without changing anything.
+    /// </summary>
+    public (int Status, LeavingSoonKeepResponse Body) Keep(LeavingSoonSettings? settings, LeavingSoonViewer? viewer, string? key)
+    {
+        if (settings == null)
+        {
+            return Refused(404, "Leaving Soon is turned off");
+        }
+
+        if (viewer == null || key == null)
+        {
+            return Refused(404, "Item not found");
+        }
+
+        // Before anything is looked up, so a refused caller costs nothing.
+        if (!MayKeep(settings, viewer))
+        {
+            return Refused(403, AdminsOnlyError);
+        }
+
+        if (!IsVisible(viewer, key))
+        {
+            return Refused(404, "Item not found");
+        }
+
+        var loaded = Current();
+        if (!loaded.Titles.TryGetValue(key, out var title) || !settings.Covers(title.Libraries))
+        {
+            return Refused(404, "This item is not leaving");
+        }
+
+        var now = _utcNow();
+        var keeps = Keeps();
+        if (LeavingAt(title, settings, now) != null)
+        {
+            keeps[key] = now;
+            SaveKeeps(keeps);
+            return Kept(now, settings);
+        }
+
+        // Kept already and not leaving again yet: the same answer, nothing written.
+        if (keeps.TryGetValue(key, out var keptAt) && LeavingSoonClock.Start(title, keptAt) == keptAt)
+        {
+            return Kept(keptAt, settings);
+        }
+
+        return Refused(404, "This item is not leaving");
+    }
+
+    /// <summary>
+    /// Scans the library now and saves what it found. Runs one at a time; a call while another
+    /// scan runs waits for it. Answers how many titles were found.
+    /// </summary>
+    public int Refresh(CancellationToken cancellationToken)
+    {
+        _scanGate.Wait(cancellationToken);
+        try
+        {
+            var titles = _scan(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var snapshot = new LeavingSoonSnapshot { ScannedAt = _utcNow(), Titles = titles.ToList() };
+            var loaded = new Loaded(snapshot);
+            _loaded = loaded;
+            Directory.CreateDirectory(_folder);
+            _files.Write(Path.Combine(_folder, SnapshotFileName), JsonSerializer.Serialize(snapshot));
+
+            // Keeps of titles that are gone mean nothing any more. An empty scan is more likely a
+            // library that isn't ready than one that was emptied, so it keeps them all.
+            if (loaded.Titles.Count > 0)
+            {
+                var keeps = Keeps();
+                var gone = keeps.Keys.Where(id => !loaded.Titles.ContainsKey(id)).ToList();
+                foreach (var id in gone)
+                {
+                    keeps.TryRemove(id, out _);
+                }
+
+                if (gone.Count > 0)
+                {
+                    SaveKeeps(keeps);
+                }
+            }
+
+            return loaded.Titles.Count;
+        }
+        finally
+        {
+            _scanGate.Release();
+        }
+    }
+
+    private DateTime? LeavingAt(LeavingSoonTitle title, LeavingSoonSettings settings, DateTime now)
+    {
+        if (!settings.Covers(title.Libraries))
+        {
+            return null;
+        }
+
+        DateTime? keptAt = Keeps().TryGetValue(title.Id, out var kept) ? kept : null;
+        return LeavingSoonClock.LeavingAt(LeavingSoonClock.Start(title, keptAt), settings, now);
+    }
+
+    /// <summary>The saved scan, read from its file the first time, and a background scan when it is missing or old.</summary>
+    private Loaded Current()
+    {
+        var loaded = _loaded;
+        if (loaded == null)
+        {
+            lock (_loadGate)
+            {
+                loaded = _loaded;
+                if (loaded == null)
+                {
+                    LeavingSoonSnapshot? snapshot = null;
+                    try
+                    {
+                        snapshot = _files.Read(Path.Combine(_folder, SnapshotFileName), text => JsonSerializer.Deserialize<LeavingSoonSnapshot>(text));
+                    }
+                    catch (Exception ex)
+                    {
+                        _warn("the saved scan could not be read, so the library is scanned again: " + ex.Message);
+                    }
+
+                    loaded = new Loaded(snapshot ?? new LeavingSoonSnapshot());
+                    _loaded = loaded;
+                }
+            }
+        }
+
+        if (loaded.ScannedAt == null || _utcNow() - loaded.ScannedAt.Value > StaleAfter)
+        {
+            ScanInBackground();
+
+            // Newer when the scan ran inline, as in tests.
+            return _loaded ?? loaded;
+        }
+
+        return loaded;
+    }
+
+    private void ScanInBackground()
+    {
+        if (Interlocked.CompareExchange(ref _backgroundScan, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _inBackground(() =>
+        {
+            try
+            {
+                Refresh(CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                _warn("the library scan failed: " + ex.Message);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _backgroundScan, 0);
+            }
+        });
+    }
+
+    private ConcurrentDictionary<string, DateTime> Keeps()
+    {
+        var keeps = _keeps;
+        if (keeps != null)
+        {
+            return keeps;
+        }
+
+        lock (_loadGate)
+        {
+            keeps = _keeps;
+            if (keeps == null)
+            {
+                Dictionary<string, DateTime>? saved = null;
+                try
+                {
+                    saved = _files.Read(Path.Combine(_folder, KeepsFileName), text => JsonSerializer.Deserialize<Dictionary<string, DateTime>>(text));
+                }
+                catch (Exception ex)
+                {
+                    _warn("the saved Keeps could not be read: " + ex.Message);
+                }
+
+                keeps = new ConcurrentDictionary<string, DateTime>(
+                    (saved ?? new Dictionary<string, DateTime>()).Select(pair => new KeyValuePair<string, DateTime>(pair.Key, LeavingSoonClock.Utc(pair.Value) ?? pair.Value)),
+                    StringComparer.Ordinal);
+                _keeps = keeps;
+            }
+
+            return keeps;
+        }
+    }
+
+    private void SaveKeeps(ConcurrentDictionary<string, DateTime> keeps)
+    {
+        // One writer at a time, each writing everything it sees, so the last write holds every Keep.
+        lock (_saveGate)
+        {
+            Directory.CreateDirectory(_folder);
+            _files.Write(Path.Combine(_folder, KeepsFileName), JsonSerializer.Serialize(new Dictionary<string, DateTime>(keeps, StringComparer.Ordinal)));
+        }
+    }
+
+    private static bool MayKeep(LeavingSoonSettings settings, LeavingSoonViewer viewer) =>
+        !settings.KeepAdminsOnly || viewer.IsAdmin;
+
+    private static bool IsVisible(LeavingSoonViewer viewer, string key) =>
+        viewer.Visible(new[] { key }).ContainsKey(key);
+
+    private static (int Status, LeavingSoonKeepResponse Body) Kept(DateTime keptAt, LeavingSoonSettings settings) =>
+        (200, new LeavingSoonKeepResponse { Success = true, KeptUntil = LeavingSoonClock.Format(keptAt.AddDays(settings.InactiveDays)) });
+
+    private static (int Status, LeavingSoonKeepResponse Body) Refused(int status, string error) =>
+        (status, new LeavingSoonKeepResponse { Error = error });
+
+    /// <summary>A scan with its titles by key, swapped whole so readers never see half of one.</summary>
+    private sealed class Loaded
+    {
+        public Loaded(LeavingSoonSnapshot snapshot)
+        {
+            ScannedAt = snapshot.ScannedAt == default ? (DateTime?)null : snapshot.ScannedAt;
+            Titles = new Dictionary<string, LeavingSoonTitle>(StringComparer.Ordinal);
+            foreach (var title in snapshot.Titles ?? new List<LeavingSoonTitle>())
+            {
+                if (title != null && !string.IsNullOrEmpty(title.Id))
+                {
+                    Titles[title.Id] = title;
+                }
+            }
+        }
+
+        public DateTime? ScannedAt { get; }
+
+        public Dictionary<string, LeavingSoonTitle> Titles { get; }
+    }
+}

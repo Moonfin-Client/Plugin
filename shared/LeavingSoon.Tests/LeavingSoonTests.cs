@@ -1,0 +1,395 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Moonfin.LiveTv;
+using Xunit;
+
+namespace Moonfin.LeavingSoon.Tests;
+
+/// <summary>
+/// The countdown, Keep and the row both plugins answer with: what starts and restarts the clock,
+/// who may keep, and that what a user can't see is never listed or kept.
+/// </summary>
+public sealed class LeavingSoonTests : IDisposable
+{
+    private static readonly DateTime Now = new DateTime(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc);
+
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "moonfin-leaving-soon-" + Guid.NewGuid().ToString("N"));
+    private readonly MemoryStateFile _files = new MemoryStateFile();
+    private readonly List<string> _warnings = new List<string>();
+    private List<LeavingSoonTitle> _library = new List<LeavingSoonTitle>();
+    private int _scans;
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true);
+    }
+
+    [Fact]
+    public void ACountdownStartsAfterTheInactiveDaysAndRunsForTheGraceDays()
+    {
+        var settings = Settings(inactiveDays: 90, graceDays: 14);
+        var added = Now.AddDays(-100);
+
+        Assert.Null(LeavingSoonClock.LeavingAt(added, settings, added.AddDays(90).AddSeconds(-1)));
+        Assert.Equal(added.AddDays(104), LeavingSoonClock.LeavingAt(added, settings, added.AddDays(90)));
+        Assert.Equal(added.AddDays(104), LeavingSoonClock.LeavingAt(added, settings, Now));
+    }
+
+    [Fact]
+    public void AnAddAPlayOrAKeepRestartsTheClock()
+    {
+        var title = Title("1", added: Now.AddDays(-200), played: Now.AddDays(-150));
+
+        Assert.Equal(Now.AddDays(-150), LeavingSoonClock.Start(title, keptAt: null));
+        Assert.Equal(Now.AddDays(-10), LeavingSoonClock.Start(title, keptAt: Now.AddDays(-10)));
+        Assert.Equal(Now.AddDays(-150), LeavingSoonClock.Start(title, keptAt: Now.AddDays(-300)));
+        Assert.Equal(Now.AddDays(-5), LeavingSoonClock.Start(Title("2", added: Now.AddDays(-5)), keptAt: null));
+    }
+
+    [Fact]
+    public void ASeriesIsOneTitleThatItsNewestEpisodeAndAnyEpisodePlayKeepAlive()
+    {
+        var scan = new LeavingSoonScan();
+        scan.AddTitle("show", Now.AddDays(-400), new[] { "tv" });
+        scan.AddEpisode("show", Now.AddDays(-300));
+        scan.AddEpisode("show", Now.AddDays(-350));
+        scan.AddEpisode("another-show", Now.AddDays(-1));
+        scan.AddPlay("show", Now.AddDays(-120));
+        scan.AddPlay("show", (DateTime?)null);
+        scan.AddPlay("show", new DateTimeOffset(Now.AddDays(-130)));
+
+        var title = Assert.Single(scan.Titles());
+        Assert.Equal("show", title.Id);
+        Assert.Equal(Now.AddDays(-300), title.Added);
+        Assert.Equal(Now.AddDays(-120), title.LastPlayed);
+        Assert.Equal(new[] { "tv" }, title.Libraries);
+    }
+
+    [Fact]
+    public void ATitleWithoutARealAddDateIsLeftOut()
+    {
+        var scan = new LeavingSoonScan();
+        scan.AddTitle("unknown", default(DateTime), null);
+        scan.AddTitle("offset", DateTimeOffset.MinValue, null);
+        scan.AddTitle("text", "2020-01-01", null);
+
+        Assert.Empty(scan.Titles());
+    }
+
+    [Fact]
+    public void TheRowListsWhatIsLeavingSoonestFirstAndKeepsPastDueTitles()
+    {
+        _library = new List<LeavingSoonTitle>
+        {
+            Title("fresh", added: Now.AddDays(-10)),
+            Title("due-later", added: Now.AddDays(-91)),
+            Title("due-soon", added: Now.AddDays(-100)),
+            Title("past-due", added: Now.AddDays(-500)),
+            Title("played", added: Now.AddDays(-500), played: Now.AddDays(-3)),
+        };
+
+        var row = Tracker().Row(Settings(), Viewer());
+
+        Assert.Equal(new[] { "past-due", "due-soon", "due-later" }, row.Schedule.Select(s => s.ItemId));
+        Assert.Equal(new object[] { "card past-due", "card due-soon", "card due-later" }, row.Items);
+        Assert.Equal(LeavingSoonClock.Format(Now.AddDays(-500 + 104)), row.Schedule[0].LeavingAt);
+        Assert.Equal(LeavingSoonClock.Format(Now.AddDays(-100 + 104)), row.Schedule[1].LeavingAt);
+        Assert.All(row.Schedule, entry => Assert.True(entry.CanKeep));
+    }
+
+    [Fact]
+    public void TheRowIsEmptyWhenOffOrForAnUnknownUserAndThenNoScanRuns()
+    {
+        _library = new List<LeavingSoonTitle> { Title("old", added: Now.AddDays(-500)) };
+        var tracker = Tracker();
+
+        Assert.Empty(tracker.Row(null, Viewer()).Items);
+        Assert.Empty(tracker.Row(Settings(), null).Items);
+        Assert.Equal(0, _scans);
+    }
+
+    [Fact]
+    public void TheRowOnlyHoldsWhatTheUserCanSeeAndNeverAsksForNoIds()
+    {
+        _library = new List<LeavingSoonTitle> { Title("mine", added: Now.AddDays(-500)), Title("theirs", added: Now.AddDays(-500)) };
+        var asked = new List<IReadOnlyList<string>>();
+        var viewer = new LeavingSoonViewer(false, keys =>
+        {
+            Assert.NotEmpty(keys);
+            asked.Add(keys);
+            return Visible(keys, "mine");
+        });
+
+        var row = Tracker().Row(Settings(), viewer);
+
+        Assert.Equal("mine", Assert.Single(row.Schedule).ItemId);
+        Assert.Single(asked);
+
+        _library = new List<LeavingSoonTitle> { Title("fresh", added: Now) };
+        var nothingLeaving = new LeavingSoonTracker(Path.Combine(_folder, "second"), new MemoryStateFile(), _ => _library, _warnings.Add, () => Now, work => work());
+        Assert.Empty(nothingLeaving.Row(Settings(), viewer).Items);
+        Assert.Single(asked);
+    }
+
+    [Fact]
+    public void TheRowCoversOnlyThePickedLibraries()
+    {
+        _library = new List<LeavingSoonTitle>
+        {
+            Title("movie", added: Now.AddDays(-500), library: "movies"),
+            Title("show", added: Now.AddDays(-500), library: "tv"),
+        };
+
+        var row = Tracker().Row(Settings(libraries: new[] { "MOVIES" }), Viewer());
+
+        Assert.Equal("movie", Assert.Single(row.Schedule).ItemId);
+    }
+
+    [Fact]
+    public void TheItemAnswerSaysWhenItLeavesAndHidesWhatTheUserCannotSee()
+    {
+        _library = new List<LeavingSoonTitle> { Title("old", added: Now.AddDays(-100)), Title("new", added: Now) };
+        var tracker = Tracker();
+
+        var old = tracker.Item(Settings(), Viewer(), "old");
+        Assert.True(old.Leaving);
+        Assert.Equal(LeavingSoonClock.Format(Now.AddDays(4)), old.LeavingAt);
+        Assert.True(old.CanKeep);
+
+        Assert.False(tracker.Item(Settings(), Viewer(), "new").Leaving);
+        Assert.False(tracker.Item(Settings(), Viewer(), "missing").Leaving);
+        var hidden = tracker.Item(Settings(), ViewerSeeing("new"), "old");
+        Assert.False(hidden.Leaving);
+        Assert.Null(hidden.LeavingAt);
+        Assert.False(hidden.CanKeep);
+    }
+
+    [Fact]
+    public void KeepRestartsTheClockForThatTitleOnlyAndSavesIt()
+    {
+        _library = new List<LeavingSoonTitle> { Title("a", added: Now.AddDays(-100)), Title("b", added: Now.AddDays(-100)) };
+        var tracker = Tracker();
+
+        var (status, body) = tracker.Keep(Settings(), Viewer(), "a");
+
+        Assert.Equal(200, status);
+        Assert.True(body.Success);
+        Assert.Null(body.Error);
+        Assert.Equal(LeavingSoonClock.Format(Now.AddDays(90)), body.KeptUntil);
+        Assert.Equal(new[] { "b" }, tracker.Row(Settings(), Viewer()).Schedule.Select(s => s.ItemId));
+        Assert.Equal(1, _scans);
+
+        // Back after a restart, from the files alone.
+        var restarted = new LeavingSoonTracker(_folder, _files, _ => throw new InvalidOperationException("no scan expected"), _warnings.Add, () => Now, work => work());
+        Assert.False(restarted.Item(Settings(), Viewer(), "a").Leaving);
+        Assert.True(restarted.Item(Settings(), Viewer(), "b").Leaving);
+    }
+
+    [Fact]
+    public void KeepingTwiceSucceedsWithoutWritingAgain()
+    {
+        _library = new List<LeavingSoonTitle> { Title("a", added: Now.AddDays(-100)) };
+        var tracker = Tracker();
+
+        var first = tracker.Keep(Settings(), Viewer(), "a");
+        var writes = _files.WriteCount;
+        var second = tracker.Keep(Settings(), Viewer(), "a");
+
+        Assert.Equal((200, true), (second.Status, second.Body.Success));
+        Assert.Equal(first.Body.KeptUntil, second.Body.KeptUntil);
+        Assert.Equal(writes, _files.WriteCount);
+    }
+
+    [Theory]
+    [InlineData(false, 403)]
+    [InlineData(true, 200)]
+    public void OnlyAnAdminKeepsWhenTheAdminSaysSo(bool isAdmin, int status)
+    {
+        _library = new List<LeavingSoonTitle> { Title("a", added: Now.AddDays(-100)) };
+        var tracker = Tracker();
+        var lookups = 0;
+        var viewer = new LeavingSoonViewer(isAdmin, keys =>
+        {
+            lookups++;
+            return Visible(keys);
+        });
+        var settings = Settings(keepAdminsOnly: true);
+
+        var keep = tracker.Keep(settings, viewer, "a");
+
+        Assert.Equal(status, keep.Status);
+        Assert.Equal(isAdmin, keep.Body.Success);
+        if (!isAdmin)
+        {
+            Assert.Equal(LeavingSoonTracker.AdminsOnlyError, keep.Body.Error);
+            Assert.Equal(0, lookups);
+            Assert.Equal(0, _scans);
+            Assert.False(tracker.Item(settings, viewer, "a").CanKeep);
+            Assert.False(Assert.Single(tracker.Row(settings, viewer).Schedule).CanKeep);
+        }
+    }
+
+    [Fact]
+    public void KeepRefusesWithAReasonWhenItCannot()
+    {
+        _library = new List<LeavingSoonTitle> { Title("old", added: Now.AddDays(-100)), Title("new", added: Now) };
+        var tracker = Tracker();
+
+        Assert.Equal((404, "Leaving Soon is turned off"), Refusal(tracker.Keep(null, Viewer(), "old")));
+        Assert.Equal((404, "Item not found"), Refusal(tracker.Keep(Settings(), null, "old")));
+        Assert.Equal((404, "Item not found"), Refusal(tracker.Keep(Settings(), Viewer(), null)));
+        Assert.Equal((404, "Item not found"), Refusal(tracker.Keep(Settings(), ViewerSeeing("new"), "old")));
+        Assert.Equal((404, "This item is not leaving"), Refusal(tracker.Keep(Settings(), Viewer(), "new")));
+        Assert.Equal((404, "This item is not leaving"), Refusal(tracker.Keep(Settings(), Viewer(), "missing")));
+        Assert.Equal(0, _files.WritesOf(LeavingSoonTracker.KeepsFileName));
+    }
+
+    [Fact]
+    public void AScanRunsOnceInTheBackgroundAndAgainOnlyOnceItIsOld()
+    {
+        _library = new List<LeavingSoonTitle> { Title("a", added: Now.AddDays(-100)) };
+        var now = Now;
+        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now, work => work());
+
+        tracker.Row(Settings(), Viewer());
+        tracker.Row(Settings(), Viewer());
+        tracker.Item(Settings(), Viewer(), "a");
+        Assert.Equal(1, _scans);
+
+        now = Now + LeavingSoonTracker.StaleAfter + TimeSpan.FromMinutes(1);
+        tracker.Row(Settings(), Viewer());
+        Assert.Equal(2, _scans);
+    }
+
+    [Fact]
+    public void AFailedScanIsLoggedAndTheRowStaysEmpty()
+    {
+        var tracker = new LeavingSoonTracker(_folder, _files, _ => throw new InvalidOperationException("library {busy}"), _warnings.Add, () => Now, work => work());
+
+        Assert.Empty(tracker.Row(Settings(), Viewer()).Items);
+        Assert.Contains("library {busy}", Assert.Single(_warnings));
+    }
+
+    [Fact]
+    public void SettingsAreClampedAndOffMeansNone()
+    {
+        Assert.Null(LeavingSoonSettings.From(false, 90, 14, false, null));
+
+        var low = LeavingSoonSettings.From(true, 0, -3, false, new[] { "", " " })!;
+        Assert.Equal((1, 1), (low.InactiveDays, low.GraceDays));
+        Assert.Null(low.LibraryIds);
+
+        var high = LeavingSoonSettings.From(true, 99999, 99999, true, null)!;
+        Assert.Equal((3650, 365), (high.InactiveDays, high.GraceDays));
+        Assert.True(high.KeepAdminsOnly);
+    }
+
+    [Fact]
+    public void AStartTooLateToCountFromIsNeverLeaving()
+    {
+        Assert.Null(LeavingSoonClock.LeavingAt(DateTime.MaxValue.AddDays(-1), Settings(), DateTime.MaxValue));
+    }
+
+    [Fact]
+    public void TheAnswersWriteTheSameJsonWhetherOrNotTheHostLeavesNullsOut()
+    {
+        var plain = new JsonSerializerOptions();
+        var skipsNulls = new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+
+        foreach (var options in new[] { plain, skipsNulls })
+        {
+            Assert.Equal(LeavingSoonJsonShape.EmptyRow, JsonSerializer.Serialize(new LeavingSoonRowResponse(), options));
+            Assert.Equal(LeavingSoonJsonShape.Row, JsonSerializer.Serialize(LeavingSoonJsonShape.SampleRow(), options));
+            Assert.Equal(LeavingSoonJsonShape.NotLeaving, JsonSerializer.Serialize(new LeavingSoonItemResponse(), options));
+            Assert.Equal(LeavingSoonJsonShape.Leaving, JsonSerializer.Serialize(LeavingSoonJsonShape.SampleItem(), options));
+            Assert.Equal(LeavingSoonJsonShape.Kept, JsonSerializer.Serialize(LeavingSoonJsonShape.SampleKept(), options));
+            Assert.Equal(LeavingSoonJsonShape.Refused, JsonSerializer.Serialize(LeavingSoonJsonShape.SampleRefused(), options));
+        }
+    }
+
+    private static (int, string?) Refusal((int Status, LeavingSoonKeepResponse Body) answer)
+    {
+        Assert.False(answer.Body.Success);
+        Assert.Null(answer.Body.KeptUntil);
+        return (answer.Status, answer.Body.Error);
+    }
+
+    private IReadOnlyList<LeavingSoonTitle> Scan(CancellationToken cancellationToken)
+    {
+        _scans++;
+        return _library;
+    }
+
+    private LeavingSoonTracker Tracker() =>
+        new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => Now, work => work());
+
+    private static LeavingSoonSettings Settings(int inactiveDays = 90, int graceDays = 14, bool keepAdminsOnly = false, string[]? libraries = null) =>
+        LeavingSoonSettings.From(true, inactiveDays, graceDays, keepAdminsOnly, libraries)!;
+
+    private static LeavingSoonTitle Title(string id, DateTime added, DateTime? played = null, string library = "movies") =>
+        new LeavingSoonTitle { Id = id, Added = added, LastPlayed = played, Libraries = new List<string> { library } };
+
+    /// <summary>A user who sees everything.</summary>
+    private static LeavingSoonViewer Viewer() => new LeavingSoonViewer(false, keys => Visible(keys));
+
+    /// <summary>A user who sees only <paramref name="key"/>.</summary>
+    private static LeavingSoonViewer ViewerSeeing(string key) => new LeavingSoonViewer(false, keys => Visible(keys, key));
+
+    private static IReadOnlyDictionary<string, LeavingSoonVisibleItem> Visible(IReadOnlyList<string> keys, params string[] visible)
+    {
+        Assert.NotEmpty(keys);
+        return keys
+            .Where(key => visible.Length == 0 || visible.Contains(key))
+            .ToDictionary(key => key, key => new LeavingSoonVisibleItem(key, () => "card " + key));
+    }
+
+    private sealed class MemoryStateFile : IStateFile
+    {
+        private readonly Dictionary<string, string> _files = new Dictionary<string, string>();
+        private readonly List<string> _written = new List<string>();
+
+        public int WriteCount => _written.Count;
+
+        public int WritesOf(string fileName) => _written.Count(path => Path.GetFileName(path) == fileName);
+
+        public T? Read<T>(string path, Func<string, T?> parse)
+            where T : class => _files.TryGetValue(path, out var text) ? parse(text) : null;
+
+        public void Write(string path, string contents)
+        {
+            _files[path] = contents;
+            _written.Add(path);
+        }
+    }
+}
+
+/// <summary>
+/// The JSON both servers answer with, character for character. The Jellyfin and Emby tests
+/// serialize the same answers with their own host's options and compare against these.
+/// </summary>
+internal static class LeavingSoonJsonShape
+{
+    public const string EmptyRow = "{\"success\":true,\"items\":[],\"schedule\":[]}";
+    public const string Row = "{\"success\":true,\"items\":[{\"Id\":\"abc\"}],\"schedule\":[{\"itemId\":\"abc\",\"leavingAt\":\"2026-12-20T08:30:00Z\",\"canKeep\":true}]}";
+    public const string NotLeaving = "{\"leaving\":false,\"leavingAt\":null,\"canKeep\":false}";
+    public const string Leaving = "{\"leaving\":true,\"leavingAt\":\"2026-12-20T08:30:00Z\",\"canKeep\":true}";
+    public const string Kept = "{\"success\":true,\"keptUntil\":\"2026-12-20T08:30:00Z\",\"error\":null}";
+    public const string Refused = "{\"success\":false,\"keptUntil\":null,\"error\":\"Item not found\"}";
+
+    private static readonly DateTime Date = new DateTime(2026, 12, 20, 8, 30, 0, DateTimeKind.Utc);
+
+    public static LeavingSoonRowResponse SampleRow() => new LeavingSoonRowResponse
+    {
+        Items = new List<object> { new Dictionary<string, string> { ["Id"] = "abc" } },
+        Schedule = new List<LeavingSoonScheduleEntry> { new LeavingSoonScheduleEntry { ItemId = "abc", LeavingAt = LeavingSoonClock.Format(Date), CanKeep = true } }
+    };
+
+    public static LeavingSoonItemResponse SampleItem() =>
+        new LeavingSoonItemResponse { Leaving = true, LeavingAt = LeavingSoonClock.Format(Date), CanKeep = true };
+
+    public static LeavingSoonKeepResponse SampleKept() =>
+        new LeavingSoonKeepResponse { Success = true, KeptUntil = LeavingSoonClock.Format(Date) };
+
+    public static LeavingSoonKeepResponse SampleRefused() =>
+        new LeavingSoonKeepResponse { Error = "Item not found" };
+}
