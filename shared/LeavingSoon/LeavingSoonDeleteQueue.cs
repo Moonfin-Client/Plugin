@@ -1,0 +1,437 @@
+using System.Text.Json;
+using Moonfin.LiveTv;
+
+namespace Moonfin.LeavingSoon;
+
+/// <summary>The titles an admin scheduled for deletion, and the date each one leaves.</summary>
+public interface ILeavingSoonSchedule
+{
+    /// <summary>The server's key of each scheduled title, and the earliest date any request scheduled it for.</summary>
+    IReadOnlyDictionary<string, DateTime> Scheduled();
+}
+
+/// <summary>
+/// The admin's queue of deletion requests, kept in memory and in <c>requests.json</c>. Each change
+/// is saved before it is reported, and undone in memory when the save fails, so what the queue
+/// says is what a restart will read back. Nothing in here deletes anything.
+/// </summary>
+public sealed class LeavingSoonDeleteQueue : ILeavingSoonSchedule
+{
+    public const string FileName = "requests.json";
+    public const int MaxReasonLength = 1000;
+    public const int MaxNoteLength = 1000;
+
+    /// <summary>One user's open requests at most, so a single account can't fill the queue.</summary>
+    public const int MaxOpenPerUser = 50;
+
+    /// <summary>
+    /// How many requests are kept. Past it the oldest finished ones are dropped; one still open is
+    /// never dropped.
+    /// </summary>
+    public const int MaxKept = 1000;
+
+    private readonly string _folder;
+    private readonly IStateFile _files;
+    private readonly Action<string> _warn;
+    private readonly Func<DateTime> _utcNow;
+    private readonly object _gate = new object();
+    private List<LeavingSoonDeleteRequest>? _requests;
+
+    public LeavingSoonDeleteQueue(string folder, IStateFile files, Action<string> warn, Func<DateTime>? utcNow = null)
+    {
+        _folder = folder;
+        _files = files;
+        _warn = warn;
+        _utcNow = utcNow ?? (() => DateTime.UtcNow);
+    }
+
+    /// <summary>What a queue change answers with: the HTTP status, and the request or what was wrong.</summary>
+    public readonly struct Outcome
+    {
+        public Outcome(int status, LeavingSoonDeleteRequest? request, string? error)
+        {
+            Status = status;
+            Request = request;
+            Error = error;
+        }
+
+        public int Status { get; }
+
+        public LeavingSoonDeleteRequest? Request { get; }
+
+        public string? Error { get; }
+
+        public bool Ok => Status == 200;
+    }
+
+    /// <summary>
+    /// Adds a request, unless this user has one open for the title already, which comes back
+    /// instead with <see cref="Created"/> false.
+    /// </summary>
+    public (Outcome Outcome, bool Created) Submit(string itemKey, string itemName, int? year, string type, string userId, string userName, string reason)
+    {
+        lock (_gate)
+        {
+            var requests = Load();
+            var existing = requests.FirstOrDefault(r => r.UserId == userId && r.ItemId == itemKey && LeavingSoonRequestStatus.IsOpen(r.Status));
+            if (existing != null)
+            {
+                return (new Outcome(200, existing.Copy(), null), false);
+            }
+
+            if (requests.Count(r => r.UserId == userId && LeavingSoonRequestStatus.IsOpen(r.Status)) >= MaxOpenPerUser)
+            {
+                return (new Outcome(429, null, "You have too many open requests"), false);
+            }
+
+            var request = new LeavingSoonDeleteRequest
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                ItemId = itemKey,
+                ItemName = itemName,
+                Year = year,
+                Type = type,
+                UserId = userId,
+                UserName = userName,
+                Reason = reason,
+                CreatedAt = _utcNow(),
+                Status = LeavingSoonRequestStatus.Pending
+            };
+
+            requests.Add(request);
+            Prune(requests);
+            if (!TrySave(requests, () => requests.Remove(request)))
+            {
+                return (new Outcome(500, null, "The request could not be saved"), false);
+            }
+
+            return (new Outcome(200, request.Copy(), null), true);
+        }
+    }
+
+    /// <summary>One request, or null when there is none by that id.</summary>
+    public LeavingSoonDeleteRequest? Get(string? id)
+    {
+        lock (_gate)
+        {
+            return Load().FirstOrDefault(r => r.Id == id)?.Copy();
+        }
+    }
+
+    /// <summary>The requests, those waiting for an admin first, then the rest newest first. <paramref name="status"/> narrows it when it names one.</summary>
+    public IReadOnlyList<LeavingSoonDeleteRequest> List(string? status)
+    {
+        lock (_gate)
+        {
+            return Load()
+                .Where(r => !LeavingSoonRequestStatus.IsKnown(status) || r.Status == status)
+                .OrderBy(r => r.Status == LeavingSoonRequestStatus.Pending ? 0 : r.Status == LeavingSoonRequestStatus.Scheduled ? 1 : 2)
+                .ThenByDescending(r => r.CreatedAt)
+                .Select(r => r.Copy())
+                .ToList();
+        }
+    }
+
+    /// <summary>
+    /// What a user is told about one title: their newest request that is waiting, scheduled,
+    /// rejected or failed. A cancelled or finished one says nothing.
+    /// </summary>
+    public LeavingSoonDeleteRequest? StateFor(string userId, string itemKey)
+    {
+        lock (_gate)
+        {
+            return Load()
+                .Where(r => r.UserId == userId && r.ItemId == itemKey && r.Status != LeavingSoonRequestStatus.Cancelled && r.Status != LeavingSoonRequestStatus.Deleted)
+                .OrderBy(r => LeavingSoonRequestStatus.IsOpen(r.Status) ? 0 : 1)
+                .ThenByDescending(r => r.CreatedAt)
+                .FirstOrDefault()?.Copy();
+        }
+    }
+
+    public IReadOnlyDictionary<string, DateTime> Scheduled()
+    {
+        lock (_gate)
+        {
+            var scheduled = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+            foreach (var request in Load())
+            {
+                if (request.Status == LeavingSoonRequestStatus.Scheduled && request.DeleteAt is { } at
+                    && (!scheduled.TryGetValue(request.ItemId, out var earlier) || at < earlier))
+                {
+                    scheduled[request.ItemId] = at;
+                }
+            }
+
+            return scheduled;
+        }
+    }
+
+    /// <summary>Schedules a waiting or already scheduled request for <paramref name="deleteAt"/>, which moves a scheduled one.</summary>
+    public Outcome Approve(string? id, DateTime deleteAt, string adminName)
+    {
+        var now = _utcNow();
+        return Change(id, request =>
+        {
+            if (request.Status != LeavingSoonRequestStatus.Pending && request.Status != LeavingSoonRequestStatus.Scheduled)
+            {
+                return "Only a waiting or scheduled request can be approved";
+            }
+
+            request.Status = LeavingSoonRequestStatus.Scheduled;
+            request.DeleteAt = deleteAt;
+            request.DecidedBy = adminName;
+            request.DecidedAt = now;
+            request.AdminNote = null;
+            request.Result = null;
+            request.Error = null;
+            return null;
+        });
+    }
+
+    /// <summary>Turns a waiting request down. A scheduled one is cancelled instead.</summary>
+    public Outcome Reject(string? id, string? note, string adminName)
+    {
+        var now = _utcNow();
+        return Change(id, request =>
+        {
+            if (request.Status != LeavingSoonRequestStatus.Pending)
+            {
+                return "Only a waiting request can be rejected";
+            }
+
+            request.Status = LeavingSoonRequestStatus.Rejected;
+            request.DecidedBy = adminName;
+            request.DecidedAt = now;
+            request.AdminNote = string.IsNullOrWhiteSpace(note) ? null : note;
+            return null;
+        });
+    }
+
+    /// <summary>Takes a scheduled request off its date. The title goes back to its normal countdown.</summary>
+    public Outcome Cancel(string? id, string adminName)
+    {
+        var now = _utcNow();
+        return Change(id, request =>
+        {
+            if (request.Status != LeavingSoonRequestStatus.Scheduled)
+            {
+                return "Only a scheduled request can be cancelled";
+            }
+
+            request.Status = LeavingSoonRequestStatus.Cancelled;
+            request.DecidedBy = adminName;
+            request.DecidedAt = now;
+            return null;
+        });
+    }
+
+    /// <summary>The scheduled requests whose date came, earliest first.</summary>
+    public IReadOnlyList<string> DueIds(DateTime now)
+    {
+        lock (_gate)
+        {
+            return Load()
+                .Where(r => r.Status == LeavingSoonRequestStatus.Scheduled && r.DeleteAt is { } at && at <= now)
+                .OrderBy(r => r.DeleteAt)
+                .ThenBy(r => r.CreatedAt)
+                .Select(r => r.Id)
+                .ToList();
+        }
+    }
+
+    /// <summary>
+    /// Takes a request that is due for its delete, saving that before the delete starts: the
+    /// request becomes failed until the delete is confirmed. A delete that is interrupted
+    /// therefore never runs a second time. False when the request isn't scheduled and due any more.
+    /// </summary>
+    public bool Claim(string id, DateTime now)
+    {
+        var claimed = false;
+        var outcome = Change(id, request =>
+        {
+            if (request.Status != LeavingSoonRequestStatus.Scheduled || request.DeleteAt is not { } at || at > now)
+            {
+                return "Not due";
+            }
+
+            request.Status = LeavingSoonRequestStatus.Failed;
+            request.Result = null;
+            request.Error = "The delete started and was not confirmed. Check the library.";
+            claimed = true;
+            return null;
+        });
+
+        return claimed && outcome.Ok;
+    }
+
+    /// <summary>
+    /// Records that a claimed delete went through. Any other open request for the same title is
+    /// closed with it, since there is nothing left to delete.
+    /// </summary>
+    public void Complete(string id, string result)
+    {
+        lock (_gate)
+        {
+            var requests = Load();
+            var request = requests.FirstOrDefault(r => r.Id == id);
+            if (request == null)
+            {
+                return;
+            }
+
+            var before = requests.Select(r => r.Copy()).ToList();
+            request.Status = LeavingSoonRequestStatus.Deleted;
+            request.Result = result;
+            request.Error = null;
+            var now = _utcNow();
+            foreach (var other in requests.Where(r => r.Id != id && r.ItemId == request.ItemId && LeavingSoonRequestStatus.IsOpen(r.Status)))
+            {
+                other.Status = LeavingSoonRequestStatus.Deleted;
+                other.DecidedAt = now;
+                other.Result = "The title was deleted for another request";
+            }
+
+            TrySave(requests, () => Restore(requests, before));
+        }
+    }
+
+    /// <summary>Marks a request failed, with what went wrong. It is not tried again on its own.</summary>
+    public void Fail(string id, string error)
+    {
+        Change(id, request =>
+        {
+            request.Status = LeavingSoonRequestStatus.Failed;
+            request.Result = null;
+            request.Error = error;
+            return null;
+        });
+    }
+
+    /// <summary>Notes what a dry run would have done, on a request that is still scheduled. Nothing else changes.</summary>
+    public void NoteDryRun(string id, string result)
+    {
+        Change(id, request =>
+        {
+            if (request.Status != LeavingSoonRequestStatus.Scheduled)
+            {
+                return "Not scheduled";
+            }
+
+            request.Result = result;
+            return null;
+        });
+    }
+
+    // Applies one change to one request and saves it; the change answers with what is wrong, or null.
+    private Outcome Change(string? id, Func<LeavingSoonDeleteRequest, string?> change)
+    {
+        lock (_gate)
+        {
+            var requests = Load();
+            var request = requests.FirstOrDefault(r => r.Id == id);
+            if (request == null)
+            {
+                return new Outcome(404, null, "Request not found");
+            }
+
+            var before = request.Copy();
+            var problem = change(request);
+            if (problem != null)
+            {
+                Restore(request, before);
+                return new Outcome(409, request.Copy(), problem);
+            }
+
+            if (!TrySave(requests, () => Restore(request, before)))
+            {
+                return new Outcome(500, null, "The change could not be saved");
+            }
+
+            return new Outcome(200, request.Copy(), null);
+        }
+    }
+
+    private static void Restore(LeavingSoonDeleteRequest request, LeavingSoonDeleteRequest before)
+    {
+        request.Status = before.Status;
+        request.DecidedBy = before.DecidedBy;
+        request.DecidedAt = before.DecidedAt;
+        request.DeleteAt = before.DeleteAt;
+        request.AdminNote = before.AdminNote;
+        request.Result = before.Result;
+        request.Error = before.Error;
+    }
+
+    private static void Restore(List<LeavingSoonDeleteRequest> requests, List<LeavingSoonDeleteRequest> before)
+    {
+        foreach (var saved in before)
+        {
+            var current = requests.FirstOrDefault(r => r.Id == saved.Id);
+            if (current != null)
+            {
+                Restore(current, saved);
+            }
+        }
+    }
+
+    private bool TrySave(List<LeavingSoonDeleteRequest> requests, Action undo)
+    {
+        try
+        {
+            Directory.CreateDirectory(_folder);
+            _files.Write(Path.Combine(_folder, FileName), JsonSerializer.Serialize(new LeavingSoonRequestFile { Requests = requests }));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            undo();
+            _warn("the deletion requests could not be saved: " + ex.Message);
+            return false;
+        }
+    }
+
+    // Drops the oldest finished requests past the cap. One still open stays.
+    private static void Prune(List<LeavingSoonDeleteRequest> requests)
+    {
+        var extra = requests.Count - MaxKept;
+        if (extra <= 0)
+        {
+            return;
+        }
+
+        foreach (var old in requests.Where(r => !LeavingSoonRequestStatus.IsOpen(r.Status)).OrderBy(r => r.CreatedAt).Take(extra).ToList())
+        {
+            requests.Remove(old);
+        }
+    }
+
+    private List<LeavingSoonDeleteRequest> Load()
+    {
+        if (_requests != null)
+        {
+            return _requests;
+        }
+
+        LeavingSoonRequestFile? saved = null;
+        try
+        {
+            saved = _files.Read(Path.Combine(_folder, FileName), text => JsonSerializer.Deserialize<LeavingSoonRequestFile>(text));
+        }
+        catch (Exception ex)
+        {
+            _warn("the saved deletion requests could not be read: " + ex.Message);
+        }
+
+        _requests = (saved?.Requests ?? new List<LeavingSoonDeleteRequest>())
+            .Where(r => r != null && !string.IsNullOrEmpty(r.Id))
+            .ToList();
+        foreach (var request in _requests)
+        {
+            request.CreatedAt = LeavingSoonClock.Utc(request.CreatedAt) ?? request.CreatedAt;
+            request.DecidedAt = request.DecidedAt is { } decided ? LeavingSoonClock.Utc(decided) ?? decided : null;
+            request.DeleteAt = request.DeleteAt is { } at ? LeavingSoonClock.Utc(at) ?? at : null;
+        }
+
+        return _requests;
+    }
+}

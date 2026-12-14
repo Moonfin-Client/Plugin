@@ -23,6 +23,11 @@ public sealed class LeavingSoonTracker
     /// <summary>The error a refused Keep answers with when only admins may keep.</summary>
     public const string AdminsOnlyError = "Only admins can keep titles";
 
+    /// <summary>The error a refused Keep answers with when an admin scheduled the title for deletion.</summary>
+    public const string ScheduledError = "An admin scheduled this title for deletion";
+
+    private static readonly IReadOnlyDictionary<string, DateTime> EmptySchedule = new Dictionary<string, DateTime>();
+
     private const int MaxRowItems = 40;
     private const int QueryBatch = 100;
 
@@ -39,6 +44,7 @@ public sealed class LeavingSoonTracker
     private readonly Func<CancellationToken, IReadOnlyList<LeavingSoonTitle>> _scan;
     private readonly Action<string> _warn;
     private readonly Func<DateTime> _utcNow;
+    private readonly ILeavingSoonSchedule? _schedule;
     private readonly object _loadGate = new object();
     private readonly object _saveGate = new object();
     private readonly SemaphoreSlim _scanGate = new SemaphoreSlim(1, 1);
@@ -54,18 +60,21 @@ public sealed class LeavingSoonTracker
     /// <param name="scan">Reads every movie and series with its newest add and play. It should stop once the token is cancelled.</param>
     /// <param name="warn">Told what failed, for the log.</param>
     /// <param name="utcNow">The clock, for tests.</param>
+    /// <param name="schedule">The titles an admin scheduled for deletion. They leave on the admin's date, whatever their idle countdown says, and can't be kept.</param>
     public LeavingSoonTracker(
         string folder,
         IStateFile files,
         Func<CancellationToken, IReadOnlyList<LeavingSoonTitle>> scan,
         Action<string> warn,
-        Func<DateTime>? utcNow = null)
+        Func<DateTime>? utcNow = null,
+        ILeavingSoonSchedule? schedule = null)
     {
         _folder = folder;
         _files = files;
         _scan = scan;
         _warn = warn;
         _utcNow = utcNow ?? (() => DateTime.UtcNow);
+        _schedule = schedule;
     }
 
     /// <summary>The row for one user. Empty when the feature is off, the user is unknown or no scan has finished yet.</summary>
@@ -86,7 +95,8 @@ public sealed class LeavingSoonTracker
 
         var loaded = Saved();
         var now = _utcNow();
-        var leaving = new List<(string Key, DateTime LeavingAt)>();
+        var scheduled = _schedule?.Scheduled() ?? EmptySchedule;
+        var leaving = new List<(string Key, DateTime LeavingAt, bool Scheduled)>();
         foreach (var title in loaded.Titles.Values)
         {
             if (!IsOpenable(openable, title))
@@ -94,9 +104,27 @@ public sealed class LeavingSoonTracker
                 continue;
             }
 
-            if (Counting(title, settings, now) is { } at)
+            // The admin's date wins over the idle countdown, and over which libraries the row
+            // covers. Like any title, one whose date passed leaves the row.
+            if (scheduled.TryGetValue(title.Id, out var deleteAt))
             {
-                leaving.Add((title.Id, at));
+                if (deleteAt > now)
+                {
+                    leaving.Add((title.Id, deleteAt, true));
+                }
+            }
+            else if (Counting(title, settings, now) is { } at)
+            {
+                leaving.Add((title.Id, at, false));
+            }
+        }
+
+        // A scheduled title the last scan didn't list is left to the visibility check below.
+        foreach (var (key, deleteAt) in scheduled)
+        {
+            if (!loaded.Titles.ContainsKey(key) && deleteAt > now)
+            {
+                leaving.Add((key, deleteAt, true));
             }
         }
 
@@ -112,7 +140,7 @@ public sealed class LeavingSoonTracker
         {
             var batch = leaving.Skip(offset).Take(QueryBatch).ToList();
             var visible = viewer.Visible(batch.Select(l => l.Key).ToList());
-            foreach (var (key, at) in batch)
+            foreach (var (key, at, isScheduled) in batch)
             {
                 if (response.Items.Count >= MaxRowItems || !visible.TryGetValue(key, out var item))
                 {
@@ -124,7 +152,7 @@ public sealed class LeavingSoonTracker
                 {
                     ItemId = item.ClientId,
                     LeavingAt = LeavingSoonClock.Format(at),
-                    CanKeep = mayKeep
+                    CanKeep = mayKeep && !isScheduled
                 });
             }
         }
@@ -148,18 +176,65 @@ public sealed class LeavingSoonTracker
         }
 
         var loaded = Saved();
-        if (!loaded.Titles.TryGetValue(key, out var title)
-            || !IsOpenable(openable, title)
-            || Counting(title, settings, _utcNow()) is not { } at
-            || !IsVisible(viewer, key))
+        var now = _utcNow();
+        var known = loaded.Titles.TryGetValue(key, out var title);
+        if (known && !IsOpenable(openable, title!))
+        {
+            return response;
+        }
+
+        var scheduledAt = ScheduledAt(key);
+        var isScheduled = scheduledAt != null;
+        DateTime at;
+        if (scheduledAt is { } deleteAt)
+        {
+            // Past the admin's date the title leaves its details page, as one at zero does.
+            if (deleteAt <= now)
+            {
+                return response;
+            }
+
+            at = deleteAt;
+        }
+        else if (known && Counting(title!, settings, now) is { } idle)
+        {
+            at = idle;
+        }
+        else
+        {
+            return response;
+        }
+
+        if (!IsVisible(viewer, key))
         {
             return response;
         }
 
         response.Leaving = true;
         response.LeavingAt = LeavingSoonClock.Format(at);
-        response.CanKeep = MayKeep(settings, viewer);
+        response.CanKeep = MayKeep(settings, viewer) && !isScheduled;
         return response;
+    }
+
+    /// <summary>
+    /// Whether the user can see the title, whether or not it is leaving. A title they can't see is
+    /// never named in an answer. Like the row, a title the last scan put in a library the user
+    /// can't open is not seen, and a user whose libraries can't be read sees nothing.
+    /// </summary>
+    public bool CanSee(LeavingSoonViewer viewer, string key)
+    {
+        var openable = Openable(viewer);
+        if (openable == null)
+        {
+            return false;
+        }
+
+        if (Saved().Titles.TryGetValue(key, out var title) && !IsOpenable(openable, title))
+        {
+            return false;
+        }
+
+        return IsVisible(viewer, key);
     }
 
     /// <summary>
@@ -192,19 +267,21 @@ public sealed class LeavingSoonTracker
         }
 
         var loaded = Saved();
-
-        if (!loaded.Titles.TryGetValue(key, out var title))
-        {
-            return Refused(404, "This item is not leaving");
-        }
+        var known = loaded.Titles.TryGetValue(key, out var title);
 
         // A title in a library the viewer can't open answers as an id that doesn't exist.
-        if (!IsOpenable(openable, title))
+        if (known && !IsOpenable(openable, title!))
         {
             return Refused(404, "Item not found");
         }
 
-        if (!settings.Covers(title.Libraries))
+        // An admin scheduled it for deletion; it goes back to its own countdown when the admin cancels.
+        if (ScheduledAt(key) != null)
+        {
+            return Refused(403, ScheduledError);
+        }
+
+        if (!known || title == null || !settings.Covers(title.Libraries))
         {
             return Refused(404, "This item is not leaving");
         }
@@ -299,6 +376,12 @@ public sealed class LeavingSoonTracker
     /// <summary>When the title leaves, while its countdown still runs; null before it starts and once it reached zero.</summary>
     private DateTime? Counting(LeavingSoonTitle title, LeavingSoonSettings settings, DateTime now) =>
         LeavingAt(title, settings, now) is { } at && at > now ? at : (DateTime?)null;
+
+    private DateTime? ScheduledAt(string key)
+    {
+        var scheduled = _schedule?.Scheduled();
+        return scheduled != null && scheduled.TryGetValue(key, out var deleteAt) ? deleteAt : (DateTime?)null;
+    }
 
     /// <summary>When the title leaves once its countdown started, including one that already reached zero.</summary>
     private DateTime? LeavingAt(LeavingSoonTitle title, LeavingSoonSettings settings, DateTime now)

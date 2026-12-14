@@ -610,6 +610,7 @@ public sealed class LeavingSoonTests : IDisposable
             Assert.Equal(LeavingSoonJsonShape.Leaving, JsonSerializer.Serialize(LeavingSoonJsonShape.SampleItem(), options));
             Assert.Equal(LeavingSoonJsonShape.Kept, JsonSerializer.Serialize(LeavingSoonJsonShape.SampleKept(), options));
             Assert.Equal(LeavingSoonJsonShape.Refused, JsonSerializer.Serialize(LeavingSoonJsonShape.SampleRefused(), options));
+            LeavingSoonJsonShape.AssertShapes(answer => JsonSerializer.Serialize(answer, answer.GetType(), options));
         }
     }
 
@@ -664,7 +665,7 @@ public sealed class LeavingSoonTests : IDisposable
             .ToDictionary(key => key, key => new LeavingSoonVisibleItem(key, () => "card " + key));
     }
 
-    private sealed class MemoryStateFile : IStateFile
+    internal sealed class MemoryStateFile : IStateFile
     {
         private readonly Dictionary<string, string> _files = new Dictionary<string, string>();
         private readonly List<string> _written = new List<string>();
@@ -699,8 +700,17 @@ internal static class LeavingSoonJsonShape
 {
     public const string EmptyRow = "{\"success\":true,\"items\":[],\"schedule\":[]}";
     public const string Row = "{\"success\":true,\"items\":[{\"Id\":\"abc\"}],\"schedule\":[{\"itemId\":\"abc\",\"leavingAt\":\"2026-12-20T08:30:00Z\",\"canKeep\":true}]}";
-    public const string NotLeaving = "{\"leaving\":false,\"leavingAt\":null,\"canKeep\":false}";
-    public const string Leaving = "{\"leaving\":true,\"leavingAt\":\"2026-12-20T08:30:00Z\",\"canKeep\":true}";
+    public const string NotLeaving = "{\"leaving\":false,\"leavingAt\":null,\"canKeep\":false,\"canRequestDelete\":false,\"requestState\":null}";
+    public const string Leaving = "{\"leaving\":true,\"leavingAt\":\"2026-12-20T08:30:00Z\",\"canKeep\":true,\"canRequestDelete\":false,\"requestState\":null}";
+    public const string LeavingWithRequest = "{\"leaving\":true,\"leavingAt\":\"2027-01-03T08:30:00Z\",\"canKeep\":false,\"canRequestDelete\":false,\"requestState\":" + RequestState + "}";
+    public const string RequestState = "{\"id\":\"r1\",\"status\":\"scheduled\",\"createdAt\":\"2026-12-20T08:30:00Z\",\"deleteAt\":\"2027-01-03T08:30:00Z\",\"decidedAt\":\"2026-12-20T09:30:00Z\",\"adminNote\":null}";
+    public const string RequestEntry = "{\"id\":\"r1\",\"itemId\":\"abc\",\"itemName\":\"Heat\",\"year\":1995,\"type\":\"Movie\",\"userId\":\"u1\",\"userName\":\"sam\",\"reason\":\"Nobody watches it\",\"createdAt\":\"2026-12-20T08:30:00Z\",\"status\":\"scheduled\",\"decidedBy\":\"admin\",\"decidedAt\":\"2026-12-20T09:30:00Z\",\"deleteAt\":\"2027-01-03T08:30:00Z\",\"adminNote\":null,\"result\":null,\"error\":null}";
+    public const string RequestAccepted = "{\"success\":true,\"error\":null,\"requestState\":" + RequestState + "}";
+    public const string RequestRefused = "{\"success\":false,\"error\":\"Deletion requests are turned off\",\"requestState\":null}";
+    public const string RequestList = "{\"success\":true,\"requests\":[" + RequestEntry + "],\"error\":null}";
+    public const string RequestListRefused = "{\"success\":false,\"requests\":[],\"error\":\"Only admins can manage deletion requests\"}";
+    public const string AdminApproved = "{\"success\":true,\"error\":null,\"request\":" + RequestEntry + "}";
+    public const string AdminRefused = "{\"success\":false,\"error\":\"Request not found\",\"request\":null}";
     public const string Kept = "{\"success\":true,\"keptUntil\":\"2026-12-20T08:30:00Z\",\"error\":null}";
     public const string Refused = "{\"success\":false,\"keptUntil\":null,\"error\":\"Item not found\"}";
 
@@ -720,4 +730,64 @@ internal static class LeavingSoonJsonShape
 
     public static LeavingSoonKeepResponse SampleRefused() =>
         new LeavingSoonKeepResponse { Error = "Item not found" };
+
+    /// <summary>A request an admin scheduled, as the queue keeps it.</summary>
+    public static LeavingSoonDeleteRequest SampleRequest() => new LeavingSoonDeleteRequest
+    {
+        Id = "r1",
+        ItemId = "abc",
+        ItemName = "Heat",
+        Year = 1995,
+        Type = "Movie",
+        UserId = "u1",
+        UserName = "sam",
+        Reason = "Nobody watches it",
+        CreatedAt = Date,
+        Status = LeavingSoonRequestStatus.Scheduled,
+        DecidedBy = "admin",
+        DecidedAt = Date.AddHours(1),
+        DeleteAt = Date.AddDays(14)
+    };
+
+    public static LeavingSoonItemResponse SampleScheduledItem() => new LeavingSoonItemResponse
+    {
+        Leaving = true,
+        LeavingAt = LeavingSoonClock.Format(Date.AddDays(14)),
+        RequestState = LeavingSoonRequestState.From(SampleRequest())
+    };
+
+    public static LeavingSoonRequestResponse SampleAccepted() =>
+        new LeavingSoonRequestResponse { Success = true, RequestState = LeavingSoonRequestState.From(SampleRequest()) };
+
+    public static LeavingSoonRequestResponse SampleRequestRefused() =>
+        new LeavingSoonRequestResponse { Error = "Deletion requests are turned off" };
+
+    public static LeavingSoonRequestList SampleList()
+    {
+        var list = new LeavingSoonRequestList();
+        list.Requests.Add(LeavingSoonRequestEntry.From(SampleRequest()));
+        return list;
+    }
+
+    public static LeavingSoonRequestList SampleListRefused() =>
+        new LeavingSoonRequestList { Success = false, Error = "Only admins can manage deletion requests" };
+
+    public static LeavingSoonAdminActionResponse SampleApproved() =>
+        new LeavingSoonAdminActionResponse { Success = true, Request = LeavingSoonRequestEntry.From(SampleRequest()) };
+
+    public static LeavingSoonAdminActionResponse SampleAdminRefused() =>
+        new LeavingSoonAdminActionResponse { Error = "Request not found" };
+
+    /// <summary>Every answer of stage 2 against the JSON it has to write, whichever options a server serializes with.</summary>
+    public static void AssertShapes(Func<object, string> write)
+    {
+        Assert.Equal(LeavingSoonJsonShape.LeavingWithRequest, write(SampleScheduledItem()));
+        Assert.Equal(RequestState, write(LeavingSoonRequestState.From(SampleRequest())));
+        Assert.Equal(RequestAccepted, write(SampleAccepted()));
+        Assert.Equal(LeavingSoonJsonShape.RequestRefused, write(SampleRequestRefused()));
+        Assert.Equal(RequestList, write(SampleList()));
+        Assert.Equal(RequestListRefused, write(SampleListRefused()));
+        Assert.Equal(AdminApproved, write(SampleApproved()));
+        Assert.Equal(AdminRefused, write(SampleAdminRefused()));
+    }
 }
