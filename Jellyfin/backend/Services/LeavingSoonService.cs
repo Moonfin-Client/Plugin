@@ -245,9 +245,11 @@ public class LeavingSoonService
             query.IsResumable = true;
         }
 
+        // A play that is missed makes a title look idle, so a read that fails fails the scan,
+        // and the tracker keeps the last one.
         if (!UserReflection.ApplyUser(query, user))
         {
-            return;
+            throw new InvalidOperationException("a user's plays can't be queried");
         }
 
         foreach (var item in _libraryManager.GetItemsResult(query).Items)
@@ -264,13 +266,15 @@ public class LeavingSoonService
                 var data = _getUserData!.Invoke(_userDataManager, [user, item]) as UserItemData;
                 scan.AddPlay(titleKey, data?.LastPlayedDate);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger.LogDebug(ex, "Leaving Soon: couldn't read the play data of {ItemId}", item.Id);
+                throw new InvalidOperationException("the play data of " + item.Id.ToString("N") + " can't be read: " + (ex.InnerException ?? ex).Message, ex);
             }
         }
     }
 
+    // A title whose libraries can't be read would be saved with none, and then drop out of every
+    // row and library pick, so a failure here fails the scan.
     private List<string> LibrariesOf(BaseItem item)
     {
         try
@@ -279,8 +283,7 @@ public class LeavingSoonService
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Leaving Soon: couldn't read the libraries of {ItemId}", item.Id);
-            return new List<string>();
+            throw new InvalidOperationException("the libraries of " + item.Id.ToString("N") + " can't be read: " + ex.Message, ex);
         }
     }
 }

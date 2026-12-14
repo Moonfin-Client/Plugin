@@ -217,13 +217,15 @@ namespace Emby.Plugins.Moonfin.Services
                 var titleKey = KeyOf(item is Episode episode ? episode.SeriesId : item.InternalId);
                 if (!scan.Has(titleKey)) continue;
 
+                // A play that is missed makes a title look idle, so a read that fails fails the scan,
+                // and the tracker keeps the last one.
                 try
                 {
                     scan.AddPlay(titleKey, userDataManager.GetUserData(user, item)?.LastPlayedDate);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!(ex is OperationCanceledException))
                 {
-                    _logger.Debug("{0}", "Leaving Soon: couldn't read the play data of " + item.InternalId + ": " + ex.Message);
+                    throw new InvalidOperationException("the play data of " + item.InternalId + " can't be read: " + ex.Message, ex);
                 }
             }
         }
@@ -236,6 +238,8 @@ namespace Emby.Plugins.Moonfin.Services
 
         private static string KeyOf(long internalId) => internalId.ToString(CultureInfo.InvariantCulture);
 
+        // A title whose libraries can't be read would be saved with none, and then drop out of every
+        // row and library pick, so a failure here fails the scan.
         private List<string> LibrariesOf(ILibraryManager libraryManager, BaseItem item)
         {
             try
@@ -246,8 +250,7 @@ namespace Emby.Plugins.Moonfin.Services
             }
             catch (Exception ex)
             {
-                _logger.Debug("{0}", "Leaving Soon: couldn't read the libraries of " + item.InternalId + ": " + ex.Message);
-                return new List<string>();
+                throw new InvalidOperationException("the libraries of " + item.InternalId + " can't be read: " + ex.Message, ex);
             }
         }
     }
