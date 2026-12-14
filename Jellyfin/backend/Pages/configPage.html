@@ -2517,6 +2517,54 @@
                         </div>
                     </div>
 
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle">Leaving Soon</h3>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label>
+                                <input type="checkbox" id="LeavingSoonEnabled" is="emby-checkbox" />
+                                <span>Show a Leaving Soon row</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Adds a Leaving Soon row to every user's Home with the movies and shows nobody added to,
+                                played or kept for a while, each with a countdown and a Keep button. Users only see titles
+                                they can already access, and the row hides itself when it's empty. It only warns:
+                                Moonfin never deletes anything from your library.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="LeavingSoonInactiveDays">Days without activity before the countdown</label>
+                            <input type="number" id="LeavingSoonInactiveDays" is="emby-input" min="1" max="3650" step="1" />
+                            <div class="fieldDescription">
+                                A title joins the row once this many days passed since it was added (for a show, its newest
+                                episode), last played by anyone, or kept (default 90).
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="LeavingSoonGraceDays">Countdown length (days)</label>
+                            <input type="number" id="LeavingSoonGraceDays" is="emby-input" min="1" max="365" step="1" />
+                            <div class="fieldDescription">
+                                How many days the countdown runs (default 14). A title stays in the row once it reaches zero,
+                                until someone plays or keeps it.
+                            </div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label>
+                                <input type="checkbox" id="LeavingSoonKeepAdminsOnly" is="emby-checkbox" />
+                                <span>Only admins can keep titles</span>
+                            </label>
+                            <div class="fieldDescription">Everyone still sees the row. Keep restarts a title's clock as if it was just played.</div>
+                        </div>
+                        <div class="inputContainer" id="LeavingSoonLibraryPickerContainer">
+                            <label class="inputLabel inputLabelUnfocused">Libraries</label>
+                            <div id="LeavingSoonLibraryPicker" style="max-height:200px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:4px;"></div>
+                            <div class="fieldDescription">
+                                Only movies and shows in the checked libraries count. Leave every box empty to cover all of them.
+                                The <em>Moonfin Leaving Soon Scan</em> task reads plays once a night; run it from Scheduled Tasks
+                                to fill the row right away.
+                            </div>
+                        </div>
+                    </div>
+
                     </section>
                     <section class="moonfinTabPanel" data-tab="games">
                     <div class="verticalSection">
@@ -7649,6 +7697,7 @@
                 { parent: 'SeerrEnabled', off: ['true'], fields: ['DefaultSeerrOffNote'] },
                 { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'ArrInclude4kServers', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
                 { parent: 'StuckDownloadNotify', fields: ['StuckDownloadStalledHours'] },
+                { parent: 'LeavingSoonEnabled', fields: ['LeavingSoonInactiveDays', 'LeavingSoonGraceDays', 'LeavingSoonKeepAdminsOnly', 'LeavingSoonLibraryPicker'] },
                 { parent: 'MdblistOfficialListsEnabled', fields: ['MdblistOfficialListsMaxItems'] },
                 { parent: 'SmartSearchEnabled', fields: ['SmartSearchModel', 'SmartSearchEpisodes'] },
                 { parent: 'WatchPartiesEnabled', fields: ['WatchPartyEveryoneControl', 'WatchPartyChat', 'WatchPartyReactions', 'WatchPartyAlerts', 'WatchPartyMaxMembers'] },
@@ -13088,6 +13137,11 @@
                     document.querySelector('#RecommendationsProviderEnabled').checked = config.RecommendationsProviderEnabled !== false;
                     document.querySelector('#StudioLogosEnabled').checked = config.StudioLogosEnabled !== false;
                     document.querySelector('#StudioLogosMaxAgeDays').value = config.StudioLogosMaxAgeDays || 30;
+                    document.querySelector('#LeavingSoonEnabled').checked = config.LeavingSoonEnabled === true;
+                    document.querySelector('#LeavingSoonInactiveDays').value = config.LeavingSoonInactiveDays != null ? config.LeavingSoonInactiveDays : 90;
+                    document.querySelector('#LeavingSoonGraceDays').value = config.LeavingSoonGraceDays != null ? config.LeavingSoonGraceDays : 14;
+                    document.querySelector('#LeavingSoonKeepAdminsOnly').checked = config.LeavingSoonKeepAdminsOnly === true;
+                    loadLibraryPicker('#LeavingSoonLibraryPicker', 'leavingSoonLibraryCb', config.LeavingSoonLibraryIds || []);
                     document.querySelector('#LiveTvDetectIncompleteRecordings').checked = config.LiveTvDetectIncompleteRecordings !== false;
                     document.querySelector('#LiveTvRecordingOwners').checked = config.LiveTvRecordingOwners !== false;
                     document.querySelector('#SmartSearchEnabled').checked = config.SmartSearchEnabled === true;
@@ -14316,6 +14370,11 @@
                     config.RecommendationsProviderEnabled = document.querySelector('#RecommendationsProviderEnabled').checked;
                     config.StudioLogosEnabled = document.querySelector('#StudioLogosEnabled').checked;
                     config.StudioLogosMaxAgeDays = parseInt(document.querySelector('#StudioLogosMaxAgeDays').value, 10) || 30;
+                    config.LeavingSoonEnabled = document.querySelector('#LeavingSoonEnabled').checked;
+                    config.LeavingSoonInactiveDays = wholeNumberIn(document.querySelector('#LeavingSoonInactiveDays').value, 1, 3650, 90);
+                    config.LeavingSoonGraceDays = wholeNumberIn(document.querySelector('#LeavingSoonGraceDays').value, 1, 365, 14);
+                    config.LeavingSoonKeepAdminsOnly = document.querySelector('#LeavingSoonKeepAdminsOnly').checked;
+                    config.LeavingSoonLibraryIds = pickedIn('#LeavingSoonLibraryPicker', saved.LeavingSoonLibraryIds);
                     config.LiveTvDetectIncompleteRecordings = document.querySelector('#LiveTvDetectIncompleteRecordings').checked;
                     config.LiveTvRecordingOwners = document.querySelector('#LiveTvRecordingOwners').checked;
                     config.SmartSearchEnabled = document.querySelector('#SmartSearchEnabled').checked;
