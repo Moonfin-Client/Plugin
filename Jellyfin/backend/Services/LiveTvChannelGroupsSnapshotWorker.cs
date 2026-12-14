@@ -27,7 +27,8 @@ public sealed class LiveTvChannelGroupsSnapshotWorker(LiveTvChannelGroupsService
         using var startup = lifetime.ApplicationStarted.Register(() =>
         {
             refreshes.Writer.TryWrite(true);
-            reconcile.Change(ReconcileInterval, ReconcileInterval);
+            // Jellyfin can register the guide task after the application has started.
+            reconcile.Change(TimeSpan.FromSeconds(2), ReconcileInterval);
         });
         const string FailureMessage = "Could not update the Jellyfin Live TV channel group snapshot";
         try

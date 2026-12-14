@@ -34,6 +34,7 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
     private readonly DateTime _start = DateTime.UtcNow.AddHours(-1);
     private TaskResult _import = new() { Status = TaskCompletionStatus.Completed };
     private TaskState _importState = TaskState.Idle;
+    private bool _guideTaskRegistered = true;
     private int _calls;
     private bool _tunerReady;
     private bool _lastXtreamReadUsedCache;
@@ -207,7 +208,8 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
         _refreshTask = worker;
         _tasks = RecordingHostProxy.Create<ITaskManager>((method, args) =>
         {
-            if (method.Name == "get_ScheduledTasks") return new[] { worker };
+            if (method.Name == "get_ScheduledTasks")
+                return Volatile.Read(ref _guideTaskRegistered) ? new[] { worker } : Array.Empty<IScheduledTaskWorker>();
             if (method.Name == "add_TaskCompleted") _taskCompleted += (EventHandler<TaskCompletionEventArgs>)args![0]!;
             if (method.Name == "remove_TaskCompleted") _taskCompleted -= (EventHandler<TaskCompletionEventArgs>)args![0]!;
             if (method.Name == "add_TaskExecuting") _taskExecuting += (EventHandler<GenericEventArgs<IScheduledTaskWorker>>)args![0]!;
@@ -661,9 +663,16 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task WorkerPublishesCompletedRefreshesAndKeepsGroupsAfterFailure()
+    public async Task WorkerRetriesStartupWhenTheGuideTaskAppearsDuringTheFirstLookup()
     {
-        using var service = Service(_ => [_m3u]);
+        _guideTaskRegistered = false;
+        var serverLookups = 0;
+        using var service = Service(userId =>
+        {
+            if (userId == Guid.Empty && Interlocked.Increment(ref serverLookups) == 1)
+                Volatile.Write(ref _guideTaskRegistered, true);
+            return [_m3u];
+        });
         using var started = new CancellationTokenSource();
         using var worker = CreateWorker(service, started.Token);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -673,6 +682,27 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
         {
             started.Cancel();
             AssertComplete(await WaitForLineupAsync(service, deadline.Token), (_m3u, "News"));
+            Assert.Equal(2, serverLookups);
+        }
+        finally
+        {
+            await worker.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
+        }
+    }
+
+    [Fact]
+    public async Task WorkerPublishesCompletedRefreshesAndKeepsGroupsAfterFailure()
+    {
+        using var service = Service(_ => [_m3u]);
+        // Leave the startup timer unarmed so only the completion event can publish Sports.
+        using var worker = CreateWorker(service, CancellationToken.None);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        await worker.StartAsync(default);
+        try
+        {
+            await service.RefreshSnapshotAsync(deadline.Token);
+            AssertComplete(service.GetLineup(_viewer, default), (_m3u, "News"));
 
             _taskExecuting?.Invoke(_refreshTask, new GenericEventArgs<IScheduledTaskWorker>(_refreshTask!));
             _import = CreateNextGuideResult(10, TaskCompletionStatus.Failed);
