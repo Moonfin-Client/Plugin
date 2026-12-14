@@ -1240,34 +1240,40 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
         AssertPartial(service.GetLineup(_viewer, default));
     }
 
-    [Theory]
-    [InlineData("Sports", true)]
-    [InlineData(" Sports ", true)]
-    [InlineData("News", false)]
-    public async Task IncompletePlaylistCanRetainOnlyGroupsItsReadableCacheAgreesWith(string observed, bool agrees)
+    [Fact]
+    public async Task SharedPlaylistKeepsGroupsBlankUntilBothCachesAgree()
     {
-        const string playlist = "news.example";
-        using var service = Service(_ => [_m3u], configuredTuners: [Playlist("first", playlist), Playlist("second", playlist)]);
-        WriteCache("Sports", 1);
-        WriteHostCache("second", _m3u, "Sports", _start.AddMinutes(1));
+        var first = Playlist("first", "news.example");
+        var second = Playlist("second", "news.example");
+        var third = Playlist("third", "movies.example");
+        _m3u.ExternalId = CreateM3uChannelId(first);
+        var other = Channel(CreateM3uChannelId(third));
+        using var service = Service(_ => [_m3u, other], configuredTuners: [first, second, third]);
+        WriteHostCache("second", _m3u, "News", _start.AddMinutes(1));
+        WriteHostCache("third", other, "Movies", _start.AddMinutes(1));
         await service.RefreshSnapshotAsync(default);
-        AssertComplete(service.GetLineup(_viewer, default), (_m3u, "Sports"));
+        AssertComplete(service.GetLineup(_viewer, default), (_m3u, "News"), (other, "Movies"));
 
         AdvanceGuideTimes(10);
-        WriteCache(observed, 6);
+        WriteCache("News", 6);
         File.Delete(Path.Combine(_cache.FullName, "second_channels"));
-
+        WriteHostCache("third", other, "Movies", _start.AddMinutes(6));
         await service.RefreshSnapshotAsync(default);
 
         var lineup = service.GetLineup(_viewer, default);
-        if (agrees)
-            AssertComplete(lineup, (_m3u, "Sports"));
-        else
-            AssertPartial(lineup);
+        AssertPartial(lineup, (other, "Movies"));
+        Assert.Equal(2, lineup!.Channels.Length);
 
-        WriteHostCache("second", _m3u, agrees ? "News" : "Sports", _start.AddMinutes(7));
+        WriteHostCache("second", _m3u, "Sports", _start.AddMinutes(7));
         await service.RefreshSnapshotAsync(default);
-        AssertPartial(service.GetLineup(_viewer, default));
+        AssertPartial(service.GetLineup(_viewer, default), (other, "Movies"));
+
+        AdvanceGuideTimes(15);
+        WriteCache("Sports", 11);
+        WriteHostCache("second", _m3u, "Sports", _start.AddMinutes(11));
+        WriteHostCache("third", other, "Movies", _start.AddMinutes(11));
+        await service.RefreshSnapshotAsync(default);
+        AssertComplete(service.GetLineup(_viewer, default), (_m3u, "Sports"), (other, "Movies"));
     }
 
     [Fact]

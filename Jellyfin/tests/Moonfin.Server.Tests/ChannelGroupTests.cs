@@ -35,104 +35,24 @@ public class ChannelGroupTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    public void TruncatedGroupsCannotResolveAStationConflict(int historyLimit)
-    {
-        const string station = "same";
-        var known = new Dictionary<string, Guid?>(StringComparer.OrdinalIgnoreCase);
-        var conflict = new ChannelGroupSnapshot([station]);
-        conflict.Add("A", station, ["Sports"]);
-        conflict.Add("B", station, ["News"]);
-        var overflow = conflict.UpdateConflicts(known, limit: historyLimit);
-        Assert.Equal(historyLimit == 0, overflow);
-
-        var truncated = new ChannelGroupSnapshot([station]);
-        truncated.Add("A", station, Enumerable.Range(0, 257).Select(i => $"Group {i}"));
-        truncated.UpdateConflicts(known, overflow, limit: historyLimit);
-        Assert.Null(truncated.GetVerifiedGroups(station));
-        Assert.Equal(historyLimit, known.Count);
-
-        var complete = new ChannelGroupSnapshot([station]);
-        complete.Add("A", station, ["News"]);
-        complete.UpdateConflicts(known, overflow, limit: historyLimit);
-        Assert.Equal(["News"], Assert.IsType<string[]>(complete.GetVerifiedGroups(station)));
-        Assert.Empty(known);
-    }
-
-    [Theory]
-    [InlineData(true, 0, 1, true)]
-    [InlineData(false, 2, 1, true)]
-    [InlineData(false, 1, 2, false)]
-    public void RecoveredPlaylistGroupsStayVerifiedAcrossPartialRetries(
-        bool alreadyOverflowing, int newConflicts, int historyLimit, bool expectedOverflow)
+    [InlineData(256, true)]
+    [InlineData(257, false)]
+    public void TruncatedGroupsCannotReuseSavedLabels(int labelCount, bool verified)
     {
         const string station = "m3u_news";
-        var playlist = Guid.NewGuid();
-        var conflicts = Enumerable.Range(0, newConflicts).Select(i => $"m3u_conflict_{i}").ToArray();
-        var known = new Dictionary<string, Guid?>(StringComparer.OrdinalIgnoreCase) { [station] = playlist };
+        var snapshot = new ChannelGroupSnapshot([station]);
+        snapshot.Add("first", station, Enumerable.Range(0, labelCount).Select(i => $"Group {i}"));
 
-        ChannelGroupSnapshot Read(bool completePlaylist = true, bool missingTuner = true)
-        {
-            var snapshot = new ChannelGroupSnapshot([station, .. conflicts]) { MissingTuner = missingTuner };
-            snapshot.Add("first", station, ["News"], playlist, completePlaylist);
-            foreach (var id in conflicts)
-            {
-                snapshot.Add("first", id, ["News"], playlist);
-                snapshot.Add("second", id, ["Sports"], playlist);
-            }
-            return snapshot;
-        }
-
-        var first = Read();
-        var overflow = first.UpdateConflicts(known, alreadyOverflowing, historyLimit);
-        Assert.Equal(expectedOverflow, overflow);
-        Assert.Equal(["News"], Assert.IsType<string[]>(first.GetVerifiedGroups(station)));
-
-        var retry = Read();
-        Assert.Equal(overflow, retry.UpdateConflicts(known, overflow, historyLimit));
-        Assert.Equal(["News"], Assert.IsType<string[]>(retry.GetVerifiedGroups(station)));
-        Assert.True(known.ContainsKey(station));
-        Assert.Equal(historyLimit, known.Count);
-
-        var incomplete = Read(completePlaylist: false);
-        incomplete.UpdateConflicts(known, overflow, historyLimit);
-        Assert.Null(incomplete.GetVerifiedGroups(station));
-
-        var complete = Read(missingTuner: false);
-        complete.UpdateConflicts(known, overflow, historyLimit);
-        Assert.Equal(["News"], Assert.IsType<string[]>(complete.GetVerifiedGroups(station)));
-        Assert.DoesNotContain(station, known.Keys);
+        var groups = snapshot.GetVerifiedGroups(station);
+        if (verified)
+            Assert.Equal(labelCount, Assert.IsType<string[]>(groups).Length);
+        else
+            Assert.Null(groups);
+        Assert.Equal(verified, snapshot.CanReusePreviousGroups(station, null));
     }
 
     [Fact]
-    public void APartialRecoveryRemainsVerifiedWhenALaterRetryOverflowsHistory()
-    {
-        const string station = "m3u_news";
-        const int historyLimit = 1;
-        var playlist = Guid.NewGuid();
-        var known = new Dictionary<string, Guid?>(StringComparer.OrdinalIgnoreCase) { [station] = playlist };
-
-        var first = new ChannelGroupSnapshot([station]) { MissingTuner = true };
-        first.Add("first", station, ["News"], playlist);
-        Assert.False(first.UpdateConflicts(known, limit: historyLimit));
-        Assert.Equal(["News"], Assert.IsType<string[]>(first.GetVerifiedGroups(station)));
-
-        var retry = new ChannelGroupSnapshot([station, "m3u_a", "m3u_b"]) { MissingTuner = true };
-        retry.Add("first", station, ["News"], playlist);
-        foreach (var conflicted in new[] { "m3u_a", "m3u_b" })
-        {
-            retry.Add("first", conflicted, ["News"], playlist);
-            retry.Add("second", conflicted, ["Sports"], playlist);
-        }
-
-        Assert.True(retry.UpdateConflicts(known, limit: historyLimit));
-        Assert.Equal(["News"], Assert.IsType<string[]>(retry.GetVerifiedGroups(station)));
-        Assert.Single(known);
-    }
-
-    [Fact]
-    public async Task AReadFromAnOutdatedRefreshDiscardsGroupsAndConflicts()
+    public async Task AReadFromAnOutdatedRefreshIsDiscarded()
     {
         var reader = new ChannelGroupReader();
         var limit = TimeSpan.FromSeconds(5);
@@ -143,7 +63,6 @@ public class ChannelGroupTests
         var read = reader.ReadAsync([station], () => current, async (snapshot, token) =>
         {
             snapshot.Add("first", station, ["News"]);
-            snapshot.Add("second", station, ["Sports"]);
             entered.SetResult();
             await release.Task.WaitAsync(token);
         }, default);
@@ -159,28 +78,29 @@ public class ChannelGroupTests
         }
 
         Assert.Null(await read.WaitAsync(limit));
-        Assert.True(reader.PublishedConflicts.CanReusePreviousGroups(station));
     }
 
     [Fact]
-    public async Task ConflictsFromACompletedSourceRemainProvisionalUntilPublication()
+    public async Task ANewReadCanResolveAPreviousConflict()
     {
         var reader = new ChannelGroupReader();
         const string station = "m3u_news";
-        var snapshot = await reader.ReadAsync([station], () => true, (result, _) =>
-        {
-            result.Add("first", station, ["News"]);
-            result.Add("second", station, ["Sports"]);
-            return Task.CompletedTask;
-        }, default);
-        Assert.NotNull(snapshot);
+        var playlist = Guid.NewGuid();
 
-        var staged = reader.StageConflicts(snapshot);
+        Task<ChannelGroupSnapshot?> Read(string secondLabel) =>
+            reader.ReadAsync([station], () => true, (snapshot, _) =>
+            {
+                snapshot.Add("first", station, ["News"], playlist);
+                snapshot.Add("second", station, [secondLabel], playlist);
+                return Task.CompletedTask;
+            }, default);
 
-        Assert.False(staged.CanReusePreviousGroups(station));
-        Assert.True(reader.PublishedConflicts.CanReusePreviousGroups(station));
-        reader.PublishedConflicts = staged;
-        Assert.False(reader.StageConflicts(null).CanReusePreviousGroups(station));
+        var conflicted = Assert.IsType<ChannelGroupSnapshot>(await Read("Sports"));
+        Assert.Null(conflicted.GetVerifiedGroups(station));
+        Assert.False(conflicted.CanReusePreviousGroups(station, playlist));
+
+        var agreed = Assert.IsType<ChannelGroupSnapshot>(await Read("News"));
+        Assert.Equal(["News"], agreed.GetVerifiedGroups(station));
     }
 
     [Fact]
