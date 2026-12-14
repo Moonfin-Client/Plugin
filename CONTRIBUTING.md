@@ -49,6 +49,8 @@ You don't need a running server to build, but you do need one to test. A spare J
 4. Include config page screenshots or request and response samples where they help.
 5. CI builds both plugins, runs the tests and the verify tool, and fails when the version in `build.sh` drifts from the csproj or the target ABI drifts from the referenced Jellyfin package. A bot comment on the pull request shows how it went and updates with every push. Check it before asking for a review.
 
+Every pull request has to be tested before it's submitted. Fill in the Testing section of the template with the servers you tested on (Jellyfin, Emby, Plex or Silo) and their versions.
+
 Reviews happen in the pull request. If something is asked of you, reply there, even if it's to disagree.
 
 ## Reporting bugs
