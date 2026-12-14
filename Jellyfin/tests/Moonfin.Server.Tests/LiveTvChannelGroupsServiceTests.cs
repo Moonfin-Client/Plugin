@@ -101,21 +101,23 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
         }
     }
 
+    private async Task RefreshUntilXtreamStartsAsync(LiveTvChannelGroupsService service, CancellationToken token)
+    {
+        _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        do
+        {
+            await service.RefreshSnapshotAsync(token);
+            if (!_started.Task.IsCompletedSuccessfully)
+                await Task.Delay(20, token);
+        }
+        while (!_started.Task.IsCompletedSuccessfully);
+    }
+
     private async Task RefreshWhileXtreamIsBlockedAsync(LiveTvChannelGroupsService service)
     {
         var limit = TimeSpan.FromSeconds(5);
-        _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using var deadline = new CancellationTokenSource(limit);
-        var refresh = Task.Run(async () =>
-        {
-            do
-            {
-                await service.RefreshSnapshotAsync(deadline.Token);
-                if (!_started.Task.IsCompletedSuccessfully)
-                    await Task.Delay(20, deadline.Token);
-            }
-            while (!_started.Task.IsCompletedSuccessfully);
-        });
+        var refresh = Task.Run(() => RefreshUntilXtreamStartsAsync(service, deadline.Token));
         try
         {
             await refresh.WaitAsync(limit);
@@ -470,14 +472,22 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(TaskCompletionStatus.Completed)]
-    [InlineData(TaskCompletionStatus.Failed)]
-    [InlineData(TaskCompletionStatus.Cancelled)]
-    public async Task XtreamStartupRecoveryFollowsTheNewGuideRun(TaskCompletionStatus status)
+    [InlineData(TaskCompletionStatus.Completed, false, false)]
+    [InlineData(TaskCompletionStatus.Failed, false, false)]
+    [InlineData(TaskCompletionStatus.Cancelled, false, false)]
+    [InlineData(TaskCompletionStatus.Failed, true, false)]
+    [InlineData(TaskCompletionStatus.Cancelled, true, false)]
+    [InlineData(TaskCompletionStatus.Failed, true, true)]
+    [InlineData(TaskCompletionStatus.Cancelled, true, true)]
+    public async Task XtreamStartupRecoveryFollowsTheNewGuideRun(TaskCompletionStatus status, bool priorGuideSucceeded,
+        bool secondPlaylistMissing)
     {
         var m3uReads = 0;
-        using var restarted = Service(_ => [_m3u, _native], onReadM3u: () => Interlocked.Increment(ref m3uReads));
-        _import.Status = TaskCompletionStatus.Failed;
+        var playlists = SeparatePlaylists();
+        var second = Channel(CreateM3uChannelId(playlists[1]));
+        using var restarted = Service(_ => secondPlaylistMissing ? [_m3u, second, _native] : [_m3u, _native],
+            configuredTuners: secondPlaylistMissing ? playlists : null, onReadM3u: () => Interlocked.Increment(ref m3uReads));
+        _import.Status = priorGuideSucceeded ? TaskCompletionStatus.Completed : TaskCompletionStatus.Failed;
 
         var limit = TimeSpan.FromSeconds(5);
         var recovery = restarted.RefreshSnapshotAsync(default);
@@ -485,6 +495,9 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
         try
         {
             Assert.Same(_started.Task, await Task.WhenAny(_started.Task, recovery).WaitAsync(limit));
+            using var publishDeadline = new CancellationTokenSource(limit);
+            var provisional = await WaitForLineupAsync(restarted, publishDeadline.Token, partial: true);
+            AssertPartial(provisional, (_m3u, "News"));
             _importState = TaskState.Running;
             _taskExecuting?.Invoke(_refreshTask, new GenericEventArgs<IScheduledTaskWorker>(_refreshTask!));
         }
@@ -513,6 +526,51 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
             AssertPartial(restarted.GetLineup(_viewer, default), (_m3u, "News"), (_native, "New import"));
             Assert.Equal(1, m3uReads);
         }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task TimedOutXtreamStartupCanStillRecoverAfterAFailedGuideRun(bool withM3u, bool newSuccessfulImport)
+    {
+        var m3uReads = 0;
+        (LiveTvChannel Channel, string Group)[] savedGroups = withM3u ? [(_m3u, "News")] : [];
+        using var service = Service(_ => withM3u ? [_m3u, _native] : [_native], xtreamReadTimeout: TimeSpan.FromSeconds(1),
+            onReadM3u: () => Interlocked.Increment(ref m3uReads));
+
+        await RefreshWhileXtreamIsBlockedAsync(service);
+        AssertPartial(service.GetLineup(_viewer, default), savedGroups);
+
+        _tunerReady = true;
+        _readyXtreamChannels = [];
+        if (newSuccessfulImport)
+        {
+            AdvanceGuideTimes(10);
+            WriteCache("News", 6);
+        }
+        using var recoveryDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await RefreshUntilXtreamStartsAsync(service, recoveryDeadline.Token);
+        AssertPartial(service.GetLineup(_viewer, default), savedGroups);
+
+        _taskExecuting?.Invoke(_refreshTask, new GenericEventArgs<IScheduledTaskWorker>(_refreshTask!));
+        _import = CreateNextGuideResult(15, TaskCompletionStatus.Failed);
+        _readyXtreamChannels = Stations("Recovered");
+
+        var nativeId = _native.Id.ToString("N");
+        ChannelGroupResult? recovered;
+        while (true)
+        {
+            await service.RefreshSnapshotAsync(recoveryDeadline.Token);
+            recovered = service.GetLineup(_viewer, recoveryDeadline.Token);
+            if (recovered?.Groups.ContainsKey(nativeId) == true) break;
+            await Task.Delay(20, recoveryDeadline.Token);
+        }
+
+        AssertPartial(recovered, [.. savedGroups, (_native, "Recovered")]);
+        Assert.Equal(withM3u ? (newSuccessfulImport ? 2 : 1) : 0, m3uReads);
+        Assert.True(_calls >= 3);
     }
 
     [Fact]
@@ -1232,7 +1290,7 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task M3uAndXtreamReadsStartBeforeEitherFinishes()
+    public async Task M3uGroupsPublishWhileTheParallelXtreamReadIsPendingAtStartup()
     {
         var limit = TimeSpan.FromSeconds(10);
         var m3uStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1253,6 +1311,14 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
         try
         {
             await Task.WhenAll(m3uStarted.Task, _started.Task).WaitAsync(limit);
+            using var publishDeadline = new CancellationTokenSource(limit);
+            var provisional = await WaitForLineupAsync(service, publishDeadline.Token, partial: true);
+            Assert.False(refresh.IsCompleted);
+            AssertPartial(provisional, (_m3u, "News"));
+            Assert.Equal(2, provisional.Channels.Length);
+            Assert.Equal(1, viewerLookups);
+
+            viewerLookups = 0;
             _pending.SetResult(Stations("New"));
 
             await refresh.WaitAsync(limit);

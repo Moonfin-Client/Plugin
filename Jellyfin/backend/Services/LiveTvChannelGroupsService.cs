@@ -80,15 +80,19 @@ public sealed class LiveTvChannelGroupsService(
 
         var sameImport = previous?.Import == initial ? previous : null;
         var resumedRecovery = !initial.Successful && sameImport is null ? previous : null;
-        if (resumedRecovery is { Import.Successful: true }) return;
+        // Allow unfinished Xtream startup recovery after a failed or canceled guide refresh.
+        if (resumedRecovery is { Import.Successful: true, StartupXtreamPending: false }) return;
+        var startupXtreamPending = previous is null or { StartupXtreamPending: true };
         var retry = sameImport ?? resumedRecovery;
 
         // An observed refresh can complete earlier on the wall clock after a clock correction.
         if (previous is { Import.Successful: true } && previous.Import.Generation == initial.Generation &&
             previous.Import.CompletedAt > initial.CompletedAt) return;
-        // At startup, readable caches can supply groups for the current stations even if guide history is stale.
-        // Keep that policy for retries of the same lineup. A new successful import still has its own cache window.
-        var useCachedM3u = !initial.Successful || (sameImport?.UseCachedM3u ?? (previous is null && initial.Generation == 0));
+        // At startup, readable caches can supply groups even if guide history is stale.
+        // If an import fails after a successful snapshot, keep its M3U groups during Xtream recovery.
+        var useCachedM3u = initial.Successful
+            ? sameImport?.UseCachedM3u ?? (previous is null && initial.Generation == 0)
+            : previous is null or { Import.Successful: false, UseCachedM3u: true };
         var readM3u = retry?.RetryM3u ?? true;
         // Recover existing Xtream stations even when guide history is missing or records a failed refresh.
         var readXtream = retry?.RetryXtream ?? true;
@@ -109,6 +113,7 @@ public sealed class LiveTvChannelGroupsService(
             readM3u |= HasNewChannels(false);
             readXtream |= HasNewChannels(true);
         }
+        readM3u &= initial.Successful || useCachedM3u;
         var m3uChannels = readM3u ? channelsByXtream[false] : [];
         var xtreamChannels = readXtream ? channelsByXtream[true] : [];
         if (!useCachedM3u && !initial.HasValidTimeWindow && m3uChannels.Any())
@@ -118,14 +123,8 @@ public sealed class LiveTvChannelGroupsService(
         }
         var m3uPlaylists = m3uChannels.ToLookup(channel => GetM3uPlaylistPrefix(channel.ExternalId));
         var recoverXtream = !initial.Successful && xtreamChannels.Any();
-        var (m3u, xtream, m3uFiles) = await ReadSnapshotsAsync(m3uPlaylists, recoverXtream ? [] : xtreamChannels,
-            useCachedM3u ? null : initial, sameImport?.M3uFiles, ImportCurrent, token);
-        if (!ImportCurrent()) return;
-
-        var m3uConflicts = _m3uReader.StageConflicts(m3u);
+        var publishM3uFirst = m3uChannels.Any() && (recoverXtream || (previous is null && xtreamChannels.Any()));
         var memberships = new Dictionary<Guid, ChannelGroups>();
-        var retryM3u = m3uChannels.Any() && (m3u is null || m3u.MissingTuner);
-        var retryFiles = retryM3u ? m3uFiles : null;
         void CollectGroups(Dictionary<Guid, ChannelGroups> groupsByChannel, ChannelGroupReader.ConflictHistory conflicts,
             ChannelGroupSnapshot? snapshot, IEnumerable<LiveTvChannel> channels, bool read)
         {
@@ -153,7 +152,8 @@ public sealed class LiveTvChannelGroupsService(
             }
         }
 
-        void PublishSnapshot(Snapshot snapshot, ChannelGroupReader.ConflictHistory xtreamConflicts, bool refreshXtreamCache = false)
+        void PublishSnapshot(Snapshot snapshot, ChannelGroupReader.ConflictHistory m3uConflicts,
+            ChannelGroupReader.ConflictHistory xtreamConflicts, bool refreshXtreamCache = false)
         {
             token.ThrowIfCancellationRequested();
             _guideImport.PublishIfCurrent(initial, () =>
@@ -166,26 +166,49 @@ public sealed class LiveTvChannelGroupsService(
             });
         }
 
-        CollectGroups(memberships, m3uConflicts, m3u, channelsByXtream[false], readM3u);
-        if (recoverXtream)
+        Task<ChannelGroupSnapshot?> ReadXtreamGroupsAsync(IEnumerable<LiveTvChannel> channels) =>
+            ReadGroupsAsync(_xtreamReader, channels, XtreamReadTimeout,
+                (snapshot, sourceToken) => Task.Run(() => ReadXtreamAsync(snapshot, ImportCurrent, sourceToken), sourceToken),
+                ImportCurrent, token);
+
+        var xtreamRead = ReadXtreamGroupsAsync(recoverXtream ? [] : xtreamChannels);
+        async Task<(ChannelGroupReader.ConflictHistory Conflicts, bool Retry, IReadOnlyDictionary<string, M3uFile>? Files)>
+            ReadAndStageM3uAsync()
         {
-            // Publish a separate copy before the provider call so viewers can use the M3U groups immediately.
-            if (m3uChannels.Any())
+            var (m3u, files) = await ReadM3uSnapshotAsync(m3uPlaylists, useCachedM3u ? null : initial,
+                sameImport?.M3uFiles, ImportCurrent, token);
+            var conflicts = _m3uReader.StageConflicts(m3u);
+            var retry = m3uChannels.Any() && (m3u is null || m3u.MissingTuner);
+            var retryFiles = retry ? files : null;
+            CollectGroups(memberships, conflicts, m3u, channelsByXtream[false], readM3u);
+
+            if (publishM3uFirst && (recoverXtream ||
+                (!xtreamRead.IsCompleted && memberships.Values.Any(channel => channel.Groups.Length > 0))))
             {
+                // A viewer may read this snapshot while the worker adds Xtream groups to memberships.
                 var readyGroups = new Dictionary<Guid, ChannelGroups>(memberships);
                 var knownXtreamConflicts = _xtreamReader.PublishedConflicts;
                 CollectGroups(readyGroups, knownXtreamConflicts, null, channelsByXtream[true], read: false);
-                PublishSnapshot(new Snapshot(initial, readyGroups, retryM3u, RetryXtream: true,
-                    M3uFiles: retryFiles, UseCachedM3u: useCachedM3u, RetainedXtreamGroups: sameImport?.RetainedXtreamGroups),
-                    knownXtreamConflicts);
+                PublishSnapshot(new Snapshot(initial, readyGroups, retry, RetryXtream: true,
+                    M3uFiles: retryFiles, UseCachedM3u: useCachedM3u, RetainedXtreamGroups: sameImport?.RetainedXtreamGroups,
+                    StartupXtreamPending: startupXtreamPending), conflicts, knownXtreamConflicts);
             }
 
-            xtream = await ReadGroupsAsync(_xtreamReader, xtreamChannels, XtreamReadTimeout,
-                (snapshot, sourceToken) => Task.Run(() => ReadXtreamAsync(snapshot, ImportCurrent, sourceToken), sourceToken),
-                ImportCurrent, token);
-            if (!ImportCurrent()) return;
+            return (conflicts, retry, retryFiles);
         }
 
+        var m3uRead = ReadAndStageM3uAsync();
+        if (recoverXtream)
+        {
+            await m3uRead;
+            if (!ImportCurrent()) return;
+            xtreamRead = ReadXtreamGroupsAsync(xtreamChannels);
+        }
+
+        await Task.WhenAll(m3uRead, xtreamRead);
+        if (!ImportCurrent()) return;
+        var (m3uConflicts, retryM3u, retryFiles) = await m3uRead;
+        var xtream = await xtreamRead;
         var xtreamConflicts = _xtreamReader.StageConflicts(xtream);
         CollectGroups(memberships, xtreamConflicts, xtream, channelsByXtream[true], readXtream);
 
@@ -207,37 +230,31 @@ public sealed class LiveTvChannelGroupsService(
                     (retainedXtreamGroups ??= [])[channel.Id] = saved.Groups;
             }
         }
-        var snapshot = new Snapshot(initial, memberships,
-            RetryM3u: retryM3u,
-            RetryXtream: recheckXtreamCategories || (xtreamChannels.Any() && (xtream is null || xtream.MissingTuner)),
-            M3uFiles: retryFiles,
-            UseCachedM3u: useCachedM3u,
-            RetainedXtreamGroups: retainedXtreamGroups);
-        PublishSnapshot(snapshot, xtreamConflicts, recheckXtreamCategories);
+        var retryXtream = recheckXtreamCategories || (xtreamChannels.Any() && (xtream is null || xtream.MissingTuner));
+        var snapshot = new Snapshot(initial, memberships, RetryM3u: retryM3u, RetryXtream: retryXtream,
+            M3uFiles: retryFiles, UseCachedM3u: useCachedM3u, RetainedXtreamGroups: retainedXtreamGroups,
+            StartupXtreamPending: startupXtreamPending && retryXtream);
+        PublishSnapshot(snapshot, m3uConflicts, xtreamConflicts, recheckXtreamCategories);
     }
 
-    private async Task<(ChannelGroupSnapshot? M3u, ChannelGroupSnapshot? Xtream, IReadOnlyDictionary<string, M3uFile>? M3uFiles)>
-        ReadSnapshotsAsync(ILookup<Guid?, LiveTvChannel> m3uPlaylists, IEnumerable<LiveTvChannel> xtreamChannels,
+    private async Task<(ChannelGroupSnapshot? M3u, IReadOnlyDictionary<string, M3uFile> Files)>
+        ReadM3uSnapshotAsync(ILookup<Guid?, LiveTvChannel> m3uPlaylists,
             GuideImportState? import, IReadOnlyDictionary<string, M3uFile>? previousM3uFiles,
             Func<bool> importCurrent, CancellationToken token)
     {
-        // Cache opens and JSON deserialization can block synchronously. Run them alongside Xtream.
+        // Cache opens and JSON deserialization can block synchronously.
         var m3uFiles = previousM3uFiles is null
             ? new ConcurrentDictionary<string, M3uFile>(StringComparer.Ordinal)
             : new ConcurrentDictionary<string, M3uFile>(previousM3uFiles, StringComparer.Ordinal);
-        var m3uRead = ReadGroupsAsync(_m3uReader, m3uPlaylists.SelectMany(playlist => playlist), M3uReadTimeout,
+        var m3u = await ReadGroupsAsync(_m3uReader, m3uPlaylists.SelectMany(playlist => playlist), M3uReadTimeout,
             (snapshot, sourceToken) => Task.Run(
                 () => ReadM3uAsync(snapshot, m3uPlaylists, import, previousM3uFiles, m3uFiles, sourceToken), sourceToken),
             importCurrent, token);
-        var xtreamRead = ReadGroupsAsync(_xtreamReader, xtreamChannels, XtreamReadTimeout,
-            (snapshot, sourceToken) => ReadXtreamAsync(snapshot, importCurrent, sourceToken), importCurrent, token);
-        await Task.WhenAll(m3uRead, xtreamRead);
-        var m3u = await m3uRead;
         // Keep a copy of completed reads if the timed-out worker can still change its file list.
         IReadOnlyDictionary<string, M3uFile> completedFiles = m3u is null
             ? new Dictionary<string, M3uFile>(m3uFiles.ToArray(), StringComparer.Ordinal)
             : m3uFiles;
-        return (m3u, await xtreamRead, completedFiles);
+        return (m3u, completedFiles);
     }
 
     private async Task<ChannelGroupSnapshot?> ReadGroupsAsync(ChannelGroupReader reader, IEnumerable<LiveTvChannel> channels,
@@ -477,7 +494,7 @@ public sealed class LiveTvChannelGroupsService(
 
     private sealed record Snapshot(GuideImportState Import, IReadOnlyDictionary<Guid, ChannelGroups> Channels,
         bool RetryM3u, bool RetryXtream, IReadOnlyDictionary<string, M3uFile>? M3uFiles, bool UseCachedM3u,
-        IReadOnlyDictionary<Guid, string[]>? RetainedXtreamGroups)
+        IReadOnlyDictionary<Guid, string[]>? RetainedXtreamGroups, bool StartupXtreamPending = false)
     {
         internal ChannelGroups? Find(Guid id, string externalId, string name, bool allowRename = false) =>
             Channels.TryGetValue(id, out var channel) && channel.ExternalId == externalId && (allowRename || channel.Name == name)
