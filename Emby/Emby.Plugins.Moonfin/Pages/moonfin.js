@@ -895,11 +895,14 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         });
     }
 
-    function loadLibraryPicker(view, pickerSelector, checkboxClass, selectedIds) {
+    // collectionTypes, when given, leaves out libraries of other kinds; one already ticked stays so saving never drops it.
+    function loadLibraryPicker(view, pickerSelector, checkboxClass, selectedIds, collectionTypes) {
         var picker = startPicker(view, pickerSelector);
         if (!picker) return;
         loadLibraries().then(function (libraries) {
-            var items = withSavedLibraries(libraries, libraries, selectedIds);
+            var items = withSavedLibraries(libraries.filter(function (item) {
+                return !collectionTypes || collectionTypes.indexOf(item.CollectionType || 'mixed') !== -1;
+            }), libraries, selectedIds);
             if (items.length === 0) {
                 picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">No libraries found.</div>';
                 return;
@@ -3442,7 +3445,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             view.querySelector('#LeavingSoonInactiveDays').value = config.LeavingSoonInactiveDays != null ? config.LeavingSoonInactiveDays : 90;
             view.querySelector('#LeavingSoonGraceDays').value = config.LeavingSoonGraceDays != null ? config.LeavingSoonGraceDays : 14;
             view.querySelector('#LeavingSoonKeepAdminsOnly').checked = config.LeavingSoonKeepAdminsOnly === true;
-            loadLibraryPicker(view, '#LeavingSoonLibraryPicker', 'leavingSoonLibraryCb', config.LeavingSoonLibraryIds || []);
+            loadLibraryPicker(view, '#LeavingSoonLibraryPicker', 'leavingSoonLibraryCb', config.LeavingSoonLibraryIds || [], ['movies', 'tvshows', 'mixed']);
             view.querySelector('#AnimeMarkersEnabled').checked = config.AnimeMarkersEnabled === true;
             view.querySelector('#AnimeMarkerRecapLookup').checked = config.AnimeMarkerRecapLookup !== false;
             view.querySelector('#AnimeAudioMarkersEnabled').checked = config.AnimeAudioMarkersEnabled === true;

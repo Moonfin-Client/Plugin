@@ -2536,7 +2536,8 @@
                             <input type="number" id="LeavingSoonInactiveDays" is="emby-input" min="1" max="3650" step="1" />
                             <div class="fieldDescription">
                                 A title joins the row once this many days passed since it was added (for a show, its newest
-                                episode), last played by anyone, or kept (default 90).
+                                episode), last played by anyone, or kept (default 90). A title Moonbase sees for the first time
+                                counts as added that day, so turning this on never lists old files at once.
                             </div>
                         </div>
                         <div class="inputContainer">
@@ -13141,7 +13142,7 @@
                     document.querySelector('#LeavingSoonInactiveDays').value = config.LeavingSoonInactiveDays != null ? config.LeavingSoonInactiveDays : 90;
                     document.querySelector('#LeavingSoonGraceDays').value = config.LeavingSoonGraceDays != null ? config.LeavingSoonGraceDays : 14;
                     document.querySelector('#LeavingSoonKeepAdminsOnly').checked = config.LeavingSoonKeepAdminsOnly === true;
-                    loadLibraryPicker('#LeavingSoonLibraryPicker', 'leavingSoonLibraryCb', config.LeavingSoonLibraryIds || []);
+                    loadLibraryPicker('#LeavingSoonLibraryPicker', 'leavingSoonLibraryCb', config.LeavingSoonLibraryIds || [], ['movies', 'tvshows', 'mixed']);
                     document.querySelector('#LiveTvDetectIncompleteRecordings').checked = config.LiveTvDetectIncompleteRecordings !== false;
                     document.querySelector('#LiveTvRecordingOwners').checked = config.LiveTvRecordingOwners !== false;
                     document.querySelector('#SmartSearchEnabled').checked = config.SmartSearchEnabled === true;
@@ -13838,12 +13839,15 @@
                     refreshCoresStatus();
                 }
 
-                function loadLibraryPicker(pickerSelector, checkboxClass, selectedIds) {
+                // collectionTypes, when given, leaves out libraries of other kinds; one already ticked stays so saving never drops it.
+                function loadLibraryPicker(pickerSelector, checkboxClass, selectedIds, collectionTypes) {
                     var picker = startPicker(pickerSelector);
                     if (!picker) return;
 
                     loadLibraries().then(function(libraries) {
-                        var items = withSavedLibraries(libraries, libraries, selectedIds);
+                        var items = withSavedLibraries(libraries.filter(function(item) {
+                            return !collectionTypes || collectionTypes.indexOf(item.CollectionType || 'mixed') !== -1;
+                        }), libraries, selectedIds);
                         if (items.length === 0) {
                             picker.innerHTML = '<div style="padding:8px;color:rgba(255,255,255,0.5);font-size:0.9em;">No libraries found.</div>';
                             return;
