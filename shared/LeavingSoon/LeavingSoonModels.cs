@@ -36,6 +36,22 @@ public sealed class LeavingSoonSettings
     /// <summary>The libraries the row covers, in the server's library id spelling, or null for every library.</summary>
     public IReadOnlyCollection<string>? LibraryIds => _libraries;
 
+    /// <summary>A library id no library has, so a pick that matches nothing covers nothing.</summary>
+    public const string NoLibrary = "none";
+
+    /// <summary>
+    /// The libraries to pass to <see cref="From"/>: the ones that were found among what the admin
+    /// <paramref name="picked"/>. When something was picked and none of it is found, a library
+    /// that no title is in, so a stale pick never widens to every library. Nothing picked stays empty.
+    /// </summary>
+    public static IReadOnlyCollection<string> ResolvedLibraries(IEnumerable<string>? picked, IEnumerable<string> resolved)
+    {
+        var found = resolved.Where(id => !string.IsNullOrWhiteSpace(id)).ToList();
+        return found.Count == 0 && (picked ?? Enumerable.Empty<string>()).Any(id => !string.IsNullOrWhiteSpace(id))
+            ? new[] { NoLibrary }
+            : found;
+    }
+
     /// <param name="libraryIds">Already in the spelling the server's scan writes on each title.</param>
     public static LeavingSoonSettings? From(bool enabled, int inactiveDays, int graceDays, bool keepAdminsOnly, IEnumerable<string>? libraryIds)
     {

@@ -71,7 +71,7 @@ public class LeavingSoonService
                 config.LeavingSoonInactiveDays,
                 config.LeavingSoonGraceDays,
                 config.LeavingSoonKeepAdminsOnly,
-                LibraryKeys(config.LeavingSoonLibraryIds));
+                LeavingSoonSettings.ResolvedLibraries(config.LeavingSoonLibraryIds, LibraryKeys(config.LeavingSoonLibraryIds)));
 
     /// <summary>The picked libraries in the spelling the scan writes, GUIDs without dashes. Anything else is dropped.</summary>
     internal static IEnumerable<string> LibraryKeys(IEnumerable<string>? ids) =>

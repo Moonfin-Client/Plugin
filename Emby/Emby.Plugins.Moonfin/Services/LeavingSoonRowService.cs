@@ -47,7 +47,9 @@ namespace Emby.Plugins.Moonfin.Services
                     config.LeavingSoonInactiveDays,
                     config.LeavingSoonGraceDays,
                     config.LeavingSoonKeepAdminsOnly,
-                    config.LeavingSoonLibraryIds?.Select(id => ItemKey(id)).OfType<string>());
+                    LeavingSoonSettings.ResolvedLibraries(
+                        config.LeavingSoonLibraryIds,
+                        (config.LeavingSoonLibraryIds ?? new List<string>()).Select(id => ItemKey(id)).OfType<string>()));
 
         /// <summary>
         /// The item number for an id an app sent, a number or a GUID, or null when it names no

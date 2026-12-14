@@ -470,6 +470,22 @@ public sealed class LeavingSoonTests : IDisposable
     }
 
     [Fact]
+    public void APickedLibraryThatCannotBeFoundNeverWidensToEveryLibrary()
+    {
+        var picked = new[] { "not-a-library" };
+        var settings = LeavingSoonSettings.From(true, 90, 14, false, LeavingSoonSettings.ResolvedLibraries(picked, Array.Empty<string>()))!;
+
+        Assert.False(settings.Covers(new[] { "movies" }));
+        Assert.False(settings.Covers(Array.Empty<string>()));
+
+        // Nothing picked is every library, and a pick that resolved is that library.
+        Assert.True(LeavingSoonSettings.From(true, 90, 14, false, LeavingSoonSettings.ResolvedLibraries(Array.Empty<string>(), Array.Empty<string>()))!.Covers(new[] { "movies" }));
+        var resolved = LeavingSoonSettings.From(true, 90, 14, false, LeavingSoonSettings.ResolvedLibraries(new[] { "gone", "movies" }, new[] { "movies" }))!;
+        Assert.True(resolved.Covers(new[] { "movies" }));
+        Assert.False(resolved.Covers(new[] { "shows" }));
+    }
+
+    [Fact]
     public void AFailedScanIsLoggedAndTheRowStaysEmpty()
     {
         var tracker = new LeavingSoonTracker(_folder, _files, _ => throw new InvalidOperationException("library {busy}"), _warnings.Add, () => Now, work => work());

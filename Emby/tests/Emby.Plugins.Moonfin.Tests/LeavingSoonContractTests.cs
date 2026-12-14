@@ -56,6 +56,10 @@ public sealed class LeavingSoonContractTests
         config.LeavingSoonEnabled = true;
         config.LeavingSoonLibraryIds = new List<string> { "12", "007", "not-a-library" };
         Assert.Equal(new[] { "12", "7" }, LeavingSoonRowService.Settings(config)!.LibraryIds!.OrderBy(id => id, StringComparer.Ordinal).ToArray());
+
+        // A pick that names no library covers nothing, rather than every library.
+        config.LeavingSoonLibraryIds = new List<string> { "not-a-library" };
+        Assert.False(LeavingSoonRowService.Settings(config)!.Covers(new[] { "12" }));
     }
 
     [Theory]
