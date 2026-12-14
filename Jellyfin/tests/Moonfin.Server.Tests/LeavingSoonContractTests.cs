@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MediaBrowser.Controller.Entities;
@@ -16,12 +17,7 @@ namespace Moonfin.Server.Tests;
 /// </summary>
 public sealed class LeavingSoonContractTests
 {
-    // Jellyfin's API keeps member names as written and leaves nulls out by default.
-    private static readonly JsonSerializerOptions ApiOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
-    {
-        PropertyNamingPolicy = null,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
+    private static readonly JsonSerializerOptions ApiOptions = JellyfinApiOptions();
 
     [Fact]
     public void TheAnswersMatchTheJsonEmbyWrites()
@@ -103,6 +99,31 @@ public sealed class LeavingSoonContractTests
         null!,
         null!,
         new NoOpLogger<LeavingSoonService>());
+
+    /// <summary>
+    /// The options Jellyfin's API writes with. They are read by reflection so the tests still
+    /// build if Jellyfin.Extensions stops reaching this project; the stand-in matches what they
+    /// do to these answers: names as written, nulls left out, GUIDs without dashes.
+    /// </summary>
+    private static JsonSerializerOptions JellyfinApiOptions()
+    {
+        var defaults = Type.GetType("Jellyfin.Extensions.Json.JsonDefaults, Jellyfin.Extensions");
+        var options = defaults?.GetProperty("Options", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
+            ?? defaults?.GetField("Options", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
+        return options as JsonSerializerOptions ?? new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            PropertyNamingPolicy = null,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            Converters = { new GuidWithoutDashes() }
+        };
+    }
+
+    private sealed class GuidWithoutDashes : JsonConverter<Guid>
+    {
+        public override Guid Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.GetGuid();
+
+        public override void Write(Utf8JsonWriter writer, Guid value, JsonSerializerOptions options) => writer.WriteStringValue(value.ToString("N"));
+    }
 
     private sealed class EmptyServiceProvider : IServiceProvider
     {
