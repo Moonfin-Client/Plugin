@@ -16,8 +16,8 @@ namespace Emby.Plugins.Moonfin.Services
 {
     /// <summary>
     /// Emby's side of <see cref="LeavingSoonTracker"/>: the settings, what the calling user can
-    /// see, and the library scan. Items are kept by their number, and answered with their GUID
-    /// without dashes, the id the cards of the other Moonfin rows carry.
+    /// see, and the library scan. Items are kept by their number, and answered with their GUID,
+    /// the id the cards of the other Moonfin rows carry.
     /// </summary>
     public class LeavingSoonRowService
     {
@@ -134,7 +134,7 @@ namespace Emby.Plugins.Moonfin.Services
                 if (!wanted.Contains(item.InternalId) || !item.IsVisibleStandalone(user) || !limit.IsAllowed(item.OfficialRating)) continue;
 
                 visible[item.InternalId.ToString(CultureInfo.InvariantCulture)] =
-                    new LeavingSoonVisibleItem(item.Id.ToString("N"), () => SettingsService.MapItemToDto(item, user));
+                    new LeavingSoonVisibleItem(ClientIdOf(item.Id), () => SettingsService.MapItemToDto(item, user));
             }
 
             return visible;
@@ -225,6 +225,12 @@ namespace Emby.Plugins.Moonfin.Services
                 }
             }
         }
+
+        /// <summary>
+        /// The id as the card writes it: <see cref="SettingsService.MapItemToDto"/> carries the
+        /// GUID, which MoonfinJson spells with dashes, so the schedule spells it the same way.
+        /// </summary>
+        internal static string ClientIdOf(Guid id) => id.ToString("D");
 
         private static string KeyOf(long internalId) => internalId.ToString(CultureInfo.InvariantCulture);
 

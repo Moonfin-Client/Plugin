@@ -20,6 +20,17 @@ public sealed class LeavingSoonContractTests
     private static readonly JsonSerializerOptions ApiOptions = JellyfinApiOptions();
 
     [Fact]
+    public void TheScheduleNamesAnItemExactlyAsItsCardDoes()
+    {
+        var id = new Guid("aaaaaaaa-0000-0000-0000-000000000001");
+
+        // The card mapper writes the item's GUID as Id, so this is what the card carries.
+        using var card = JsonDocument.Parse(JsonSerializer.Serialize(new { Id = id }, ApiOptions));
+
+        Assert.Equal(card.RootElement.EnumerateObject().Single().Value.GetString(), LeavingSoonService.ClientIdOf(id));
+    }
+
+    [Fact]
     public void TheAnswersMatchTheJsonEmbyWrites()
     {
         Assert.Equal(LeavingSoonJsonShape.EmptyRow, JsonSerializer.Serialize(new LeavingSoonRowResponse(), ApiOptions));

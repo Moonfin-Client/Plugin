@@ -31,6 +31,17 @@ public sealed class LeavingSoonContractTests
     }
 
     [Fact]
+    public void TheScheduleNamesAnItemExactlyAsItsCardDoes()
+    {
+        var id = new Guid("aaaaaaaa-0000-0000-0000-000000000001");
+
+        // MapItemToDto writes the item's GUID as Id, so this is what the card carries.
+        using var card = JsonDocument.Parse(JsonSerializer.Serialize(new { Id = id }, MoonfinJson.Options));
+
+        Assert.Equal(card.RootElement.GetProperty("Id").GetString(), LeavingSoonRowService.ClientIdOf(id));
+    }
+
+    [Fact]
     public void LeavingSoonIsOffUntilAnAdminTurnsItOn()
     {
         var config = new PluginConfiguration();

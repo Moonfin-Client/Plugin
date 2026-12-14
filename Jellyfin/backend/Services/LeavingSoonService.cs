@@ -83,6 +83,12 @@ public class LeavingSoonService
     internal static string? ItemKey(string? id) =>
         Guid.TryParse(id, out var guid) && guid != Guid.Empty ? guid.ToString("N") : null;
 
+    /// <summary>
+    /// The id as the card writes it: the card carries the GUID, which Jellyfin's API spells
+    /// without dashes, so the schedule spells it the same way.
+    /// </summary>
+    internal static string ClientIdOf(Guid id) => id.ToString("N");
+
     /// <summary>The calling user, or null when Jellyfin doesn't know them.</summary>
     public LeavingSoonViewer? ViewerFor(Guid userId, bool isAdmin)
     {
@@ -159,8 +165,7 @@ public class LeavingSoonService
         {
             if (wanted.Contains(item.Id) && UserReflection.IsVisibleStandaloneTo(item, user) && limit.IsAllowed(item.OfficialRating))
             {
-                var key = item.Id.ToString("N");
-                visible[key] = new LeavingSoonVisibleItem(key, () => _mapper.Map(item, user));
+                visible[item.Id.ToString("N")] = new LeavingSoonVisibleItem(ClientIdOf(item.Id), () => _mapper.Map(item, user));
             }
         }
 

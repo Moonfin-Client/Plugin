@@ -127,7 +127,7 @@ public class LeavingSoonRowResponse
 
 public class LeavingSoonScheduleEntry
 {
-    /// <summary>The id the item's card carries, GUIDs without dashes.</summary>
+    /// <summary>The id exactly as the item's card writes it on this server.</summary>
     [JsonPropertyName("itemId")]
     public string ItemId { get; set; } = string.Empty;
 
