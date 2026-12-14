@@ -3,6 +3,8 @@ using System.Text.Json;
 using Emby.Plugins.Moonfin.Api;
 using Emby.Plugins.Moonfin.Services;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Logging;
 using MediaBrowser.Model.Querying;
@@ -28,6 +30,7 @@ public sealed class LeavingSoonContractTests
         Assert.Equal(LeavingSoonJsonShape.Leaving, JsonSerializer.Serialize(LeavingSoonJsonShape.SampleItem(), MoonfinJson.Options));
         Assert.Equal(LeavingSoonJsonShape.Kept, JsonSerializer.Serialize(LeavingSoonJsonShape.SampleKept(), MoonfinJson.Options));
         Assert.Equal(LeavingSoonJsonShape.Refused, JsonSerializer.Serialize(LeavingSoonJsonShape.SampleRefused(), MoonfinJson.Options));
+        LeavingSoonJsonShape.AssertShapes(answer => JsonSerializer.Serialize(answer, answer.GetType(), MoonfinJson.Options));
     }
 
     [Fact]
@@ -39,6 +42,97 @@ public sealed class LeavingSoonContractTests
         using var card = JsonDocument.Parse(JsonSerializer.Serialize(new { Id = id }, MoonfinJson.Options));
 
         Assert.Equal(card.RootElement.GetProperty("Id").GetString(), LeavingSoonRowService.ClientIdOf(id));
+    }
+
+    [Fact]
+    public void RequestsAndTheDeleteAreOffAndTheDryRunIsOnUntilAnAdminSaysOtherwise()
+    {
+        var config = new PluginConfiguration();
+
+        Assert.False(config.LeavingSoonRequestsEnabled);
+        Assert.False(config.LeavingSoonDeleteEnabled);
+        Assert.True(config.LeavingSoonDeleteDryRun);
+
+        var settings = LeavingSoonRowService.DeleteSettings(config);
+        Assert.Equal((false, false, true, 14), (settings.RequestsEnabled, settings.DeleteEnabled, settings.DryRun, settings.GraceDays));
+
+        // Without a configuration it is as safe.
+        var none = LeavingSoonRowService.DeleteSettings(null);
+        Assert.Equal((false, false, true), (none.RequestsEnabled, none.DeleteEnabled, none.DryRun));
+
+        config.LeavingSoonGraceDays = 30;
+        Assert.Equal(30, LeavingSoonRowService.DeleteSettings(config).GraceDays);
+    }
+
+    [Fact]
+    public void ADryRunSavedAsOffInTheConfigurationStaysOff()
+    {
+        var serializer = new System.Xml.Serialization.XmlSerializer(typeof(PluginConfiguration));
+        using var written = new StringWriter();
+        serializer.Serialize(written, new PluginConfiguration { LeavingSoonDeleteDryRun = false, LeavingSoonDeleteEnabled = true });
+
+        using var read = new StringReader(written.ToString());
+        var config = (PluginConfiguration)serializer.Deserialize(read)!;
+
+        Assert.False(config.LeavingSoonDeleteDryRun);
+        Assert.True(config.LeavingSoonDeleteEnabled);
+
+        // A configuration saved before the switch existed keeps the safe default.
+        using var older = new StringReader("<PluginConfiguration><LeavingSoonEnabled>true</LeavingSoonEnabled></PluginConfiguration>");
+        Assert.True(((PluginConfiguration)serializer.Deserialize(older)!).LeavingSoonDeleteDryRun);
+    }
+
+    [Fact]
+    public void OnlyAMovieOrSeriesIsFoundAndDeletedThroughTheLibrary()
+    {
+        var movie = new Movie { InternalId = 11, Name = "Heat", ProductionYear = 1995, Path = "/media/Heat" };
+        var series = new Series { InternalId = 12, Name = "Lost" };
+        var episode = new Episode { InternalId = 13, Name = "Pilot" };
+        var manager = DispatchProxy.Create<ILibraryManager, DeletingLibraryManager>();
+        var fake = (DeletingLibraryManager)(object)manager;
+        fake.Items.AddRange(new BaseItem[] { movie, series, episode });
+        var adapter = new EmbyLeavingSoonLibrary(() => manager);
+
+        Assert.Equal(new LeavingSoonLibraryItem("11", "Heat", 1995, "Movie", "/media/Heat"), adapter.Find("11"));
+        Assert.Equal("Series", adapter.Find("12")!.Type);
+        Assert.Null(adapter.Find("13"));
+        Assert.Null(adapter.Find("99"));
+        Assert.Null(adapter.Find("not-a-number"));
+        Assert.Null(adapter.Find("0"));
+        Assert.Empty(fake.Deleted);
+
+        adapter.Delete("11");
+        var only = Assert.Single(fake.Deleted);
+        Assert.Same(movie, only.Item);
+        Assert.True(only.WithFiles);
+
+        Assert.Throws<InvalidOperationException>(() => adapter.Delete("13"));
+        Assert.Throws<InvalidOperationException>(() => adapter.Delete("99"));
+        Assert.Single(fake.Deleted);
+    }
+
+    /// <summary>Answers item lookups by number and records deletes, without deleting anything.</summary>
+    public class DeletingLibraryManager : DispatchProxy
+    {
+        public List<BaseItem> Items { get; } = new();
+
+        public List<(BaseItem Item, bool WithFiles)> Deleted { get; } = new();
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (method?.Name == "GetItemById" && args?[0] is long number)
+            {
+                return Items.FirstOrDefault(item => item.InternalId == number);
+            }
+
+            if (method?.Name == "DeleteItem" && args?[0] is BaseItem item && args[1] is DeleteOptions options)
+            {
+                Deleted.Add((item, options.DeleteFileLocation));
+                return null;
+            }
+
+            throw new NotImplementedException(method?.Name);
+        }
     }
 
     [Fact]
