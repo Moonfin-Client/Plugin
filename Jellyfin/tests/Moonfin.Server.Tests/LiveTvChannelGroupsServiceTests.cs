@@ -275,6 +275,28 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
         Assert.Equal("News", Assert.Single(result.Groups[_m3u.Id.ToString("N")]));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GuidePreservesNonblankGroupNamesFromMatchingM3uCaches(bool reverseTuners)
+    {
+        const string padded = " News | Local ";
+        const string plain = "News | Local";
+        var tuners = new[] { Playlist("first", "news.example"), Playlist("second", "news.example") };
+        if (reverseTuners) Array.Reverse(tuners);
+        using var service = Service(_ => [_m3u], configuredTuners: tuners);
+        var rows = new[] { padded, plain, " \t " }.Select(group => new { Id = _m3u.ExternalId, ChannelGroup = group });
+        WriteCacheJson("first", JsonSerializer.Serialize(rows), _start.AddMinutes(1));
+        WriteHostCache("second", _m3u, plain, _start.AddMinutes(1));
+        await service.RefreshSnapshotAsync(default);
+
+        var response = Assert.IsType<OkObjectResult>(Controller(service).Get(default));
+        var json = JsonSerializer.SerializeToElement(response.Value);
+        Assert.False(json.GetProperty("partial").GetBoolean());
+        var row = Assert.Single(json.GetProperty("channels").EnumerateArray());
+        Assert.Equal([padded, plain], row.GetProperty("groups").EnumerateArray().Select(group => group.GetString()));
+    }
+
     [Fact]
     public async Task LargeM3uLineupReturnsAllGroups()
     {
@@ -1184,9 +1206,10 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("Sports")]
-    [InlineData("News")]
-    public async Task IncompletePlaylistCanRetainOnlyGroupsItsReadableCacheAgreesWith(string observed)
+    [InlineData("Sports", true)]
+    [InlineData(" Sports ", true)]
+    [InlineData("News", false)]
+    public async Task IncompletePlaylistCanRetainOnlyGroupsItsReadableCacheAgreesWith(string observed, bool agrees)
     {
         const string playlist = "news.example";
         using var service = Service(_ => [_m3u], configuredTuners: [Playlist("first", playlist), Playlist("second", playlist)]);
@@ -1202,12 +1225,12 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
         await service.RefreshSnapshotAsync(default);
 
         var lineup = service.GetLineup(_viewer, default);
-        if (observed == "Sports")
+        if (agrees)
             AssertComplete(lineup, (_m3u, "Sports"));
         else
             AssertPartial(lineup);
 
-        WriteHostCache("second", _m3u, observed == "Sports" ? "News" : "Sports", _start.AddMinutes(7));
+        WriteHostCache("second", _m3u, agrees ? "News" : "Sports", _start.AddMinutes(7));
         await service.RefreshSnapshotAsync(default);
         AssertPartial(service.GetLineup(_viewer, default));
     }

@@ -149,8 +149,12 @@ namespace Moonfin.LiveTv
             if (_incompleteGroups.Contains(id)) return false;
             if (!_channels.TryGetValue(id, out var source))
                 return !_withholdUnobservedGroups && (playlist == null || _completePlaylists?.Contains(playlist.Value) != true);
-            return source.CompletePlaylist || source.ExternalId != id || source.Groups.SetEquals(groups);
+            return source.CompletePlaylist || source.ExternalId != id || GroupsMatchIgnoringPadding(source.Groups, groups);
         }
+
+        private static bool GroupsMatchIgnoringPadding(HashSet<string> groups, IEnumerable<string> labels) =>
+            groups.SetEquals(labels) || groups.Select(label => label.Trim()).ToHashSet(StringComparer.Ordinal)
+                .SetEquals(labels.Select(label => label.Trim()));
 
         public void Add(string? hostId, string? externalId, IEnumerable<string>? labels, Guid? playlist = null,
             bool completePlaylist = true)
@@ -168,27 +172,28 @@ namespace Moonfin.LiveTv
             }
             else if (source.HostId != hostId || source.ExternalId != externalId)
             {
-                // Two complete M3U caches for the same playlist may agree on the exact station.
+                // Matching M3U caches can contribute all original labels for the same station.
                 var samePlaylist = playlist != null && source.ExternalId == externalId && source.Playlist == playlist;
-                if (!_incompleteGroups.Contains(externalId) && samePlaylist &&
-                    source.Groups.SetEquals((labels ?? Array.Empty<string>()).Where(label => !string.IsNullOrWhiteSpace(label)).Select(label => label.Trim())))
+                if (!samePlaylist || _incompleteGroups.Contains(externalId) ||
+                    !GroupsMatchIgnoringPadding(source.Groups,
+                        (labels ?? Array.Empty<string>()).Where(label => !string.IsNullOrWhiteSpace(label))))
+                {
+                    _channels.Remove(externalId);
+                    _ambiguous.Add(externalId, samePlaylist ? playlist : null);
                     return;
-                _channels.Remove(externalId);
-                _ambiguous.Add(externalId, samePlaylist ? playlist : null);
-                return;
+                }
             }
 
             if (labels == null) return;
             foreach (var label in labels)
             {
                 if (string.IsNullOrWhiteSpace(label)) continue;
-                var name = label.Trim();
-                if (source.Groups.Count == MaxGroupsPerChannel && !source.Groups.Contains(name))
+                if (source.Groups.Count == MaxGroupsPerChannel && !source.Groups.Contains(label))
                 {
                     _incompleteGroups.Add(externalId);
                     continue;
                 }
-                source.Groups.Add(name);
+                source.Groups.Add(label);
             }
         }
     }
