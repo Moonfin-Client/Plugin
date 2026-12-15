@@ -95,7 +95,7 @@ public sealed class LeavingSoonTitle
 
     /// <summary>
     /// When a scan first saw the title, kept from scan to scan. A scan leaves it null and the
-    /// tracker fills it in; a title saved before it existed counts as seen when that scan ran.
+    /// tracker fills it in.
     /// </summary>
     [JsonPropertyName("seen")]
     public DateTime? Seen { get; set; }
@@ -215,9 +215,9 @@ public static class LeavingSoonClock
     }
 
     /// <summary>
-    /// When the title leaves the row, or null while it isn't leaving. It is leaving once
-    /// <see cref="LeavingSoonSettings.InactiveDays"/> passed since <paramref name="start"/>, and
-    /// stays listed past the date, since Moonbase never deletes anything.
+    /// When the title's countdown reaches zero, or null while it hasn't started. It starts once
+    /// <see cref="LeavingSoonSettings.InactiveDays"/> passed since <paramref name="start"/>. Past
+    /// that date the title leaves the row, but nothing is deleted.
     /// </summary>
     public static DateTime? LeavingAt(DateTime start, LeavingSoonSettings settings, DateTime now)
     {

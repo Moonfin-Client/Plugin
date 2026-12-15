@@ -10,9 +10,10 @@ namespace Moonfin.LeavingSoon;
 /// warns. Nothing here deletes anything.
 /// </summary>
 /// <remarks>
-/// Play data comes from one scan of the library, run by the scheduled task, or in the background
-/// when there is none or it is old. A Home load only reads what the scan saved, so no request
-/// walks every user's play data. Keep changes one entry, in memory and in its own small file.
+/// Play data comes from one scan of the library, run by the scheduled task at startup and each
+/// night. A Home load only reads what the scan saved, so no request walks every user's play data
+/// or starts a scan. Keep changes one entry, in memory and in its own small file. A title whose
+/// countdown reached zero leaves the row and its details page; a play or a Keep brings it back.
 /// </remarks>
 public sealed class LeavingSoonTracker
 {
@@ -31,49 +32,35 @@ public sealed class LeavingSoonTracker
     /// </summary>
     internal const int MaxQueryBatches = 3;
 
-    /// <summary>A scan older than this is refreshed in the background, in case the task stopped running.</summary>
-    internal static readonly TimeSpan StaleAfter = TimeSpan.FromDays(2);
-
-    /// <summary>After a failed scan, how long Home loads wait before starting another one.</summary>
-    internal static readonly TimeSpan RetryAfterFailure = TimeSpan.FromHours(1);
-
     private readonly string _folder;
     private readonly IStateFile _files;
     private readonly Func<CancellationToken, IReadOnlyList<LeavingSoonTitle>> _scan;
     private readonly Action<string> _warn;
     private readonly Func<DateTime> _utcNow;
-    private readonly Action<Action> _inBackground;
     private readonly object _loadGate = new object();
     private readonly object _saveGate = new object();
     private readonly SemaphoreSlim _scanGate = new SemaphoreSlim(1, 1);
 
     private volatile Loaded? _loaded;
     private volatile ConcurrentDictionary<string, DateTime>? _keeps;
-    private int _backgroundScan;
-
-    // When the last scan failed, in ticks, or 0 when it didn't.
-    private long _failedAtTicks;
 
     /// <param name="folder">Where the scan and the Keeps are saved.</param>
     /// <param name="files">The server's safe-write helper.</param>
     /// <param name="scan">Reads every movie and series with its newest add and play. It should stop once the token is cancelled.</param>
     /// <param name="warn">Told what failed, for the log.</param>
     /// <param name="utcNow">The clock, for tests.</param>
-    /// <param name="inBackground">Runs a background scan, for tests. Defaults to the thread pool.</param>
     public LeavingSoonTracker(
         string folder,
         IStateFile files,
         Func<CancellationToken, IReadOnlyList<LeavingSoonTitle>> scan,
         Action<string> warn,
-        Func<DateTime>? utcNow = null,
-        Action<Action>? inBackground = null)
+        Func<DateTime>? utcNow = null)
     {
         _folder = folder;
         _files = files;
         _scan = scan;
         _warn = warn;
         _utcNow = utcNow ?? (() => DateTime.UtcNow);
-        _inBackground = inBackground ?? (work => Task.Run(work));
     }
 
     /// <summary>The row for one user. Empty when the feature is off, the user is unknown or no scan has finished yet.</summary>
@@ -92,7 +79,7 @@ public sealed class LeavingSoonTracker
             return response;
         }
 
-        var loaded = Current();
+        var loaded = Saved();
         var now = _utcNow();
         var leaving = new List<(string Key, DateTime LeavingAt)>();
         foreach (var title in loaded.Titles.Values)
@@ -102,7 +89,7 @@ public sealed class LeavingSoonTracker
                 continue;
             }
 
-            if (LeavingAt(title, settings, now) is { } at)
+            if (Counting(title, settings, now) is { } at)
             {
                 leaving.Add((title.Id, at));
             }
@@ -155,10 +142,10 @@ public sealed class LeavingSoonTracker
             return response;
         }
 
-        var loaded = Current();
+        var loaded = Saved();
         if (!loaded.Titles.TryGetValue(key, out var title)
             || !IsOpenable(openable, title)
-            || LeavingAt(title, settings, _utcNow()) is not { } at
+            || Counting(title, settings, _utcNow()) is not { } at
             || !IsVisible(viewer, key))
         {
             return response;
@@ -199,7 +186,7 @@ public sealed class LeavingSoonTracker
             return Refused(404, "Item not found");
         }
 
-        var loaded = Current();
+        var loaded = Saved();
 
         if (!loaded.Titles.TryGetValue(key, out var title))
         {
@@ -217,6 +204,7 @@ public sealed class LeavingSoonTracker
             return Refused(404, "This item is not leaving");
         }
 
+        // A title whose countdown already reached zero can still be kept.
         var now = _utcNow();
         var keeps = Keeps();
         if (LeavingAt(title, settings, now) != null)
@@ -236,31 +224,22 @@ public sealed class LeavingSoonTracker
 
     /// <summary>
     /// Scans the library now and saves what it found. Runs one at a time; a call while another
-    /// scan runs waits for it. Answers how many titles were found.
+    /// scan runs waits for it. Answers how many titles were found. A scan that fails throws and
+    /// leaves the last one in place.
     /// </summary>
     public int Refresh(CancellationToken cancellationToken)
     {
         _scanGate.Wait(cancellationToken);
         try
         {
-            IReadOnlyList<LeavingSoonTitle> titles;
-            try
-            {
-                titles = _scan(cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-            }
-            catch (Exception ex) when (!(ex is OperationCanceledException))
-            {
-                Interlocked.Exchange(ref _failedAtTicks, _utcNow().Ticks);
-                throw;
-            }
+            var titles = _scan(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
 
             var previous = Saved().Titles;
             if (titles.Count == 0 && previous.Count > 0)
             {
                 // More likely a library that isn't ready than one that was emptied. Saving it would
                 // forget every title's first-seen day, and every countdown would start over.
-                Interlocked.Exchange(ref _failedAtTicks, _utcNow().Ticks);
                 _warn("the scan found no titles, so the last scan is kept");
                 return previous.Count;
             }
@@ -278,19 +257,9 @@ public sealed class LeavingSoonTracker
             var loaded = new Loaded(snapshot);
 
             // Saved before it is used, so a write that fails leaves the last scan in place.
-            try
-            {
-                Directory.CreateDirectory(_folder);
-                _files.Write(Path.Combine(_folder, SnapshotFileName), JsonSerializer.Serialize(snapshot));
-            }
-            catch
-            {
-                Interlocked.Exchange(ref _failedAtTicks, _utcNow().Ticks);
-                throw;
-            }
-
+            Directory.CreateDirectory(_folder);
+            _files.Write(Path.Combine(_folder, SnapshotFileName), JsonSerializer.Serialize(snapshot));
             _loaded = loaded;
-            Interlocked.Exchange(ref _failedAtTicks, 0);
 
             // Keeps of titles that are gone mean nothing any more. An empty scan keeps them all, as
             // it is more likely a library that isn't ready. Losing them is harmless, so a write that
@@ -322,6 +291,11 @@ public sealed class LeavingSoonTracker
         }
     }
 
+    /// <summary>When the title leaves, while its countdown still runs; null before it starts and once it reached zero.</summary>
+    private DateTime? Counting(LeavingSoonTitle title, LeavingSoonSettings settings, DateTime now) =>
+        LeavingAt(title, settings, now) is { } at && at > now ? at : (DateTime?)null;
+
+    /// <summary>When the title leaves once its countdown started, including one that already reached zero.</summary>
     private DateTime? LeavingAt(LeavingSoonTitle title, LeavingSoonSettings settings, DateTime now)
     {
         if (!settings.Covers(title.Libraries))
@@ -333,7 +307,7 @@ public sealed class LeavingSoonTracker
         return LeavingSoonClock.LeavingAt(LeavingSoonClock.Start(title, keptAt), settings, now);
     }
 
-    /// <summary>The saved scan, read from its file the first time. Never starts a scan.</summary>
+    /// <summary>The saved scan, read from its file the first time, or none until the first scan. Never starts a scan.</summary>
     private Loaded Saved()
     {
         var loaded = _loaded;
@@ -354,7 +328,7 @@ public sealed class LeavingSoonTracker
                 }
                 catch (Exception ex)
                 {
-                    _warn("the saved scan could not be read, so the library is scanned again: " + ex.Message);
+                    _warn("the saved scan could not be read, so the row stays empty until the next scan: " + ex.Message);
                 }
 
                 loaded = new Loaded(snapshot ?? new LeavingSoonSnapshot());
@@ -363,49 +337,6 @@ public sealed class LeavingSoonTracker
 
             return loaded;
         }
-    }
-
-    /// <summary>The saved scan, and a background scan when it is missing or old.</summary>
-    private Loaded Current()
-    {
-        var loaded = Saved();
-
-        var now = _utcNow();
-        var failedAt = Interlocked.Read(ref _failedAtTicks);
-        var backingOff = failedAt != 0 && now.Ticks - failedAt < RetryAfterFailure.Ticks;
-        if (!backingOff && (loaded.ScannedAt == null || now - loaded.ScannedAt.Value > StaleAfter))
-        {
-            ScanInBackground();
-
-            // Newer when the scan ran inline, as in tests.
-            return _loaded ?? loaded;
-        }
-
-        return loaded;
-    }
-
-    private void ScanInBackground()
-    {
-        if (Interlocked.CompareExchange(ref _backgroundScan, 1, 0) != 0)
-        {
-            return;
-        }
-
-        _inBackground(() =>
-        {
-            try
-            {
-                Refresh(CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                _warn("the library scan failed: " + ex.Message);
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _backgroundScan, 0);
-            }
-        });
     }
 
     private ConcurrentDictionary<string, DateTime> Keeps()
@@ -501,24 +432,15 @@ public sealed class LeavingSoonTracker
     {
         public Loaded(LeavingSoonSnapshot snapshot)
         {
-            ScannedAt = snapshot.ScannedAt == default ? (DateTime?)null : snapshot.ScannedAt;
             Titles = new Dictionary<string, LeavingSoonTitle>(StringComparer.Ordinal);
             foreach (var title in snapshot.Titles ?? new List<LeavingSoonTitle>())
             {
                 if (title != null && !string.IsNullOrEmpty(title.Id))
                 {
-                    // Saved before titles carried the day they were first seen: that was the scan's day.
-                    if (title.Seen == null && ScannedAt != null)
-                    {
-                        title.Seen = ScannedAt;
-                    }
-
                     Titles[title.Id] = title;
                 }
             }
         }
-
-        public DateTime? ScannedAt { get; }
 
         public Dictionary<string, LeavingSoonTitle> Titles { get; }
     }

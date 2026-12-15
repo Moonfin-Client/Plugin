@@ -54,7 +54,8 @@ public sealed class LeavingSoonTests : IDisposable
         // A file's date from years back, in a library the plugin only just met.
         _library = new List<LeavingSoonTitle> { Unseen("old-file", Now.AddDays(-2000)) };
         var now = Now;
-        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now, work => work());
+        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now);
+        tracker.Refresh(CancellationToken.None);
 
         Assert.Empty(tracker.Row(Settings(), Viewer()).Items);
         Assert.False(tracker.Item(Settings(), Viewer(), "old-file").Leaving);
@@ -72,7 +73,7 @@ public sealed class LeavingSoonTests : IDisposable
     {
         _library = new List<LeavingSoonTitle> { Unseen("a", Now.AddDays(-2000)) };
         var now = Now;
-        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now, work => work());
+        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now);
         tracker.Refresh(CancellationToken.None);
 
         // The next night's scan reads the same file date; it must not move the day it was first seen.
@@ -84,7 +85,7 @@ public sealed class LeavingSoonTests : IDisposable
         // And a restart reads it back from the file.
         now = Now.AddDays(91);
         _library = new List<LeavingSoonTitle> { Unseen("a", Now.AddDays(-2000)) };
-        var restarted = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now, work => work());
+        var restarted = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now);
         restarted.Refresh(CancellationToken.None);
         Assert.Equal(Now, SavedTitles().Single().Seen);
         Assert.Equal("a", Assert.Single(restarted.Row(Settings(), Viewer()).Schedule).ItemId);
@@ -95,7 +96,7 @@ public sealed class LeavingSoonTests : IDisposable
     {
         _library = new List<LeavingSoonTitle> { Unseen("gone", Now.AddDays(-2000)), Unseen("stays", Now.AddDays(-2000)) };
         var now = Now;
-        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now, work => work());
+        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now);
         tracker.Refresh(CancellationToken.None);
 
         now = Now.AddDays(30);
@@ -110,24 +111,6 @@ public sealed class LeavingSoonTests : IDisposable
         var byId = SavedTitles().ToDictionary(t => t.Id);
         Assert.Equal(Now, byId["stays"].Seen);
         Assert.Equal(Now.AddDays(60), byId["gone"].Seen);
-    }
-
-    [Fact]
-    public void AScanSavedBeforeTitlesCarriedADateFirstSeenCountsEachAsSeenWhenThatScanRan()
-    {
-        var scannedAt = Now.AddDays(-1);
-        _library = new List<LeavingSoonTitle> { Unseen("old", Now.AddDays(-7000)) };
-        _files.Write(
-            Path.Combine(_folder, LeavingSoonTracker.SnapshotFileName),
-            "{\"scannedAt\":\"" + scannedAt.ToString("O") + "\",\"titles\":[{\"id\":\"old\",\"added\":\"2005-09-05T18:07:09Z\",\"lastPlayed\":null,\"libraries\":[\"movies\"]}]}");
-        var now = Now;
-        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now, work => work());
-
-        Assert.Empty(tracker.Row(Settings(), Viewer()).Items);
-        Assert.Equal(0, _scans);
-
-        now = scannedAt.AddDays(90);
-        Assert.Equal("old", Assert.Single(tracker.Row(Settings(), Viewer()).Schedule).ItemId);
     }
 
     [Fact]
@@ -161,7 +144,7 @@ public sealed class LeavingSoonTests : IDisposable
     }
 
     [Fact]
-    public void TheRowListsWhatIsLeavingSoonestFirstAndKeepsPastDueTitles()
+    public void TheRowListsWhatIsLeavingSoonestFirstAndLeavesOutTitlesPastTheirDate()
     {
         _library = new List<LeavingSoonTitle>
         {
@@ -174,10 +157,10 @@ public sealed class LeavingSoonTests : IDisposable
 
         var row = Tracker().Row(Settings(), Viewer());
 
-        Assert.Equal(new[] { "past-due", "due-soon", "due-later" }, row.Schedule.Select(s => s.ItemId));
-        Assert.Equal(new object[] { "card past-due", "card due-soon", "card due-later" }, row.Items);
-        Assert.Equal(LeavingSoonClock.Format(Now.AddDays(-500 + 104)), row.Schedule[0].LeavingAt);
-        Assert.Equal(LeavingSoonClock.Format(Now.AddDays(-100 + 104)), row.Schedule[1].LeavingAt);
+        Assert.Equal(new[] { "due-soon", "due-later" }, row.Schedule.Select(s => s.ItemId));
+        Assert.Equal(new object[] { "card due-soon", "card due-later" }, row.Items);
+        Assert.Equal(LeavingSoonClock.Format(Now.AddDays(-100 + 104)), row.Schedule[0].LeavingAt);
+        Assert.Equal(LeavingSoonClock.Format(Now.AddDays(-91 + 104)), row.Schedule[1].LeavingAt);
         Assert.All(row.Schedule, entry => Assert.True(entry.CanKeep));
     }
 
@@ -186,16 +169,17 @@ public sealed class LeavingSoonTests : IDisposable
     {
         _library = new List<LeavingSoonTitle> { Title("old", added: Now.AddDays(-500)) };
         var tracker = Tracker();
+        var scans = _scans;
 
         Assert.Empty(tracker.Row(null, Viewer()).Items);
         Assert.Empty(tracker.Row(Settings(), null).Items);
-        Assert.Equal(0, _scans);
+        Assert.Equal(scans, _scans);
     }
 
     [Fact]
     public void TheRowOnlyHoldsWhatTheUserCanSeeAndNeverAsksForNoIds()
     {
-        _library = new List<LeavingSoonTitle> { Title("mine", added: Now.AddDays(-500)), Title("theirs", added: Now.AddDays(-500)) };
+        _library = new List<LeavingSoonTitle> { Title("mine", added: Now.AddDays(-100)), Title("theirs", added: Now.AddDays(-100)) };
         var asked = new List<IReadOnlyList<string>>();
         var viewer = new LeavingSoonViewer(false, keys =>
         {
@@ -210,7 +194,8 @@ public sealed class LeavingSoonTests : IDisposable
         Assert.Single(asked);
 
         _library = new List<LeavingSoonTitle> { Title("fresh", added: Now) };
-        var nothingLeaving = new LeavingSoonTracker(Path.Combine(_folder, "second"), new MemoryStateFile(), _ => _library, _warnings.Add, () => Now, work => work());
+        var nothingLeaving = new LeavingSoonTracker(Path.Combine(_folder, "second"), new MemoryStateFile(), _ => _library, _warnings.Add, () => Now);
+        nothingLeaving.Refresh(CancellationToken.None);
         Assert.Empty(nothingLeaving.Row(Settings(), viewer).Items);
         Assert.Single(asked);
     }
@@ -220,8 +205,8 @@ public sealed class LeavingSoonTests : IDisposable
     {
         _library = new List<LeavingSoonTitle>
         {
-            Title("movie", added: Now.AddDays(-500), library: "movies"),
-            Title("show", added: Now.AddDays(-500), library: "tv"),
+            Title("movie", added: Now.AddDays(-100), library: "movies"),
+            Title("show", added: Now.AddDays(-100), library: "tv"),
         };
 
         var row = Tracker().Row(Settings(libraries: new[] { "MOVIES" }), Viewer());
@@ -232,7 +217,7 @@ public sealed class LeavingSoonTests : IDisposable
     [Fact]
     public void AUserWhoCanOpenNoLibraryCostsNoItemQuery()
     {
-        _library = new List<LeavingSoonTitle> { Title("movie", added: Now.AddDays(-500), library: "movies") };
+        _library = new List<LeavingSoonTitle> { Title("movie", added: Now.AddDays(-100), library: "movies") };
         var lookups = 0;
         var viewer = new LeavingSoonViewer(false, keys =>
         {
@@ -249,8 +234,8 @@ public sealed class LeavingSoonTests : IDisposable
     {
         _library = new List<LeavingSoonTitle>
         {
-            Title("movie", added: Now.AddDays(-500), library: "movies"),
-            Title("kids", added: Now.AddDays(-500), library: "kids"),
+            Title("movie", added: Now.AddDays(-100), library: "movies"),
+            Title("kids", added: Now.AddDays(-100), library: "kids"),
         };
         var asked = new List<string>();
         var viewer = new LeavingSoonViewer(false, keys =>
@@ -266,7 +251,8 @@ public sealed class LeavingSoonTests : IDisposable
     [Fact]
     public void ARowStopsAskingAfterAFewBatchesEvenWhenLittleIsVisible()
     {
-        _library = Enumerable.Range(0, 1000).Select(i => Title("t" + i.ToString("D4"), added: Now.AddDays(-500 - i))).ToList();
+        // All still counting down, a minute apart.
+        _library = Enumerable.Range(0, 1000).Select(i => Title("t" + i.ToString("D4"), added: Now.AddDays(-91).AddMinutes(-i))).ToList();
         var lookups = 0;
         var viewer = new LeavingSoonViewer(false, keys =>
         {
@@ -316,7 +302,7 @@ public sealed class LeavingSoonTests : IDisposable
         Assert.Equal(1, _scans);
 
         // Back after a restart, from the files alone.
-        var restarted = new LeavingSoonTracker(_folder, _files, _ => throw new InvalidOperationException("no scan expected"), _warnings.Add, () => Now, work => work());
+        var restarted = new LeavingSoonTracker(_folder, _files, _ => throw new InvalidOperationException("no scan expected"), _warnings.Add, () => Now);
         Assert.False(restarted.Item(Settings(), Viewer(), "a").Leaving);
         Assert.True(restarted.Item(Settings(), Viewer(), "b").Leaving);
     }
@@ -359,7 +345,7 @@ public sealed class LeavingSoonTests : IDisposable
         {
             Assert.Equal(LeavingSoonTracker.AdminsOnlyError, keep.Body.Error);
             Assert.Equal(0, lookups);
-            Assert.Equal(0, _scans);
+            Assert.Equal(1, _scans);
             Assert.False(tracker.Item(settings, viewer, "a").CanKeep);
             Assert.False(Assert.Single(tracker.Row(settings, viewer).Schedule).CanKeep);
         }
@@ -381,20 +367,38 @@ public sealed class LeavingSoonTests : IDisposable
     }
 
     [Fact]
-    public void AScanRunsOnceInTheBackgroundAndAgainOnlyOnceItIsOld()
+    public void HomeLoadsNeverStartAScan()
     {
         _library = new List<LeavingSoonTitle> { Title("a", added: Now.AddDays(-100)) };
-        var now = Now;
-        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now, work => work());
+        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => Now);
 
-        tracker.Row(Settings(), Viewer());
-        tracker.Row(Settings(), Viewer());
-        tracker.Item(Settings(), Viewer(), "a");
+        // Before the scheduled task's first scan, the row is empty and nothing scans.
+        Assert.Empty(tracker.Row(Settings(), Viewer()).Items);
+        Assert.False(tracker.Item(Settings(), Viewer(), "a").Leaving);
+        Assert.Equal((404, "This item is not leaving"), Refusal(tracker.Keep(Settings(), Viewer(), "a")));
+        Assert.Equal(0, _scans);
+
+        tracker.Refresh(CancellationToken.None);
+        Assert.Equal("a", Assert.Single(tracker.Row(Settings(), Viewer()).Schedule).ItemId);
         Assert.Equal(1, _scans);
+    }
 
-        now = Now + LeavingSoonTracker.StaleAfter + TimeSpan.FromMinutes(1);
-        tracker.Row(Settings(), Viewer());
-        Assert.Equal(2, _scans);
+    [Fact]
+    public void ATitlePastItsDateLeavesTheRowAndItsDetailsButCanStillBeKept()
+    {
+        // Many titles past their date must not crowd out the ones still counting down.
+        _library = Enumerable.Range(0, 49).Select(i => Title("past" + i, added: Now.AddDays(-104 - i))).ToList();
+        _library.AddRange(Enumerable.Range(0, 6).Select(i => Title("counting" + i, added: Now.AddDays(-100 + i))));
+        var tracker = Tracker();
+
+        var row = tracker.Row(Settings(), Viewer());
+        Assert.Equal(Enumerable.Range(0, 6).Select(i => "counting" + i), row.Schedule.Select(s => s.ItemId));
+        Assert.False(tracker.Item(Settings(), Viewer(), "past0").Leaving);
+
+        // Nothing is deleted: a Keep starts its clock again.
+        var (status, body) = tracker.Keep(Settings(), Viewer(), "past0");
+        Assert.Equal(200, status);
+        Assert.Equal(LeavingSoonClock.Format(Now.AddDays(90)), body.KeptUntil);
     }
 
     [Fact]
@@ -402,7 +406,7 @@ public sealed class LeavingSoonTests : IDisposable
     {
         _library = new List<LeavingSoonTitle> { Unseen("a", Now.AddDays(-2000)) };
         var now = Now;
-        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now, work => work());
+        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => now);
         Assert.Equal(1, tracker.Refresh(CancellationToken.None));
 
         // A library that isn't ready answers with nothing.
@@ -428,7 +432,7 @@ public sealed class LeavingSoonTests : IDisposable
     {
         _files.Write(Path.Combine(_folder, LeavingSoonTracker.KeepsFileName), "{\"a\":\"" + Now.ToString("O") + "\"}");
         _library = new List<LeavingSoonTitle>();
-        var tracker = Tracker();
+        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => Now);
 
         Assert.Equal(0, tracker.Refresh(CancellationToken.None));
         Assert.Empty(SavedTitles());
@@ -537,38 +541,16 @@ public sealed class LeavingSoonTests : IDisposable
     }
 
     [Fact]
-    public void AFailedScanIsLoggedAndTheRowStaysEmpty()
+    public void AFailedScanThrowsAndKeepsTheLastScan()
     {
-        var tracker = new LeavingSoonTracker(_folder, _files, _ => throw new InvalidOperationException("library {busy}"), _warnings.Add, () => Now, work => work());
+        _library = new List<LeavingSoonTitle> { Title("a", added: Now.AddDays(-100)) };
+        var fail = false;
+        var tracker = new LeavingSoonTracker(_folder, _files, token => fail ? throw new InvalidOperationException("library busy") : Scan(token), _warnings.Add, () => Now);
+        tracker.Refresh(CancellationToken.None);
 
-        Assert.Empty(tracker.Row(Settings(), Viewer()).Items);
-        Assert.Contains("library {busy}", Assert.Single(_warnings));
-    }
-
-    [Fact]
-    public void AFailedScanIsNotRetriedOnEveryHomeLoad()
-    {
-        var now = Now;
-        var attempts = 0;
-        var tracker = new LeavingSoonTracker(_folder, _files, _ =>
-        {
-            attempts++;
-            throw new InvalidOperationException("library busy");
-        }, _warnings.Add, () => now, work => work());
-
-        tracker.Row(Settings(), Viewer());
-        tracker.Row(Settings(), Viewer());
-        tracker.Item(Settings(), Viewer(), "a");
-        Assert.Equal(1, attempts);
-
-        now = Now + LeavingSoonTracker.RetryAfterFailure - TimeSpan.FromMinutes(1);
-        tracker.Row(Settings(), Viewer());
-        Assert.Equal(1, attempts);
-
-        now = Now + LeavingSoonTracker.RetryAfterFailure + TimeSpan.FromMinutes(1);
-        tracker.Row(Settings(), Viewer());
-        Assert.Equal(2, attempts);
-        Assert.Equal(2, _warnings.Count);
+        fail = true;
+        Assert.Throws<InvalidOperationException>(() => tracker.Refresh(CancellationToken.None));
+        Assert.Equal("a", Assert.Single(tracker.Row(Settings(), Viewer()).Schedule).ItemId);
     }
 
     [Fact]
@@ -624,8 +606,13 @@ public sealed class LeavingSoonTests : IDisposable
         return _library;
     }
 
-    private LeavingSoonTracker Tracker() =>
-        new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => Now, work => work());
+    /// <summary>A tracker after its first scan, as the startup task leaves it.</summary>
+    private LeavingSoonTracker Tracker()
+    {
+        var tracker = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => Now);
+        tracker.Refresh(CancellationToken.None);
+        return tracker;
+    }
 
     private static LeavingSoonSettings Settings(int inactiveDays = 90, int graceDays = 14, bool keepAdminsOnly = false, string[]? libraries = null) =>
         LeavingSoonSettings.From(true, inactiveDays, graceDays, keepAdminsOnly, libraries)!;
