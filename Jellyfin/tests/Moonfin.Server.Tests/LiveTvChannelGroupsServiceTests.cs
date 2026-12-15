@@ -289,25 +289,28 @@ public class LiveTvChannelGroupsServiceTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task GuidePreservesNonblankGroupNamesFromMatchingM3uCaches(bool reverseTuners)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task GuidePreservesPaddingAndComparesSharedM3uCachesExactly(bool reverseTuners, bool differentPadding)
     {
         const string padded = " News | Local ";
         const string plain = "News | Local";
         var tuners = new[] { Playlist("first", "news.example"), Playlist("second", "news.example") };
         if (reverseTuners) Array.Reverse(tuners);
         using var service = Service(_ => [_m3u], configuredTuners: tuners);
-        var rows = new[] { padded, plain, " \t " }.Select(group => new { Id = _m3u.ExternalId, ChannelGroup = group });
+        var rows = new[] { padded, " \t " }.Select(group => new { Id = _m3u.ExternalId, ChannelGroup = group });
         WriteCacheJson("first", JsonSerializer.Serialize(rows), _start.AddMinutes(1));
-        WriteHostCache("second", _m3u, plain, _start.AddMinutes(1));
+        WriteHostCache("second", _m3u, differentPadding ? plain : padded, _start.AddMinutes(1));
         await service.RefreshSnapshotAsync(default);
 
         var response = Assert.IsType<OkObjectResult>(Controller(service).Get(default));
         var json = JsonSerializer.SerializeToElement(response.Value);
-        Assert.False(json.GetProperty("partial").GetBoolean());
+        Assert.Equal(differentPadding, json.GetProperty("partial").GetBoolean());
         var row = Assert.Single(json.GetProperty("channels").EnumerateArray());
-        Assert.Equal([padded, plain], row.GetProperty("groups").EnumerateArray().Select(group => group.GetString()));
+        string[] expected = differentPadding ? [] : [padded];
+        Assert.Equal(expected, row.GetProperty("groups").EnumerateArray().Select(group => group.GetString()));
     }
 
     [Fact]

@@ -92,10 +92,6 @@ namespace Moonfin.LiveTv
             return observed || !_withholdUnobservedGroups;
         }
 
-        private static bool GroupsMatchIgnoringPadding(HashSet<string> groups, IEnumerable<string> labels) =>
-            groups.SetEquals(labels) || groups.Select(label => label.Trim()).ToHashSet(StringComparer.Ordinal)
-                .SetEquals(labels.Select(label => label.Trim()));
-
         public void Add(string? hostId, string? externalId, IEnumerable<string>? labels, Guid? playlist = null)
         {
             if (externalId is null || !IncludesVisibleId(externalId) || _ambiguous.Contains(externalId)) return;
@@ -106,16 +102,15 @@ namespace Moonfin.LiveTv
             }
             else if (source.HostId != hostId || source.ExternalId != externalId)
             {
-                // Matching M3U caches can contribute all original labels for the same station.
                 var samePlaylist = playlist != null && source.ExternalId == externalId && source.Playlist == playlist;
                 if (!samePlaylist || _incompleteGroups.Contains(externalId) ||
-                    !GroupsMatchIgnoringPadding(source.Groups,
+                    !source.Groups.SetEquals(
                         (labels ?? Array.Empty<string>()).Where(label => !string.IsNullOrWhiteSpace(label))))
                 {
                     _channels.Remove(externalId);
                     _ambiguous.Add(externalId);
-                    return;
                 }
+                return;
             }
 
             if (labels == null) return;
