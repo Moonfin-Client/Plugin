@@ -2824,8 +2824,8 @@
                             <label class="inputLabel inputLabelUnfocused" for="LeavingSoonGraceDays">Countdown length (days)</label>
                             <input type="number" id="LeavingSoonGraceDays" is="emby-input" min="1" max="365" step="1" />
                             <div class="fieldDescription">
-                                How many days the countdown runs (default 14). A title stays in the row once it reaches zero,
-                                until someone plays or keeps it.
+                                How many days the countdown runs (default 14). A title leaves the row once it reaches zero.
+                                Nothing is deleted, and a play or a Keep starts its clock again.
                             </div>
                         </div>
                         <div class="checkboxContainer checkboxContainer-withDescription">
@@ -2840,8 +2840,9 @@
                             <div id="LeavingSoonLibraryPicker" style="max-height:200px;overflow-y:auto;border:1px solid rgba(128,128,128,0.2);border-radius:4px;padding:4px;"></div>
                             <div class="fieldDescription">
                                 Only movies and shows in the checked libraries count. Leave every box empty to cover all of them.
-                                The <em>Moonfin Leaving Soon Scan</em> task reads plays once a night; run it from Scheduled Tasks
-                                to fill the row right away.
+                                The <em>Moonfin Leaving Soon Scan</em> task reads plays at startup and once a night; run it from
+                                Scheduled Tasks to start tracking right away. The first scan counts every title as added that day,
+                                so the first titles show up once the days without activity have passed.
                             </div>
                         </div>
                     </div>
