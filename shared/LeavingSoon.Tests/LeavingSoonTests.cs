@@ -442,11 +442,11 @@ public sealed class LeavingSoonTests : IDisposable
     [Fact]
     public void ANewScanIsOnlyUsedOnceItIsSaved()
     {
-        _library = new List<LeavingSoonTitle> { Title("a", added: Now.AddDays(-200)) };
+        _library = new List<LeavingSoonTitle> { Title("a", added: Now.AddDays(-100)) };
         var tracker = Tracker();
         tracker.Refresh(CancellationToken.None);
 
-        _library = new List<LeavingSoonTitle> { Title("a", added: Now.AddDays(-200)), Title("b", added: Now.AddDays(-200)) };
+        _library = new List<LeavingSoonTitle> { Title("a", added: Now.AddDays(-100)), Title("b", added: Now.AddDays(-100)) };
         _files.FailWrites = true;
         Assert.Throws<IOException>(() => tracker.Refresh(CancellationToken.None));
 
@@ -459,7 +459,7 @@ public sealed class LeavingSoonTests : IDisposable
     [Fact]
     public void AKeepIsOnlyUsedOnceItIsSaved()
     {
-        _library = new List<LeavingSoonTitle> { Title("a", added: Now.AddDays(-200)) };
+        _library = new List<LeavingSoonTitle> { Title("a", added: Now.AddDays(-100)) };
         var tracker = Tracker();
         tracker.Refresh(CancellationToken.None);
 
