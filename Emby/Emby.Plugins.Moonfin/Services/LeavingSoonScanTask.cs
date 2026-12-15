@@ -8,8 +8,8 @@ using MediaBrowser.Model.Tasks;
 namespace Emby.Plugins.Moonfin.Services
 {
     /// <summary>
-    /// Reads every movie's and series' newest add and play for the Leaving Soon row, once a
-    /// night, so Home loads never have to. Off until an admin turns Leaving Soon on.
+    /// Reads every movie's and series' newest add and play for the Leaving Soon row, at startup
+    /// and once a night, so Home loads never have to. Off until an admin turns Leaving Soon on.
     /// </summary>
     public class LeavingSoonScanTask : IScheduledTask
     {
@@ -48,6 +48,7 @@ namespace Emby.Plugins.Moonfin.Services
 
         public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()
         {
+            yield return new TaskTriggerInfo { Type = TaskTriggerInfo.TriggerStartup };
             yield return new TaskTriggerInfo { Type = TaskTriggerInfo.TriggerDaily, TimeOfDayTicks = TimeSpan.FromHours(4).Ticks };
         }
     }

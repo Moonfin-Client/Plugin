@@ -5,8 +5,8 @@ using Moonfin.Server.Helpers;
 namespace Moonfin.Server.Services;
 
 /// <summary>
-/// Reads every movie's and series' newest add and play for the Leaving Soon row, once a night, so
-/// Home loads never have to. Off until an admin turns Leaving Soon on.
+/// Reads every movie's and series' newest add and play for the Leaving Soon row, at startup and
+/// once a night, so Home loads never have to. Off until an admin turns Leaving Soon on.
 /// </summary>
 public class LeavingSoonScanTask : IScheduledTask
 {
@@ -42,6 +42,7 @@ public class LeavingSoonScanTask : IScheduledTask
 
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()
     {
+        yield return TaskTriggers.Startup();
         yield return TaskTriggers.Daily(TimeSpan.FromHours(4));
     }
 }
