@@ -56,6 +56,25 @@ public sealed class RommAccountTests : IDisposable
         Assert.Same(reloaded, reloaded.ForUser(Guid.NewGuid()));
     }
 
+    [Theory]
+    [InlineData("""["roms.read", "roms.user.write"]""", true)]
+    [InlineData("""["roms.read"]""", false)]
+    [InlineData(null, true)]
+    public async Task RecordsTheScopesRommGranted(string? granted, bool canStream)
+    {
+        // The approval page lets the user drop requested scopes. A link without the streaming
+        // one must ask to link again rather than fail the claim. RomM leaving the field out keeps
+        // the requested list.
+        var accounts = Source().Accounts!;
+        await accounts.StartLinkAsync(User, CancellationToken.None);
+        _romm.GrantedScopes = granted;
+        _romm.Approved = true;
+        await accounts.StatusAsync(User, CancellationToken.None);
+
+        Assert.Equal(canStream, accounts.CanStream(User));
+        Assert.Equal(canStream, Source().Accounts!.CanStream(User));
+    }
+
     [Fact]
     public async Task PollsRommNoFasterThanItAsks()
     {
@@ -223,6 +242,9 @@ public sealed class RommAccountTests : IDisposable
 
         public bool Denied { get; set; }
 
+        /// <summary>The token answer's scopes as JSON, or null to leave the field out.</summary>
+        public string? GrantedScopes { get; set; } = """["roms.read", "roms.user.write"]""";
+
         public bool Down { get; set; }
 
         public int Polls { get; private set; }
@@ -256,7 +278,9 @@ public sealed class RommAccountTests : IDisposable
                 case "/api/auth/device/token":
                     Polls++;
                     return Approved
-                        ? Json("""{ "access_token": "rmm_user", "device_id": "d1", "scopes": [] }""")
+                        ? Json(GrantedScopes == null
+                            ? """{ "access_token": "rmm_user", "device_id": "d1" }"""
+                            : $$"""{ "access_token": "rmm_user", "device_id": "d1", "scopes": {{GrantedScopes}} }""")
                         : Json($$"""{ "detail": "{{(Denied ? "access_denied" : "authorization_pending")}}" }""", HttpStatusCode.BadRequest);
                 case "/api/users/me":
                     return Json("""{ "username": "test" }""");

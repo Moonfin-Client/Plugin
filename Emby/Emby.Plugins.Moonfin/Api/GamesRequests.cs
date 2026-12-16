@@ -12,6 +12,9 @@ namespace Emby.Plugins.Moonfin.Api
     public class GetGameSystemsRequest : IReturn<object>
     {
         public string LibraryId { get; set; } = string.Empty;
+
+        /// <summary>Set by clients that play RomM streams, so RomM's stream-only platforms are listed.</summary>
+        public bool? CanStream { get; set; }
     }
 
     [Route("/Moonfin/Games/{LibraryId}/Games", "GET")]
@@ -20,6 +23,9 @@ namespace Emby.Plugins.Moonfin.Api
     {
         public string LibraryId { get; set; } = string.Empty;
         public string? System { get; set; }
+
+        /// <summary>Set by clients that play RomM streams, so RomM's stream-only platforms are listed.</summary>
+        public bool? CanStream { get; set; }
     }
 
     [Route("/Moonfin/Games/{LibraryId}/Recent", "GET")]
@@ -29,6 +35,9 @@ namespace Emby.Plugins.Moonfin.Api
         public string LibraryId { get; set; } = string.Empty;
         public string? Sort { get; set; }
         public int? Limit { get; set; }
+
+        /// <summary>Set by clients that play RomM streams, so RomM's stream-only platforms are listed.</summary>
+        public bool? CanStream { get; set; }
     }
 
     [Route("/Moonfin/Games/{LibraryId}/Games/{GameId}", "GET")]
@@ -37,6 +46,9 @@ namespace Emby.Plugins.Moonfin.Api
     {
         public string LibraryId { get; set; } = string.Empty;
         public string GameId { get; set; } = string.Empty;
+
+        /// <summary>Set by clients that play RomM streams, so RomM's stream-only platforms are listed.</summary>
+        public bool? CanStream { get; set; }
     }
 
     [Route("/Moonfin/Games/{LibraryId}/Thumb/{GameId}", "GET")]
@@ -126,6 +138,41 @@ namespace Emby.Plugins.Moonfin.Api
     [Authenticated]
     public class UnlinkRommAccountRequest : IReturn<object>
     {
+    }
+
+    [Route("/Moonfin/Games/{LibraryId}/Games/{GameId}/Stream", "POST")]
+    [Authenticated]
+    public class StartGameStreamRequest : IReturn<object>
+    {
+        public string LibraryId { get; set; } = string.Empty;
+        public string GameId { get; set; } = string.Empty;
+    }
+
+    [Route("/Moonfin/Games/{LibraryId}/Games/{GameId}/Stream/{SessionId}", "GET")]
+    [Authenticated]
+    public class GetGameStreamRequest : IReturn<object>
+    {
+        public string LibraryId { get; set; } = string.Empty;
+        public string GameId { get; set; } = string.Empty;
+        public string SessionId { get; set; } = string.Empty;
+    }
+
+    [Route("/Moonfin/Games/{LibraryId}/Games/{GameId}/Stream/{SessionId}/Heartbeat", "POST")]
+    [Authenticated]
+    public class HeartbeatGameStreamRequest : IReturn<object>
+    {
+        public string LibraryId { get; set; } = string.Empty;
+        public string GameId { get; set; } = string.Empty;
+        public string SessionId { get; set; } = string.Empty;
+    }
+
+    [Route("/Moonfin/Games/{LibraryId}/Games/{GameId}/Stream/{SessionId}", "DELETE")]
+    [Authenticated]
+    public class EndGameStreamRequest : IReturn<object>
+    {
+        public string LibraryId { get; set; } = string.Empty;
+        public string GameId { get; set; } = string.Empty;
+        public string SessionId { get; set; } = string.Empty;
     }
 
     [Route("/Moonfin/Games/Romm/Test", "POST")]

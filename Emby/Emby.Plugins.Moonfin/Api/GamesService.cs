@@ -81,7 +81,7 @@ namespace Emby.Plugins.Moonfin.Api
             var artwork = Artwork();
             if (!GamesEnabled() || artwork == null) return Json(Array.Empty<object>());
 
-            var systems = (await artwork.GetSystemsAsync(request.LibraryId, UserId(), Request.CancellationToken).ConfigureAwait(false)).ToList();
+            var systems = (await artwork.GetSystemsAsync(request.LibraryId, UserId(), Request.CancellationToken, request.CanStream == true).ConfigureAwait(false)).ToList();
 
             var artworkBySystem = await artwork
                 .GetSystemArtworkBatchAsync(request.LibraryId, systems.Select(system => system.Id), Request.CancellationToken)
@@ -95,7 +95,7 @@ namespace Emby.Plugins.Moonfin.Api
             if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var games = Games();
             if (!GamesEnabled() || games == null) return Json(Array.Empty<object>());
-            return Json(games.GetGames(request.LibraryId, request.System, UserId()));
+            return Json(games.GetGames(request.LibraryId, request.System, UserId(), request.CanStream == true));
         }
 
         public async Task<object> Get(GetRecentGamesRequest request)
@@ -109,7 +109,8 @@ namespace Emby.Plugins.Moonfin.Api
                 request.LibraryId,
                 UserId(),
                 string.Equals(request.Sort, "released", StringComparison.OrdinalIgnoreCase),
-                Math.Clamp(request.Limit ?? 16, 1, 100));
+                Math.Clamp(request.Limit ?? 16, 1, 100),
+                request.CanStream == true);
             var artworkBySystem = await artwork
                 .GetSystemArtworkBatchAsync(request.LibraryId, recent.Select(game => game.System).Distinct(StringComparer.Ordinal), Request.CancellationToken)
                 .ConfigureAwait(false);
@@ -122,7 +123,7 @@ namespace Emby.Plugins.Moonfin.Api
             if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var games = Games();
             if (!GamesEnabled() || games == null) return NotFound();
-            var game = await games.GetGameAsync(request.LibraryId, request.GameId, UserId(), Request.CancellationToken).ConfigureAwait(false);
+            var game = await games.GetGameAsync(request.LibraryId, request.GameId, UserId(), Request.CancellationToken, request.CanStream == true).ConfigureAwait(false);
             return game == null ? NotFound() : Json(game);
         }
 
@@ -680,6 +681,51 @@ namespace Emby.Plugins.Moonfin.Api
             return Json(Plugin.Instance?.Romm?.Accounts?.Unlink(userId.Value) ?? new RommAccountStatus());
         }
 
+        // Streaming a RomM game from RomM's emulator containers, as the user's own RomM account.
+        public Task<object> Post(StartGameStreamRequest request) =>
+            !CanSeeLibrary(request.LibraryId) ? Task.FromResult(NotFound()) : StreamCallAsync(request.LibraryId, request.GameId, async (streaming, userId, game, platform) =>
+                Json(await streaming.StartAsync(userId, game, platform, Request.CancellationToken).ConfigureAwait(false)));
+
+        public Task<object> Get(GetGameStreamRequest request) =>
+            !CanSeeLibrary(request.LibraryId) ? Task.FromResult(NotFound()) : StreamCallAsync(request.LibraryId, request.GameId, async (streaming, userId, game, platform) =>
+                Json(await streaming.StatusAsync(userId, platform, request.SessionId, Request.CancellationToken).ConfigureAwait(false)));
+
+        public Task<object> Post(HeartbeatGameStreamRequest request) =>
+            !CanSeeLibrary(request.LibraryId) ? Task.FromResult(NotFound()) : StreamCallAsync(request.LibraryId, request.GameId, async (streaming, userId, game, platform) =>
+                Json(await streaming.HeartbeatAsync(userId, platform, request.SessionId, Request.CancellationToken).ConfigureAwait(false)));
+
+        public Task<object> Delete(EndGameStreamRequest request) =>
+            !CanSeeLibrary(request.LibraryId) ? Task.FromResult(NotFound()) : StreamCallAsync(request.LibraryId, request.GameId, async (streaming, userId, game, platform) =>
+            {
+                await streaming.ExitAsync(userId, platform, request.SessionId, Request.CancellationToken).ConfigureAwait(false);
+                Request.Response.StatusCode = 204;
+                return null!;
+            });
+
+        private async Task<object> StreamCallAsync(
+            string libraryId,
+            string gameId,
+            Func<RommStreaming, Guid, RommGame, RommPlatform, Task<object>> call)
+        {
+            var userId = AuthHelpers.GetCurrentUserId(Request, _authContext);
+            if (userId == null) return Json(401, new { error = "User not authenticated" });
+            var root = Plugin.Instance?.Romm;
+            if (!GamesEnabled() || root?.Streaming == null || !root.Owns(libraryId) ||
+                root.ForUser(userId).FindGameAndPlatform(gameId) is not (var game, var platform))
+            {
+                return NotFound();
+            }
+
+            try
+            {
+                return await call(root.Streaming, userId.Value, game, platform).ConfigureAwait(false);
+            }
+            catch (RommStreamException e)
+            {
+                return Json(e.StatusCode, e.Body);
+            }
+        }
+
         public async Task<object> Post(TestRommRequest request)
         {
             var romm = Romm();
@@ -699,6 +745,7 @@ namespace Emby.Plugins.Moonfin.Api
                     PlatformCount = info.PlatformCount,
                     SupportedPlatformCount = info.SupportedPlatformCount,
                     SupportedRomCount = info.SupportedRomCount,
+                    StreamingPlatforms = info.StreamingPlatforms,
                 });
             }
             catch (Exception ex) when (ex is JsonException || ex is RommRequestException { StatusCode: 404 })

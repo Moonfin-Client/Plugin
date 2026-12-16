@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using Moonfin.Romm;
 using Xunit;
@@ -36,6 +39,51 @@ public class RommParserTests
         var firmware = Assert.Single(psx.Firmware);
         Assert.Equal("scph5501.bin", firmware.FileName);
         Assert.Equal(524288, firmware.SizeBytes);
+    }
+
+    [Fact]
+    public void KeepsAStreamOnlyPlatformWithoutACore()
+    {
+        using var document = JsonDocument.Parse("""
+            [ { "id": 30, "slug": "ps3", "fs_slug": "ps3", "display_name": "PlayStation 3" },
+              { "id": 31, "slug": "saturn", "fs_slug": "saturn", "display_name": "Sega Saturn" } ]
+            """);
+
+        var kept = RommParser.ParsePlatforms(
+            document.RootElement,
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ps3" });
+
+        var ps3 = Assert.Single(kept);
+        Assert.Equal("ps3", ps3.SystemId);
+        Assert.Equal(string.Empty, ps3.Core);
+        // Saturn is neither streamable here nor supported by a core, so it stays hidden.
+        Assert.Empty(RommParser.ParsePlatforms(document.RootElement));
+    }
+
+    [Fact]
+    public void KeepsAGameOnAStreamOnlyPlatform()
+    {
+        var rules = new RommFileRules(
+            isPlayableForCore: (_, _) => false,
+            isArchive: name => name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase),
+            isKnownRomExtension: _ => false,
+            keepArchiveIntact: (_, _) => false,
+            isDiscSheet: (_, _) => false,
+            repackArchive: (_, _) => false);
+        var platforms = new Dictionary<int, RommPlatform>
+        {
+            [30] = new RommPlatform { Id = 30, Slug = "ps3", SystemId = "ps3", Core = string.Empty },
+        };
+
+        using var document = JsonDocument.Parse("""
+            [ { "id": 7, "platform_id": 30, "name": "Metal Gear Solid 4",
+                "files": [ { "id": 9, "file_name": "game.zip", "file_size_bytes": 1000, "category": "game" } ] } ]
+            """);
+
+        var game = Assert.Single(RommParser.ParseRoms(document.RootElement, platforms, rules));
+
+        Assert.Equal("game.zip", game.ServedName);
+        Assert.Equal(1000, game.ServedSizeBytes);
     }
 
     [Fact]
