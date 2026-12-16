@@ -195,10 +195,13 @@
                 throw error;
             });
         },
-        updatePluginConfiguration: function (id, config) {
+        // The page reads its own fields and calls this for the ones added here.
+        readHostFields: function (config) {
             readArrFields(config);
             readGamePaths(config);
             readLogUploadField(config);
+        },
+        updatePluginConfiguration: function (id, config) {
             return send('POST', getUrl('Moonfin/Admin/Configuration'), JSON.stringify(config), 'application/json').then(function () {
                 clearDraft();
             }, function (error) {

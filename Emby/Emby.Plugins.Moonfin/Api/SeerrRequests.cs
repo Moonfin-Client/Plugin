@@ -16,6 +16,14 @@ namespace Emby.Plugins.Moonfin.Api
     [Authenticated]
     public class GetSeerrStatusRequest : IReturn<object> { }
 
+    /// <summary>Checks the address in the admin page form, so it can be tried before saving.</summary>
+    [Route("/Moonfin/Seerr/Test", "POST")]
+    [Authenticated(Roles = "Admin")]
+    public class TestSeerrRequest : IReturn<object>
+    {
+        public string? Url { get; set; }
+    }
+
     [Route("/Moonfin/Seerr/Validate", "GET")]
     [Authenticated]
     public class ValidateSeerrSessionRequest : IReturn<object> { }

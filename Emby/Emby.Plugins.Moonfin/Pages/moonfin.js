@@ -527,23 +527,41 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             }
         });
 
-        var fields = Array.prototype.slice.call(
-            view.querySelectorAll('.moonfinTabPanel .inputContainer, .moonfinTabPanel .checkboxContainer, .moonfinTabPanel .selectContainer')
-        );
+        var FIELDS = '.inputContainer, .checkboxContainer, .selectContainer';
+        // The categories come first, so a section can tell which of its own are left.
+        var groups = Array.prototype.slice.call(view.querySelectorAll('.moonfinTabPanel .moonfinCategory'))
+            .concat(Array.prototype.slice.call(view.querySelectorAll('.moonfinTabPanel .verticalSection')));
+
+        function headingOf(group) {
+            var heading = group && group.querySelector(':scope > h4, :scope > .sectionTitle');
+            return heading ? heading.textContent + ' ' : '';
+        }
 
         input.addEventListener('input', function () {
-            var query = (input.value || '').trim().toLowerCase();
-            if (!query) {
-                view.classList.remove('moonfin-searching');
-                fields.forEach(function (field) { field.classList.remove('moonfin-hidden-by-search'); });
-                return;
+            var words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+            var searching = words.length > 0;
+            function matches(text) {
+                text = text.toLowerCase();
+                return words.every(function (word) { return text.indexOf(word) !== -1; });
             }
 
-            view.classList.add('moonfin-searching');
-            fields.forEach(function (field) {
-                var text = (field.textContent || '').toLowerCase();
-                field.classList.toggle('moonfin-hidden-by-search', text.indexOf(query) === -1);
+            view.classList.toggle('moonfin-searching', searching);
+            groups.forEach(function (group) { group.classList.remove('moonfin-hidden-by-search'); });
+            // A field also answers to the heading it's under, so "seerr address" finds the address in the Seerr section.
+            view.querySelectorAll(FIELDS).forEach(function (field) {
+                var text = headingOf(field.closest('.moonfinCategory')) + headingOf(field.closest('.verticalSection')) + field.textContent;
+                field.classList.toggle('moonfin-hidden-by-search', !matches(text));
             });
+            groups.forEach(function (group) {
+                var fields = Array.prototype.slice.call(group.querySelectorAll(FIELDS));
+                var left = matches(headingOf(group)) || (fields.length
+                    ? fields.some(function (field) { return !field.closest('.moonfin-hidden-by-search'); })
+                    : matches(group.textContent));
+                group.classList.toggle('moonfin-hidden-by-search', !left);
+            });
+            // A section can be hidden for other reasons too, and then it isn't a match.
+            var shown = groups.some(function (group) { return group.getClientRects().length > 0; });
+            view.querySelector('#MoonfinSearchEmpty').textContent = searching && !shown ? 'No settings match.' : '';
         });
     }
 
@@ -639,6 +657,27 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         });
     }
 
+    // Leaves only what holds a set value, across every subtab at once. It isn't redone while the admin is
+    // editing, so clearing a setting doesn't make it vanish from under them.
+    function applyOnlySet(view) {
+        var panel = view.querySelector('.moonfinTabPanel[data-tab="defaults"]');
+        var only = view.querySelector('#DefaultsOnlySet').checked;
+        panel.classList.toggle('is-only-set', only);
+        var set = [];
+        (only ? setFieldIds(defaultsState.profiles[defaultsState.active]) : []).forEach(function (id) {
+            // These two settings spread over several fields, so only the ones holding a value count.
+            var parts = id === 'DefaultSegmentActionIntro' ? SEGMENT_TYPES.map(segmentActionSelector).join(', ')
+                : id === 'DefaultHomeRowImageTypes' ? '#DefaultHomeRowImageTypes select' : '';
+            var fields = Array.prototype.slice.call(view.querySelectorAll(parts || '#' + id));
+            set = set.concat(parts ? fields.filter(function (field) { return field.value; }) : fields);
+        });
+        panel.querySelectorAll('.defaultsSubtabPanel > *, .moonfinCategoryBody > *, .moonfinCategoryBody .inputContainer, .moonfinCategoryBody .checkboxContainer, .moonfinCategoryBody .selectContainer').forEach(function (block) {
+            var holds = set.some(function (el) { return block.contains(el); });
+            block.classList.toggle('moonfin-hidden-by-filter', only && !holds);
+        });
+        view.querySelector('#DefaultsNothingSet').textContent = only && !set.length ? 'Nothing is set here yet.' : '';
+    }
+
     // ── Pickers ─────────────────────────────────────────────────────────────
 
     var librariesRequest = null;
@@ -679,11 +718,27 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Couldn\'t load the libraries. What was saved here stays as it is.</div>';
     }
 
-    // A picker with no rows never loaded, so what was saved stays.
-    function pickedLibraryIds(view, checkboxClass, saved) {
-        var rows = Array.prototype.slice.call(view.querySelectorAll('.' + checkboxClass));
-        if (!rows.length) return saved;
-        return rows.filter(function (cb) { return cb.checked; }).map(function (cb) { return cb.getAttribute('data-id'); });
+    // Empties a picker while its rows load. It only counts as edited once the admin changes something in it.
+    function startPicker(view, selector) {
+        var picker = view.querySelector(selector);
+        if (!picker) return null;
+        if (!picker.dataset.edited) {
+            var edited = function () { picker.dataset.edited = 'true'; };
+            picker.addEventListener('input', edited);
+            picker.addEventListener('change', edited);
+        }
+        picker.dataset.edited = 'false';
+        picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Loading...</div>';
+        return picker;
+    }
+
+    // An untouched picker keeps what was saved, since it may still be loading or not list all of it.
+    function pickedIn(view, selector, saved) {
+        var picker = view.querySelector(selector);
+        if (!picker || picker.dataset.edited !== 'true') return saved;
+        return Array.prototype.map.call(picker.querySelectorAll('input:checked'), function (cb) {
+            return cb.dataset.id || cb.dataset.value;
+        }).filter(Boolean);
     }
 
     function loadGameLibraryPicker(view, selectedIds) {
@@ -707,44 +762,66 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         }).catch(function () {});
     }
 
-    function initRommTest(view) {
-        var button = view.querySelector('#GamesRommTestBtn');
-        if (!button || button.dataset.wired === '1') return;
-        button.dataset.wired = '1';
+    // Has the server try what's typed in, and writes how it went next to the button.
+    function bindTest(view, buttonId, statusId, path, readBody, describe) {
+        var button = view.querySelector(buttonId);
         button.addEventListener('click', function () {
-            var statusEl = view.querySelector('#GamesRommStatus');
-            var serverUrl = ApiClient.serverAddress ? ApiClient.serverAddress() : '';
-            var headers = moonfinAuthHeaders();
-            headers['Content-Type'] = 'application/json';
+            var statusEl = view.querySelector(statusId);
             statusEl.textContent = 'Checking...';
             button.disabled = true;
-            fetch(serverUrl + '/Moonfin/Games/Romm/Test', {
+            fetch(ApiClient.serverAddress() + path, {
                 method: 'POST',
-                headers: headers,
-                body: JSON.stringify({
-                    url: view.querySelector('#GamesRommUrl').value.trim(),
-                    token: view.querySelector('#GamesRommToken').value.trim()
-                })
+                headers: moonfinAuthHeaders(),
+                body: JSON.stringify(readBody())
             })
-                .then(function (r) { return r.json(); })
+                .then(parseJsonResponse)
                 .then(function (result) {
-                    if (!result.ok) {
-                        statusEl.textContent = result.error || 'The test failed.';
-                        return;
-                    }
-                    statusEl.textContent = 'Connected to RomM' + (result.version ? ' ' + result.version : '') + '. ' +
-                        result.supportedPlatformCount + ' of its ' + result.platformCount + ' platforms play in Moonfin, with ' +
-                        result.supportedRomCount + ' games between them.';
+                    statusEl.textContent = result.ok === false ? result.error || 'The test failed.' : describe(result);
                 })
-                .catch(function () { statusEl.textContent = 'The test failed.'; })
+                .catch(function (error) {
+                    statusEl.textContent = 'The test failed. ' + (error && error.message ? error.message : '');
+                })
                 .finally(function () { button.disabled = false; });
         });
     }
 
+    function describePushTest(result) {
+        if (!result.pushEnabled) return 'Push is off, because the relay is switched off and there\'s no service account.';
+        var devices = result.devices || [];
+        if (!devices.length) return 'You have no phone to send it to yet. Sign in to Moonfin on one, allow notifications there and try again.';
+        var failed = devices.filter(function (device) { return !device.ok; });
+        return 'Sent to ' + (devices.length - failed.length) + ' of your ' + plural(devices.length, 'device') + '.' + failed.map(function (device) {
+            return ' ' + device.platform + ': ' + (device.dead ? 'this device no longer takes push, so it was removed.' : device.error || 'failed.');
+        }).join('');
+    }
+
+    function initConnectionTests(view) {
+        bindTest(view, '#SeerrTestBtn', '#SeerrTestStatus', '/Moonfin/Seerr/Test', function () {
+            return { url: view.querySelector('#SeerrUrl').value.trim() };
+        }, function (result) {
+            return 'Connected to Seerr' + (result.version ? ' ' + result.version : '') + '.';
+        });
+        bindTest(view, '#TmdbTestBtn', '#TmdbTestStatus', '/Moonfin/Tmdb/Test', function () {
+            return { key: view.querySelector('#TmdbApiKey').value.trim() };
+        }, function () {
+            return 'TMDB accepts this key.';
+        });
+        bindTest(view, '#PushTestBtn', '#PushTestStatus', '/Moonfin/Notifications/Test', function () { return {}; }, describePushTest);
+        bindTest(view, '#GamesRommTestBtn', '#GamesRommStatus', '/Moonfin/Games/Romm/Test', function () {
+            return {
+                url: view.querySelector('#GamesRommUrl').value.trim(),
+                token: view.querySelector('#GamesRommToken').value.trim()
+            };
+        }, function (result) {
+            return 'Connected to RomM' + (result.version ? ' ' + result.version : '') + '. ' +
+                result.supportedPlatformCount + ' of its ' + result.platformCount + ' platforms play in Moonfin, with ' +
+                result.supportedRomCount + ' games between them.';
+        });
+    }
+
     function loadLibraryPicker(view, pickerSelector, checkboxClass, selectedIds) {
-        var picker = view.querySelector(pickerSelector);
+        var picker = startPicker(view, pickerSelector);
         if (!picker) return;
-        picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Loading...</div>';
         loadLibraries().then(function (libraries) {
             var items = withSavedLibraries(libraries, libraries, selectedIds);
             if (items.length === 0) {
@@ -767,9 +844,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     }
 
     function loadAdminCollectionPicker(view, selectedIds) {
-        var picker = view.querySelector('#DefaultCollectionPicker');
+        var picker = startPicker(view, '#DefaultCollectionPicker');
         if (!picker) return;
-        picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Loading...</div>';
         // A profile switch can refill the form before this answers, and its rows would belong to the old profile.
         var generation = defaultsState.generation;
         var userId = ApiClient.getCurrentUserId();
@@ -806,7 +882,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     '<div style="font-size:0.78em;color:rgba(128,128,128,0.4);">' + typeBadge + '</div></div></label>';
             }
             picker.innerHTML = html;
-            defaultsPickerLoaded(view);
         });
     }
 
@@ -895,7 +970,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
     // Every row the admin can see, the picked ones first, so a long library still opens on the pick.
     function loadKidsPicker(view, p, selectedIds) {
-        var list = view.querySelector('#' + p.id + 'Ids');
+        var list = startPicker(view, '#' + p.id + 'Ids');
         var search = view.querySelector('#' + p.id + 'Search');
         if (!list) return;
         if (search.dataset.bound !== 'true') {
@@ -911,7 +986,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 filterKidsPicker(view, p);
             });
         }
-        list.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Loading...</div>';
         filterKidsPicker(view, p);
         var generation = defaultsState.generation;
         p.fetch().catch(function () { return []; }).then(function (rows) {
@@ -936,14 +1010,13 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                         '<div style="font-size:0.78em;color:rgba(128,128,128,0.8);">' + esc(row.meta) + '</div></div></label>';
                 }).join('');
             filterKidsPicker(view, p);
-            defaultsPickerLoaded(view);
         });
     }
 
     // Every user but the child being edited, with a title the child knows them by. Typing a title picks the row.
     function loadKidsGrownUps(view, picked) {
-        var picker = view.querySelector('#DefaultKidsModeGrownUps');
-        if (!picker || !ApiClient.getUsers) return;
+        var picker = ApiClient.getUsers && startPicker(view, '#DefaultKidsModeGrownUps');
+        if (!picker) return;
         if (picker.dataset.bound !== 'true') {
             picker.dataset.bound = 'true';
             picker.addEventListener('input', function (e) {
@@ -951,7 +1024,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 if (row && e.target.value.trim()) row.querySelector('.adminKidsGrownUpCb').checked = true;
             });
         }
-        picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Loading...</div>';
         var generation = defaultsState.generation;
         var child = defaultsState.user && defaultsState.user.id;
         ApiClient.getUsers().then(function (users) {
@@ -969,14 +1041,12 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     '<input type="text" class="homeCustomListInput kidsGrownUpTitle" list="KidsGrownUpTitles" maxlength="40" placeholder="Title, like Mom" aria-label="Title for ' + esc(user.Name || 'User') + '" value="' + esc(mine ? mine.title : '') + '" style="width:12em;">' +
                     '</div>';
             }).join('');
-            defaultsPickerLoaded(view);
         });
     }
 
     function loadAdminLibraryPicker(view, selectedIds) {
-        var picker = view.querySelector('#DefaultLibraryPicker');
+        var picker = startPicker(view, '#DefaultLibraryPicker');
         if (!picker) return;
-        picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Loading...</div>';
         var generation = defaultsState.generation;
         loadLibraries().then(function (libraries) {
             if (generation !== defaultsState.generation) return;
@@ -999,16 +1069,14 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     '<div style="font-size:0.75em;color:rgba(128,128,128,0.4);">' + esc(typeLabel) + '</div></div></label>';
             }
             picker.innerHTML = html;
-            defaultsPickerLoaded(view);
         }).catch(function () {
             if (generation === defaultsState.generation) showLibrariesFailed(picker);
         });
     }
 
     function loadAdminGenrePicker(view, selectedIds) {
-        var picker = view.querySelector('#DefaultGenrePicker');
+        var picker = startPicker(view, '#DefaultGenrePicker');
         if (!picker) return;
-        picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Loading...</div>';
         var generation = defaultsState.generation;
         var serverUrl = ApiClient.serverAddress ? ApiClient.serverAddress() : '';
         fetch(serverUrl + '/Moonfin/Genres', { method: 'GET', headers: moonfinAuthHeaders() })
@@ -1032,7 +1100,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                         '<div style="flex:1;min-width:0;"><div style="font-size:0.9em;color:rgba(128,128,128,0.9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(gName) + '</div></div></label>';
                 }
                 picker.innerHTML = html;
-                defaultsPickerLoaded(view);
             })
             .catch(function () {
                 picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Failed to load genres.</div>';
@@ -1052,9 +1119,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     }
 
     function loadMediaLibraryPicker(view, pickerSelector, checkboxClass, selectedIds) {
-        var picker = view.querySelector(pickerSelector);
+        var picker = startPicker(view, pickerSelector);
         if (!picker) return;
-        picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Loading...</div>';
         var generation = defaultsState.generation;
         loadLibraries().then(function (libraries) {
             if (generation !== defaultsState.generation) return;
@@ -1069,16 +1135,14 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             renderScreensaverPickerRows(picker, checkboxClass, items.map(function (item) {
                 return { value: item.Id, label: item.Name || 'Untitled' };
             }), selectedIds);
-            defaultsPickerLoaded(view);
         }).catch(function () {
             if (generation === defaultsState.generation) showLibrariesFailed(picker);
         });
     }
 
     function loadScreensaverCollectionPicker(view, selectedIds) {
-        var picker = view.querySelector('#DefaultScreensaverCollectionPicker');
+        var picker = startPicker(view, '#DefaultScreensaverCollectionPicker');
         if (!picker) return;
-        picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Loading...</div>';
         var generation = defaultsState.generation;
         var userId = ApiClient.getCurrentUserId();
         ApiClient.getItems(userId, {
@@ -1098,14 +1162,12 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             renderScreensaverPickerRows(picker, 'screensaverCollectionCb', items.map(function (item) {
                 return { value: item.Id, label: item.Name || 'Untitled' };
             }), selectedIds);
-            defaultsPickerLoaded(view);
         });
     }
 
     function loadScreensaverGenrePicker(view, selectedNames) {
-        var picker = view.querySelector('#DefaultScreensaverGenrePicker');
+        var picker = startPicker(view, '#DefaultScreensaverGenrePicker');
         if (!picker) return;
-        picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Loading...</div>';
         var generation = defaultsState.generation;
         var serverUrl = ApiClient.serverAddress ? ApiClient.serverAddress() : '';
         fetch(serverUrl + '/Moonfin/Genres', { method: 'GET', headers: moonfinAuthHeaders() })
@@ -1122,11 +1184,125 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     var gName = g.name || g.Name || '';
                     return { value: gName, label: gName };
                 }), selectedNames);
-                defaultsPickerLoaded(view);
             })
             .catch(function () {
                 picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Failed to load genres.</div>';
             });
+    }
+
+    var DRAG_GRIP = '<span class="moonfinGrip" title="Drag to move" aria-hidden="true"><svg viewBox="0 0 10 16" width="10" height="16" fill="currentColor">'
+        + [2, 8].map(function (x) {
+            return [3, 8, 13].map(function (y) { return '<circle cx="' + x + '" cy="' + y + '" r="1.5"/>'; }).join('');
+        }).join('') + '</svg></span>';
+    var ROW_ARROWS = '<button type="button" class="homeLayoutIconButton" data-dir="up" title="Move up" aria-label="Move up">&#x2191;</button>'
+        + '<button type="button" class="homeLayoutIconButton" data-dir="down" title="Move down" aria-label="Move down">&#x2193;</button>';
+
+    // Scrolls whatever holds the list while a row is dragged near its top or bottom edge.
+    function scrollNearEdge(list, y) {
+        for (var box = list; box; box = box.parentElement) {
+            var isPage = box === document.scrollingElement;
+            if (box.scrollHeight <= box.clientHeight || !(isPage || /auto|scroll/.test(getComputedStyle(box).overflowY))) continue;
+            var rect = box.getBoundingClientRect();
+            var top = isPage ? 0 : Math.max(rect.top, 0);
+            var bottom = isPage ? window.innerHeight : Math.min(rect.bottom, window.innerHeight);
+            var edge = Math.min(80, (bottom - top) / 4);
+            var past = y < top + edge ? y - top - edge : y > bottom - edge ? y - bottom + edge : 0;
+            var before = box.scrollTop;
+            box.scrollTop += Math.max(-16, Math.min(16, past / 4));
+            if (box.scrollTop !== before) return;
+        }
+    }
+
+    // Lets a list's .moonfinOrderRow rows be dragged by their grip or moved with their arrows.
+    // onMove gets the row's old and new place, for lists that draw themselves from an array.
+    function bindRowOrder(list, onMove) {
+        if (list.dataset.orderBound) return;
+        list.dataset.orderBound = 'true';
+
+        function rows() {
+            return Array.prototype.slice.call(list.querySelectorAll('.moonfinOrderRow'));
+        }
+
+        function moved(from, to) {
+            if (onMove) onMove(from, to);
+            list.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+
+        list.addEventListener('click', function (e) {
+            var button = e.target.closest('[data-dir]');
+            if (!button) return;
+            var all = rows();
+            var row = button.closest('.moonfinOrderRow');
+            var from = all.indexOf(row);
+            var to = button.dataset.dir === 'up' ? from - 1 : from + 1;
+            if (!all[to]) return;
+            list.insertBefore(row, to < from ? all[to] : all[to].nextSibling);
+            moved(from, to);
+            rows()[to].querySelector('[data-dir="' + button.dataset.dir + '"]').focus();
+        });
+
+        list.addEventListener('pointerdown', function (e) {
+            var grip = e.target.closest('.moonfinGrip');
+            if (!grip || e.button || list.querySelector('.is-dragging')) return;
+            e.preventDefault();
+            var row = grip.closest('.moonfinOrderRow');
+            var from = rows().indexOf(row);
+            var after = row.nextSibling;
+            var y = e.clientY;
+            var grabbedAt = y - row.getBoundingClientRect().top;
+            var canceled = false;
+            var frame;
+
+            // The other rows move around the dragged one, which has to stay in the page to keep the pointer.
+            function follow() {
+                if (!row.isConnected) return;
+                frame = requestAnimationFrame(follow);
+                scrollNearEdge(list, y);
+                row.style.transform = '';
+                var all = rows();
+                var at = all.indexOf(row);
+                function middle(other) {
+                    var rect = other.getBoundingClientRect();
+                    return rect.top + rect.height / 2;
+                }
+                for (var up = at - 1; up >= 0 && y < middle(all[up]); up--) list.insertBefore(all[up], row.nextSibling);
+                for (var down = at + 1; down < all.length && y > middle(all[down]); down++) list.insertBefore(all[down], row);
+                all = rows();
+                var slot = row.getBoundingClientRect();
+                var highest = all[0].getBoundingClientRect().top - slot.top;
+                var lowest = all[all.length - 1].getBoundingClientRect().bottom - slot.bottom;
+                row.style.transform = 'translateY(' + Math.max(highest, Math.min(lowest, y - grabbedAt - slot.top)) + 'px)';
+            }
+
+            grip.setPointerCapture(e.pointerId);
+            grip.onpointermove = function (move) { y = move.clientY; };
+            grip.onpointercancel = function () { canceled = true; };
+            grip.onlostpointercapture = function () {
+                cancelAnimationFrame(frame);
+                row.classList.remove('is-dragging');
+                row.style.transform = '';
+                if (canceled) list.insertBefore(row, after);
+                var to = rows().indexOf(row);
+                if (to !== from) moved(from, to);
+            };
+            row.classList.add('is-dragging');
+            follow();
+        });
+    }
+
+    // Adds a row with a checkbox to a list of choices. One that can't be hidden gets a check mark instead.
+    function addChoiceRow(list, className, item, fixedOrder) {
+        var row = document.createElement('div');
+        row.className = className + (fixedOrder ? '' : ' moonfinOrderRow');
+        row.dataset.id = item.id;
+        row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:4px;margin-bottom:2px;background:rgba(128,128,128,0.03);';
+        row.innerHTML = (fixedOrder ? '' : DRAG_GRIP)
+            + (item.hideable === false
+                ? '<span title="Always shown" style="width:16px;height:16px;flex-shrink:0;text-align:center;color:rgba(128,128,128,0.35);">&#x2713;</span>'
+                : '<input type="checkbox"' + (item.checked ? ' checked' : '') + ' style="accent-color:#00a4dc;width:16px;height:16px;flex-shrink:0;">')
+            + '<span style="flex:1;font-size:0.9em;color:rgba(128,128,128,0.9);">' + esc(item.label) + '</span>'
+            + (fixedOrder ? '' : ROW_ARROWS);
+        list.appendChild(row);
     }
 
     function loadRatingSourcesPicker(view, selectedIds, listSelector) {
@@ -1145,32 +1321,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             if (!selectedSet[src.id]) ordered.push({ id: src.id, label: src.label, checked: false });
         });
         container.innerHTML = '';
-        ordered.forEach(function (item) {
-            var row = document.createElement('div');
-            row.className = 'mdblistRatingItem';
-            row.dataset.id = item.id;
-            row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:4px;margin-bottom:2px;background:rgba(128,128,128,0.03);';
-            row.innerHTML =
-                '<input type="checkbox"' + (item.checked ? ' checked' : '') + ' style="accent-color:#00a4dc;width:16px;height:16px;flex-shrink:0;">' +
-                '<span style="flex:1;font-size:0.9em;color:rgba(128,128,128,0.9);">' + esc(item.label) + '</span>' +
-                '<button type="button" class="ratingMoveBtn" data-dir="up" style="background:none;border:1px solid rgba(128,128,128,0.2);border-radius:3px;color:rgba(128,128,128,0.7);padding:1px 6px;cursor:pointer;font-size:0.85em;">&#x2191;</button>' +
-                '<button type="button" class="ratingMoveBtn" data-dir="down" style="background:none;border:1px solid rgba(128,128,128,0.2);border-radius:3px;color:rgba(128,128,128,0.7);padding:1px 6px;cursor:pointer;font-size:0.85em;">&#x2193;</button>';
-            container.appendChild(row);
-        });
-        if (!container.dataset.hasListener) {
-            container.dataset.hasListener = 'true';
-            container.addEventListener('click', function (e) {
-                var btn = e.target.closest('.ratingMoveBtn');
-                if (!btn) return;
-                var row = btn.closest('.mdblistRatingItem');
-                if (!row) return;
-                if (btn.dataset.dir === 'up' && row.previousElementSibling) {
-                    container.insertBefore(row, row.previousElementSibling);
-                } else if (btn.dataset.dir === 'down' && row.nextElementSibling) {
-                    container.insertBefore(row.nextElementSibling, row);
-                }
-            });
-        }
+        ordered.forEach(function (item) { addChoiceRow(container, 'mdblistRatingItem', item); });
+        bindRowOrder(container);
     }
 
     function getRatingSourcesValue(view, listSelector) {
@@ -1389,55 +1541,23 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             '<button type="button" class="detailButtonClearBtn" style="background:none;border:1px solid rgba(128,128,128,0.2);border-radius:3px;color:rgba(128,128,128,0.7);padding:2px 8px;cursor:pointer;font-size:0.85em;">Clear</button>';
         container.appendChild(bar);
 
-        ordered.forEach(function (item) {
-            var row = document.createElement('div');
-            row.className = 'detailButtonItem';
-            row.dataset.id = item.id;
-            row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:4px;margin-bottom:2px;background:rgba(128,128,128,0.03);';
-            row.innerHTML =
-                (item.hideable
-                    ? '<input type="checkbox"' + (item.checked ? ' checked' : '') + ' style="accent-color:#00a4dc;width:16px;height:16px;flex-shrink:0;">'
-                    : '<span title="Always shown" style="width:16px;height:16px;flex-shrink:0;text-align:center;color:rgba(128,128,128,0.35);">&#x2713;</span>') +
-                '<span style="flex:1;font-size:0.9em;color:rgba(128,128,128,0.9);">' + esc(item.label) + '</span>' +
-                (fixedOrder ? '' :
-                    '<button type="button" class="detailButtonMoveBtn" data-dir="up" style="background:none;border:1px solid rgba(128,128,128,0.2);border-radius:3px;color:rgba(128,128,128,0.7);padding:1px 6px;cursor:pointer;font-size:0.85em;">&#x2191;</button>' +
-                    '<button type="button" class="detailButtonMoveBtn" data-dir="down" style="background:none;border:1px solid rgba(128,128,128,0.2);border-radius:3px;color:rgba(128,128,128,0.7);padding:1px 6px;cursor:pointer;font-size:0.85em;">&#x2193;</button>');
-            container.appendChild(row);
-        });
+        ordered.forEach(function (item) { addChoiceRow(container, 'detailButtonItem', item, fixedOrder); });
 
         setButtonPickerConfigured(container, isConfigured);
 
         if (!container.dataset.hasListener) {
             container.dataset.hasListener = 'true';
             container.addEventListener('click', function (e) {
-                if (e.target.closest('.detailButtonClearBtn')) {
-                    // Back to not set, so the push stops carrying a layout at all.
-                    loadButtonPicker(view, selector, buttons, null, null, fixedOrder);
-                    container.dataset.edited = 'true';
-                    return;
-                }
-
-                var btn = e.target.closest('.detailButtonMoveBtn');
-                if (!btn) return;
-                var row = btn.closest('.detailButtonItem');
-                if (!row) return;
-                if (btn.dataset.dir === 'up' && row.previousElementSibling
-                    && row.previousElementSibling.classList.contains('detailButtonItem')) {
-                    container.insertBefore(row, row.previousElementSibling);
-                    setButtonPickerConfigured(container, true);
-                    container.dataset.edited = 'true';
-                } else if (btn.dataset.dir === 'down' && row.nextElementSibling) {
-                    container.insertBefore(row.nextElementSibling, row);
-                    setButtonPickerConfigured(container, true);
-                    container.dataset.edited = 'true';
-                }
+                if (!e.target.closest('.detailButtonClearBtn')) return;
+                // Back to not set, so the push stops carrying a layout at all.
+                loadButtonPicker(view, selector, buttons, null, null, fixedOrder);
+                container.dataset.edited = 'true';
             });
 
-            container.addEventListener('change', function (e) {
-                if (e.target && e.target.type === 'checkbox') {
-                    setButtonPickerConfigured(container, true);
-                    container.dataset.edited = 'true';
-                }
+            bindRowOrder(container);
+            container.addEventListener('change', function () {
+                setButtonPickerConfigured(container, true);
+                container.dataset.edited = 'true';
             });
         }
     }
@@ -1687,33 +1807,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         });
 
         container.innerHTML = '';
-        ordered.forEach(function (item) {
-            var row = document.createElement('div');
-            row.className = 'seerrDiscoveryItem';
-            row.dataset.id = item.id;
-            row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:4px;margin-bottom:2px;background:rgba(128,128,128,0.03);';
-            row.innerHTML =
-                '<input type="checkbox"' + (item.checked ? ' checked' : '') + ' style="accent-color:#00a4dc;width:16px;height:16px;flex-shrink:0;">' +
-                '<span style="flex:1;font-size:0.9em;color:rgba(128,128,128,0.9);">' + esc(item.label) + '</span>' +
-                '<button type="button" class="seerrMoveBtn" data-dir="up" style="background:none;border:1px solid rgba(128,128,128,0.2);border-radius:3px;color:rgba(128,128,128,0.7);padding:1px 6px;cursor:pointer;font-size:0.85em;">&#x2191;</button>' +
-                '<button type="button" class="seerrMoveBtn" data-dir="down" style="background:none;border:1px solid rgba(128,128,128,0.2);border-radius:3px;color:rgba(128,128,128,0.7);padding:1px 6px;cursor:pointer;font-size:0.85em;">&#x2193;</button>';
-            container.appendChild(row);
-        });
+        ordered.forEach(function (item) { addChoiceRow(container, 'seerrDiscoveryItem', item); });
 
-        if (!container.dataset.hasListener) {
-            container.dataset.hasListener = 'true';
-            container.addEventListener('click', function (e) {
-                var btn = e.target.closest('.seerrMoveBtn');
-                if (!btn) return;
-                var row = btn.closest('.seerrDiscoveryItem');
-                if (!row) return;
-                if (btn.dataset.dir === 'up' && row.previousElementSibling) {
-                    container.insertBefore(row, row.previousElementSibling);
-                } else if (btn.dataset.dir === 'down' && row.nextElementSibling) {
-                    container.insertBefore(row.nextElementSibling, row);
-                }
-            });
-        }
+        bindRowOrder(container);
     }
 
     // Clients carry Seerr rows as seerrRows.rowOrder, which lists the visible rows in
@@ -1853,16 +1949,15 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     // A genre, collection or playlist row only shows for the user when its category
     // is on, so adding one here switches the category on.
     var HOME_LAYOUT_ROW_TOGGLES = {
-        collections: { setting: 'displayCollectionsRows', select: '#DefaultDisplayCollectionsRows' },
-        playlists: { setting: 'displayPlaylistsRows', select: '#DefaultDisplayPlaylistsRows' },
-        genres: { setting: 'displayGenresRows', select: '#DefaultDisplayGenresRows' }
+        collections: '#DefaultDisplayCollectionsRows',
+        playlists: '#DefaultDisplayPlaylistsRows',
+        genres: '#DefaultDisplayGenresRows'
     };
 
     function getHomeLayoutState(view) {
         if (!view.__moonfinHomeLayout) {
             view.__moonfinHomeLayout = {
                 sections: [],
-                pluginSourcesAtLoad: {},
                 selectedIndex: null,
                 activeTab: 'builtin',
                 search: '',
@@ -2068,6 +2163,11 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         var keys = currentHomeLayoutKeys(state);
         if (keys[candidateKey(candidate)]) return;
         var section = cloneHomeSection(candidate.section);
+        var toggle = HOME_LAYOUT_ROW_TOGGLES[section.pluginSource];
+        if (toggle) {
+            setNullableBoolSelect(view, toggle, true);
+            applyFieldDependencies(view);
+        }
         var insertIndex = getHomeLayoutInsertIndex(state);
         state.sections.splice(insertIndex, 0, section);
         state.selectedIndex = insertIndex;
@@ -2094,14 +2194,10 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         renderHomeSectionsEditor(view);
     }
 
-    function moveHomeLayoutSection(view, index, direction) {
+    function moveHomeLayoutSection(view, from, to) {
         var state = getHomeLayoutState(view);
-        var target = index + direction;
-        if (index < 0 || target < 0 || index >= state.sections.length || target >= state.sections.length) return;
-        var section = state.sections[index];
-        state.sections[index] = state.sections[target];
-        state.sections[target] = section;
-        state.selectedIndex = target;
+        state.sections.splice(to, 0, state.sections.splice(from, 1)[0]);
+        state.selectedIndex = to;
         renumberHomeLayoutSections(state);
         renderHomeSectionsEditor(view);
     }
@@ -2135,18 +2231,17 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         state.sections.forEach(function (section, index) {
             var editable = isCustomListSection(section);
             var row = document.createElement('div');
-            row.className = 'homeLayoutRow' +
+            row.className = 'homeLayoutRow moonfinOrderRow' +
                 (editable ? ' has-edit' : '') +
                 (state.selectedIndex === index ? ' is-selected' : '');
             row.dataset.index = String(index);
-            row.innerHTML =
+            row.innerHTML = DRAG_GRIP +
                 '<div class="homeLayoutRowText">' +
                 '<div class="homeLayoutRowTitle">' + esc(homeSectionLabel(section)) + '</div>' +
                 '<span class="homeLayoutBadge ' + homeSectionBadgeClass(section) + '">' + esc(homeSectionMeta(section)) + '</span>' +
                 '</div>' +
                 (editable ? '<button type="button" class="homeLayoutIconButton" data-action="edit" title="Edit">&#x270E;</button>' : '') +
-                '<button type="button" class="homeLayoutIconButton" data-action="up" title="Move up"' + (index === 0 ? ' disabled' : '') + '>&#x2191;</button>' +
-                '<button type="button" class="homeLayoutIconButton" data-action="down" title="Move down"' + (index === state.sections.length - 1 ? ' disabled' : '') + '>&#x2193;</button>' +
+                ROW_ARROWS +
                 '<button type="button" class="homeLayoutIconButton" data-action="remove" title="Remove">&#x2715;</button>';
             container.appendChild(row);
         });
@@ -2227,11 +2322,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         var state = getHomeLayoutState(view);
         initializeHomeLayoutAvailableRows(state);
         state.sections = normalizeHomeSections(savedSections, legacyOrder);
-        // Rows that were already there don't count, or every save would switch it back on.
-        state.pluginSourcesAtLoad = {};
-        state.sections.forEach(function (section) {
-            if (section.pluginSource) state.pluginSourcesAtLoad[section.pluginSource] = true;
-        });
         state.selectedIndex = state.sections.length > 0 ? state.sections.length - 1 : null;
         renumberHomeLayoutSections(state);
         bindHomeLayoutEditorEvents(view);
@@ -2249,9 +2339,10 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         var search = view.querySelector('#DefaultHomeAvailableSearch');
         if (layout && !layout.dataset.bound) {
             layout.dataset.bound = 'true';
+            bindRowOrder(layout, function (from, to) { moveHomeLayoutSection(view, from, to); });
             layout.addEventListener('click', function (event) {
                 var row = event.target.closest('.homeLayoutRow');
-                if (!row) return;
+                if (!row || event.target.closest('[data-dir], .moonfinGrip')) return;
                 var index = parseInt(row.dataset.index, 10);
                 var actionButton = event.target.closest('[data-action]');
                 if (isNaN(index)) return;
@@ -2262,8 +2353,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 }
                 var action = actionButton.dataset.action;
                 if (action === 'edit') editCustomListSection(view, index);
-                if (action === 'up') moveHomeLayoutSection(view, index, -1);
-                if (action === 'down') moveHomeLayoutSection(view, index, 1);
                 if (action === 'remove') removeHomeLayoutSection(view, index);
             });
         }
@@ -3103,12 +3192,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
     // The wording editor is built from the server's own list, so new kinds of notification show up
     // here without a page change.
-    var notificationTemplatesLoaded = false;
-
     function loadNotificationTemplates(view, saved) {
-        var host = view.querySelector('#NotificationTemplateEditor');
+        var host = startPicker(view, '#NotificationTemplateEditor');
         if (!host) return;
-        notificationTemplatesLoaded = false;
         ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('Moonfin/Notifications/Templates'), dataType: 'json' }).then(function (templates) {
             host.innerHTML = '';
             (templates || []).forEach(function (t) {
@@ -3138,16 +3224,14 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 block.appendChild(help);
                 host.appendChild(block);
             });
-            notificationTemplatesLoaded = true;
         }, function () {
             host.innerHTML = '<div class="fieldDescription">Couldn\'t load the notification list. Reload the page to try again.</div>';
         });
     }
 
-    // Only non-blank overrides are kept. When the editor never loaded, the saved wording goes back
-    // untouched rather than being wiped.
+    // Only non-blank overrides are kept.
     function readNotificationTemplates(view, saved) {
-        if (!notificationTemplatesLoaded) return saved;
+        if (view.querySelector('#NotificationTemplateEditor').dataset.edited !== 'true') return saved;
         var result = [];
         Array.prototype.forEach.call(view.querySelectorAll('#NotificationTemplateEditor [data-template-key]'), function (block) {
             var title = block.querySelector('.moonfinTemplateTitle').value.trim();
@@ -3194,6 +3278,80 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             btn.disabled = false;
         });
     }
+
+    // The settings as last loaded or saved, the way the form reads them. Null until they've loaded.
+    var savedForm = null;
+    // The page while it's open, since the dashboard can keep it around after.
+    var openView = null;
+
+    // Counts fields rather than settings, since some fields hold more than one.
+    function countUnsaved(view) {
+        if (!savedForm) return 0;
+        var changed = {};
+        var now = readForm(view, savedForm);
+        function differs(a, b) {
+            return canonicalJson(isSetDefault(a) ? a : null) !== canonicalJson(isSetDefault(b) ? b : null);
+        }
+        Object.keys(now).forEach(function (key) {
+            if (key !== 'DefaultUserSettings' && key !== 'DefaultDeviceSettings' && differs(savedForm[key], now[key])) changed[key] = true;
+        });
+        function profilesOf(form) {
+            return Object.assign({ global: form.DefaultUserSettings }, form.DefaultDeviceSettings);
+        }
+        var before = profilesOf(savedForm);
+        var after = profilesOf(now);
+        function onDevice(profiles, name, key) {
+            var own = (profiles[name] || {})[key];
+            return isSetDefault(own) ? own : profiles.global[key];
+        }
+        DEFAULTS_PROFILE_NAMES.forEach(function (name) {
+            Object.keys(Object.assign({}, before[name], after[name])).forEach(function (key) {
+                // A device value that matches Global is saved as not set, which changes nothing on the device.
+                if (differs((before[name] || {})[key], (after[name] || {})[key])
+                    && differs(onDevice(before, name, key), onDevice(after, name, key))) {
+                    changed[name + ' ' + settingFieldId(key)] = true;
+                }
+            });
+        });
+        userEdits(view).forEach(function (edit) {
+            Object.keys(edit.set).concat(edit.unset).forEach(function (key) {
+                changed['user ' + edit.profile + ' ' + settingFieldId(key)] = true;
+            });
+        });
+        return Object.keys(changed).length;
+    }
+
+    function refreshUnsaved(view) {
+        var note = view.querySelector('.moonfinUnsaved');
+        var count = countUnsaved(view);
+        var text = count ? plural(count, 'setting') + ' changed, not saved yet' : '';
+        if (note.textContent !== text) note.textContent = text;
+    }
+
+    // For browsers without the Navigation API, where the dashboard is already closing the page and can't be stopped.
+    function offerSave(view) {
+        var count = countUnsaved(view);
+        if (count && window.confirm('Save your changes before leaving? You changed ' + plural(count, 'setting') + '.')) {
+            var save = new Event('submit', { cancelable: true });
+            save.leaving = true;
+            view.querySelector('#MoonfinConfigForm').dispatchEvent(save);
+        }
+        savedForm = null;
+    }
+
+    window.addEventListener('beforeunload', function (e) {
+        if (!openView || !countUnsaved(openView)) return;
+        e.preventDefault();
+        e.returnValue = '';
+    });
+    // Popups and downloads fire this too, and neither leaves the page.
+    if (window.navigation) navigation.addEventListener('navigate', function (e) {
+        if (!e.cancelable || e.downloadRequest != null || e.destination.url === location.href) return;
+        var count = openView ? countUnsaved(openView) : 0;
+        if (!count) return;
+        if (window.confirm('Leave without saving? You changed ' + plural(count, 'setting') + '.')) savedForm = null;
+        else e.preventDefault();
+    });
 
     function loadConfig(view) {
         loading.show();
@@ -3277,7 +3435,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             view.querySelector('#GamesRommUrl').value = config.GamesRommUrl || '';
             view.querySelector('#GamesRommToken').value = config.GamesRommToken || '';
             loadRommLibraryPicker(view, config.GamesRommLibraryId || '');
-            initRommTest(view);
 
             var deviceDefaults = camelKeysDeep(config.DefaultDeviceSettings) || {};
             DEFAULTS_PROFILE_NAMES.forEach(function (name) {
@@ -3292,7 +3449,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             populateDefaults(view, defaultsState.profiles.global);
             refreshDefaultsActions(view);
 
-            view.__moonfinConfigLoaded = true;
+            savedForm = readForm(view, config);
+            refreshUnsaved(view);
             loading.hide();
         }).catch(reportConfigError);
     }
@@ -3643,111 +3801,125 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         return isNaN(value) ? fallback : Math.min(max, Math.max(min, value));
     }
 
+    // Reads the page's settings. saved fills in for a picker nobody has touched. What comes back is a copy,
+    // because the profiles in it keep changing as the admin edits.
+    function readForm(view, saved) {
+        var config = {};
+        config.EnableSettingsSync = view.querySelector('#EnableSettingsSync').checked;
+        config.SeerrEnabled = view.querySelector('#SeerrEnabled').checked;
+        config.SeerrUrl = view.querySelector('#SeerrUrl').value || null;
+        config.SeerrDisplayName = view.querySelector('#SeerrDisplayName').value || null;
+        config.PublicServerUrl = view.querySelector('#PublicServerUrl').value || null;
+        config.CalendarAdminsOnly = view.querySelector('#CalendarAdminsOnly').value === 'true';
+        config.CalendarDaysBack = wholeNumberIn(view.querySelector('#CalendarDaysBack').value, 0, 365, 14);
+        config.CalendarDaysAhead = wholeNumberIn(view.querySelector('#CalendarDaysAhead').value, 0, 730, 90);
+        config.CalendarCacheMinutes = wholeNumberIn(view.querySelector('#CalendarCacheMinutes').value, 0, 1440, 5);
+        config.ArrInclude4kServers = view.querySelector('#ArrInclude4kServers').value !== 'false';
+        config.StuckDownloadNotify = view.querySelector('#StuckDownloadNotify').checked;
+        config.StuckDownloadStalledHours = wholeNumberIn(view.querySelector('#StuckDownloadStalledHours').value, 1, 168, 6);
+        config.MdblistApiKey = (view.querySelector('#MdblistApiKey').value || '').trim() || null;
+        config.MdblistOfficialListsEnabled = view.querySelector('#MdblistOfficialListsEnabled').checked;
+        config.MdblistOfficialListsMaxItems = parseInt(view.querySelector('#MdblistOfficialListsMaxItems').value, 10) || 250;
+        config.TmdbApiKey = (view.querySelector('#TmdbApiKey').value || '').trim() || null;
+        config.RecommendationsProviderEnabled = view.querySelector('#RecommendationsProviderEnabled').checked;
+        config.StudioLogosEnabled = view.querySelector('#StudioLogosEnabled').checked;
+        config.StudioLogosMaxAgeDays = parseInt(view.querySelector('#StudioLogosMaxAgeDays').value, 10) || 30;
+        config.AnimeMarkersEnabled = view.querySelector('#AnimeMarkersEnabled').checked;
+        config.AnimeMarkerRecapLookup = view.querySelector('#AnimeMarkerRecapLookup').checked;
+        config.AnimeAudioMarkersEnabled = view.querySelector('#AnimeAudioMarkersEnabled').checked;
+        config.AnimeAudioMarkersMovies = view.querySelector('#AnimeAudioMarkersMovies').checked;
+        config.AnimeAudioSeparateDualAudio = view.querySelector('#AnimeAudioSeparateDualAudio').checked;
+        config.AnimeAudioTrustSelectedLibraries = view.querySelector('#AnimeAudioTrustSelectedLibraries').checked;
+        config.AnimeMarkerPlacement = view.querySelector('#AnimeMarkerPlacement').value || 'below';
+        config.AnimeAudioLabelStyle = view.querySelector('#AnimeAudioLabelStyle').value || 'full';
+        config.AnimeMarkerShowFiller = view.querySelector('#AnimeMarkerShowFiller').checked;
+        config.AnimeMarkerShowMixed = view.querySelector('#AnimeMarkerShowMixed').checked;
+        config.AnimeMarkerShowRecap = view.querySelector('#AnimeMarkerShowRecap').checked;
+        config.AnimeMarkerShowMangaCanon = view.querySelector('#AnimeMarkerShowMangaCanon').checked;
+        config.AnimeMarkerShowAnimeCanon = view.querySelector('#AnimeMarkerShowAnimeCanon').checked;
+        config.AnimeMarkerMaxAgeDays = parseInt(view.querySelector('#AnimeMarkerMaxAgeDays').value, 10) || 30;
+        config.AnimeMarkerVerboseLogging = view.querySelector('#AnimeMarkerVerboseLogging').checked;
+        config.AnimeMarkerLibraryIds = pickedIn(view, '#AnimeMarkerLibraryPicker', saved.AnimeMarkerLibraryIds);
+        config.PosterBadgeRules = getPosterBadgeRules();
+        config.PosterBadgeDefaults = getPosterBadgeDefaults();
+        config.FcmServiceAccountJson = view.querySelector('#FcmServiceAccountJson').value || null;
+        config.FcmServiceAccountPath = view.querySelector('#FcmServiceAccountPath').value || null;
+        config.PushRelayEnabled = view.querySelector('#PushRelayEnabled').checked;
+        config.PushRelayUrl = (view.querySelector('#PushRelayUrl').value || '').trim()
+            || 'https://push.moonfin.io/send';
+        config.PushRelayAppKey = (view.querySelector('#PushRelayAppKey').value || '').trim() || null;
+        config.DefaultNotifyOnNewMedia = getNullableBoolSelect(view, '#DefaultNotifyOnNewMedia');
+        config.DefaultNotifyOnRecordings = getNullableBoolSelect(view, '#DefaultNotifyOnRecordings');
+        config.DefaultNotifyOnLibraryAdded = getNullableBoolSelect(view, '#DefaultNotifyOnLibraryAdded');
+        config.DefaultNotifyOnNewRequests = getNullableBoolSelect(view, '#DefaultNotifyOnNewRequests');
+        config.DefaultNotifyOnIssues = getNullableBoolSelect(view, '#DefaultNotifyOnIssues');
+        config.DefaultNewMediaScope = view.querySelector('#DefaultNewMediaScope').value || null;
+        config.NotificationTemplates = readNotificationTemplates(view, saved.NotificationTemplates || []);
+        config.WebDefaultServerUrl = view.querySelector('#WebDefaultServerUrl').value || null;
+        config.WebForcedServerUrl = view.querySelector('#WebForcedServerUrl').value || null;
+        config.WebEnableWebRtcScan = view.querySelector('#WebEnableWebRtcScan').checked;
+        config.EnableClientLogUpload = view.querySelector('#EnableClientLogUpload').checked;
+        config.LiveTvDetectIncompleteRecordings = view.querySelector('#LiveTvDetectIncompleteRecordings').checked;
+        config.LiveTvRecordingOwners = view.querySelector('#LiveTvRecordingOwners').checked;
+        config.SmartSearchEnabled = view.querySelector('#SmartSearchEnabled').checked;
+        config.SmartSearchModel = view.querySelector('#SmartSearchModel').value || 'english';
+        config.SmartSearchEpisodes = view.querySelector('#SmartSearchEpisodes').checked;
+        config.WatchPartiesEnabled = view.querySelector('#WatchPartiesEnabled').checked;
+        config.WatchPartyEveryoneControl = view.querySelector('#WatchPartyEveryoneControl').checked;
+        config.WatchPartyChat = view.querySelector('#WatchPartyChat').checked;
+        config.WatchPartyReactions = view.querySelector('#WatchPartyReactions').checked;
+        config.WatchPartyAlerts = view.querySelector('#WatchPartyAlerts').checked;
+        config.WatchPartyMaxMembers = wholeNumberIn(view.querySelector('#WatchPartyMaxMembers').value, 2, 100, 20);
+        config.LiveTvAutoRecordCompleteShowing = view.querySelector('#LiveTvAutoRecordCompleteShowing').checked;
+        config.LiveTvIncompleteThresholdPercent = Math.min(100, Math.max(50, parseInt(view.querySelector('#LiveTvIncompleteThresholdPercent').value, 10) || 90));
+        config.LiveTvDeleteIncompleteCopies = view.querySelector('#LiveTvDeleteIncompleteCopies').checked;
+
+        config.DefaultHiddenLibraryIds = pickedIn(view, '#DefaultHiddenLibraryPicker', saved.DefaultHiddenLibraryIds);
+        config.DefaultHiddenFromLatestLibraryIds = pickedIn(view, '#DefaultHiddenFromLatestLibraryPicker', saved.DefaultHiddenFromLatestLibraryIds);
+
+        config.GamesEnabled = view.querySelector('#GamesEnabled').checked;
+        config.GamesIsolateWebApp = view.querySelector('#GamesIsolateWebApp').checked;
+        config.GameLibraryIds = pickedIn(view, '#GameLibraryPicker', saved.GameLibraryIds);
+        config.GamesRommUrl = view.querySelector('#GamesRommUrl').value.trim() || null;
+        config.GamesRommToken = view.querySelector('#GamesRommToken').value.trim() || null;
+        config.GamesRommLibraryId = view.querySelector('#GamesRommLibraryId').value || null;
+
+        collectActiveDefaults(view);
+        var defaults = adminDefaults();
+        config.DefaultUserSettings = defaults.global;
+        config.DefaultDeviceSettings = {};
+        DEFAULTS_PROFILE_NAMES.slice(1).forEach(function (name) {
+            var profile = defaults[name];
+            // A built-in theme for a device has to clear an uploaded one set for all
+            // devices, or the uploaded one would still win. Its reserved id does that,
+            // for a pick saved before built-in picks wrote one.
+            if (profile.visualTheme && !profile.customThemeId) {
+                profile.customThemeId = BUILT_IN_THEME_IDS[profile.visualTheme]
+                    || (defaults.global.customThemeId ? '' : null);
+            }
+            config.DefaultDeviceSettings[name] = isSetDefault(profile) ? profile : null;
+        });
+        return JSON.parse(JSON.stringify(config));
+    }
+
     function saveConfig(view) {
         loading.show();
-        return ApiClient.getPluginConfiguration(PluginUniqueId).then(function (config) {
+        return new Promise(function (resolve) {
             // Saving a form that never filled would blank every setting.
-            if (!view.__moonfinConfigLoaded) {
+            if (!savedForm) {
                 throw new Error('The settings never finished loading, so reload the page first.');
             }
-            config.EnableSettingsSync = view.querySelector('#EnableSettingsSync').checked;
-            config.SeerrEnabled = view.querySelector('#SeerrEnabled').checked;
-            config.SeerrUrl = view.querySelector('#SeerrUrl').value || null;
-            config.SeerrDisplayName = view.querySelector('#SeerrDisplayName').value || null;
-            config.PublicServerUrl = view.querySelector('#PublicServerUrl').value || null;
-            config.CalendarAdminsOnly = view.querySelector('#CalendarAdminsOnly').value === 'true';
-            config.CalendarDaysBack = wholeNumberIn(view.querySelector('#CalendarDaysBack').value, 0, 365, 14);
-            config.CalendarDaysAhead = wholeNumberIn(view.querySelector('#CalendarDaysAhead').value, 0, 730, 90);
-            config.CalendarCacheMinutes = wholeNumberIn(view.querySelector('#CalendarCacheMinutes').value, 0, 1440, 5);
-            config.ArrInclude4kServers = view.querySelector('#ArrInclude4kServers').value !== 'false';
-            config.StuckDownloadNotify = view.querySelector('#StuckDownloadNotify').checked;
-            config.StuckDownloadStalledHours = wholeNumberIn(view.querySelector('#StuckDownloadStalledHours').value, 1, 168, 6);
-            config.MdblistApiKey = (view.querySelector('#MdblistApiKey').value || '').trim() || null;
-            config.MdblistOfficialListsEnabled = view.querySelector('#MdblistOfficialListsEnabled').checked;
-            config.MdblistOfficialListsMaxItems = parseInt(view.querySelector('#MdblistOfficialListsMaxItems').value, 10) || 250;
-            config.TmdbApiKey = (view.querySelector('#TmdbApiKey').value || '').trim() || null;
-            config.RecommendationsProviderEnabled = view.querySelector('#RecommendationsProviderEnabled').checked;
-            config.StudioLogosEnabled = view.querySelector('#StudioLogosEnabled').checked;
-            config.StudioLogosMaxAgeDays = parseInt(view.querySelector('#StudioLogosMaxAgeDays').value, 10) || 30;
-            config.AnimeMarkersEnabled = view.querySelector('#AnimeMarkersEnabled').checked;
-            config.AnimeMarkerRecapLookup = view.querySelector('#AnimeMarkerRecapLookup').checked;
-            config.AnimeAudioMarkersEnabled = view.querySelector('#AnimeAudioMarkersEnabled').checked;
-            config.AnimeAudioMarkersMovies = view.querySelector('#AnimeAudioMarkersMovies').checked;
-            config.AnimeAudioSeparateDualAudio = view.querySelector('#AnimeAudioSeparateDualAudio').checked;
-            config.AnimeAudioTrustSelectedLibraries = view.querySelector('#AnimeAudioTrustSelectedLibraries').checked;
-            config.AnimeMarkerPlacement = view.querySelector('#AnimeMarkerPlacement').value || 'below';
-            config.AnimeAudioLabelStyle = view.querySelector('#AnimeAudioLabelStyle').value || 'full';
-            config.AnimeMarkerShowFiller = view.querySelector('#AnimeMarkerShowFiller').checked;
-            config.AnimeMarkerShowMixed = view.querySelector('#AnimeMarkerShowMixed').checked;
-            config.AnimeMarkerShowRecap = view.querySelector('#AnimeMarkerShowRecap').checked;
-            config.AnimeMarkerShowMangaCanon = view.querySelector('#AnimeMarkerShowMangaCanon').checked;
-            config.AnimeMarkerShowAnimeCanon = view.querySelector('#AnimeMarkerShowAnimeCanon').checked;
-            config.AnimeMarkerMaxAgeDays = parseInt(view.querySelector('#AnimeMarkerMaxAgeDays').value, 10) || 30;
-            config.AnimeMarkerVerboseLogging = view.querySelector('#AnimeMarkerVerboseLogging').checked;
-            config.AnimeMarkerLibraryIds = pickedLibraryIds(view, 'animeMarkerLibraryCb', config.AnimeMarkerLibraryIds);
-            config.PosterBadgeRules = getPosterBadgeRules();
-            config.PosterBadgeDefaults = getPosterBadgeDefaults();
-            config.FcmServiceAccountJson = view.querySelector('#FcmServiceAccountJson').value || null;
-            config.FcmServiceAccountPath = view.querySelector('#FcmServiceAccountPath').value || null;
-            config.PushRelayEnabled = view.querySelector('#PushRelayEnabled').checked;
-            config.PushRelayUrl = (view.querySelector('#PushRelayUrl').value || '').trim()
-                || 'https://push.moonfin.io/send';
-            config.PushRelayAppKey = (view.querySelector('#PushRelayAppKey').value || '').trim() || null;
-            config.DefaultNotifyOnNewMedia = getNullableBoolSelect(view, '#DefaultNotifyOnNewMedia');
-            config.DefaultNotifyOnRecordings = getNullableBoolSelect(view, '#DefaultNotifyOnRecordings');
-            config.DefaultNotifyOnLibraryAdded = getNullableBoolSelect(view, '#DefaultNotifyOnLibraryAdded');
-            config.DefaultNotifyOnNewRequests = getNullableBoolSelect(view, '#DefaultNotifyOnNewRequests');
-            config.DefaultNotifyOnIssues = getNullableBoolSelect(view, '#DefaultNotifyOnIssues');
-            config.DefaultNewMediaScope = view.querySelector('#DefaultNewMediaScope').value || null;
-            config.NotificationTemplates = readNotificationTemplates(view, config.NotificationTemplates || []);
-            config.WebDefaultServerUrl = view.querySelector('#WebDefaultServerUrl').value || null;
-            config.WebForcedServerUrl = view.querySelector('#WebForcedServerUrl').value || null;
-            config.WebEnableWebRtcScan = view.querySelector('#WebEnableWebRtcScan').checked;
-            config.EnableClientLogUpload = view.querySelector('#EnableClientLogUpload').checked;
-            config.LiveTvDetectIncompleteRecordings = view.querySelector('#LiveTvDetectIncompleteRecordings').checked;
-            config.LiveTvRecordingOwners = view.querySelector('#LiveTvRecordingOwners').checked;
-            config.SmartSearchEnabled = view.querySelector('#SmartSearchEnabled').checked;
-            config.SmartSearchModel = view.querySelector('#SmartSearchModel').value || 'english';
-            config.SmartSearchEpisodes = view.querySelector('#SmartSearchEpisodes').checked;
-            config.WatchPartiesEnabled = view.querySelector('#WatchPartiesEnabled').checked;
-            config.WatchPartyEveryoneControl = view.querySelector('#WatchPartyEveryoneControl').checked;
-            config.WatchPartyChat = view.querySelector('#WatchPartyChat').checked;
-            config.WatchPartyReactions = view.querySelector('#WatchPartyReactions').checked;
-            config.WatchPartyAlerts = view.querySelector('#WatchPartyAlerts').checked;
-            config.WatchPartyMaxMembers = wholeNumberIn(view.querySelector('#WatchPartyMaxMembers').value, 2, 100, 20);
-            config.LiveTvAutoRecordCompleteShowing = view.querySelector('#LiveTvAutoRecordCompleteShowing').checked;
-            config.LiveTvIncompleteThresholdPercent = Math.min(100, Math.max(50, parseInt(view.querySelector('#LiveTvIncompleteThresholdPercent').value, 10) || 90));
-            config.LiveTvDeleteIncompleteCopies = view.querySelector('#LiveTvDeleteIncompleteCopies').checked;
-
-            config.DefaultHiddenLibraryIds = pickedLibraryIds(view, 'defaultHiddenLibraryCb', config.DefaultHiddenLibraryIds);
-            config.DefaultHiddenFromLatestLibraryIds = pickedLibraryIds(view, 'defaultHiddenFromLatestLibraryCb', config.DefaultHiddenFromLatestLibraryIds);
-
-            config.GamesEnabled = view.querySelector('#GamesEnabled').checked;
-            config.GamesIsolateWebApp = view.querySelector('#GamesIsolateWebApp').checked;
-            config.GameLibraryIds = pickedLibraryIds(view, 'gameLibraryCb', config.GameLibraryIds);
-            config.GamesRommUrl = view.querySelector('#GamesRommUrl').value.trim() || null;
-            config.GamesRommToken = view.querySelector('#GamesRommToken').value.trim() || null;
-            config.GamesRommLibraryId = view.querySelector('#GamesRommLibraryId').value || null;
-
-            collectActiveDefaults(view);
-            var defaults = adminDefaults();
-            config.DefaultUserSettings = defaults.global;
-            config.DefaultDeviceSettings = {};
-            DEFAULTS_PROFILE_NAMES.slice(1).forEach(function (name) {
-                var profile = defaults[name];
-                // A built-in theme for a device has to clear an uploaded one set for all
-                // devices, or the uploaded one would still win. Its reserved id does that,
-                // for a pick saved before built-in picks wrote one.
-                if (profile.visualTheme && !profile.customThemeId) {
-                    profile.customThemeId = BUILT_IN_THEME_IDS[profile.visualTheme]
-                        || (defaults.global.customThemeId ? '' : null);
-                }
-                config.DefaultDeviceSettings[name] = countSetDefaults(profile) > 0 ? profile : null;
-            });
-
-            return ApiClient.updatePluginConfiguration(PluginUniqueId, config).then(function (result) {
-                Dashboard.processPluginConfigurationUpdateResult(result);
-            });
+            // Read right away, because the page may be gone by the time the server answers. Everything that
+            // isn't on the form, like the messages, stays the way the server has it now.
+            var form = readForm(view, savedForm);
+            resolve(ApiClient.getPluginConfiguration(PluginUniqueId).then(function (config) {
+                Object.assign(config, form);
+                return ApiClient.updatePluginConfiguration(PluginUniqueId, config).then(function (result) {
+                    savedForm = form;
+                    refreshUnsaved(view);
+                    Dashboard.processPluginConfigurationUpdateResult(result);
+                });
+            }));
         }).catch(function (error) {
             // Rethrown so runApplyDefaults, which chains on this, stops rather than
             // pushing defaults the save never persisted.
@@ -3758,6 +3930,10 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
     // Reads the User defaults form into d, the profile being edited.
     function collectDefaults(view, d) {
+        function readPicker(key, selector) {
+            var picked = pickedIn(view, selector, d[key]);
+            d[key] = isSetDefault(picked) ? picked : null;
+        }
         d.interfaceStyle = view.querySelector('#DefaultInterfaceStyle').value || null;
         var theme = view.querySelector('#DefaultVisualTheme').value;
         var uploadedTheme = theme.indexOf('custom:') === 0;
@@ -3805,18 +3981,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.screensaverPosition = view.querySelector('#DefaultScreensaverPosition').value || null;
         d.screensaverSize = view.querySelector('#DefaultScreensaverSize').value || null;
         d.screensaverContentType = view.querySelector('#DefaultScreensaverContentType').value || null;
-        if (view.querySelector('#DefaultScreensaverLibraryPicker .screensaverLibraryCb')) {
-            var screensaverLibraryIds = Array.prototype.slice.call(view.querySelectorAll('#DefaultScreensaverLibraryPicker .screensaverLibraryCb:checked')).map(function (cb) { return cb.dataset.value; });
-            d.screensaverLibraryIds = screensaverLibraryIds.length > 0 ? screensaverLibraryIds : null;
-        }
-        if (view.querySelector('#DefaultScreensaverCollectionPicker .screensaverCollectionCb')) {
-            var screensaverCollectionIds = Array.prototype.slice.call(view.querySelectorAll('#DefaultScreensaverCollectionPicker .screensaverCollectionCb:checked')).map(function (cb) { return cb.dataset.value; });
-            d.screensaverCollectionIds = screensaverCollectionIds.length > 0 ? screensaverCollectionIds : null;
-        }
-        if (view.querySelector('#DefaultScreensaverGenrePicker .screensaverGenreCb')) {
-            var screensaverGenreNames = Array.prototype.slice.call(view.querySelectorAll('#DefaultScreensaverGenrePicker .screensaverGenreCb:checked')).map(function (cb) { return cb.dataset.value; });
-            d.screensaverExcludedGenres = screensaverGenreNames.length > 0 ? screensaverGenreNames : null;
-        }
+        readPicker('screensaverLibraryIds', '#DefaultScreensaverLibraryPicker');
+        readPicker('screensaverCollectionIds', '#DefaultScreensaverCollectionPicker');
+        readPicker('screensaverExcludedGenres', '#DefaultScreensaverGenrePicker');
         d.loadingAnimationImage = view.querySelector('#DefaultLoadingAnimationImage').value || null;
         d.loadingAnimationPosition = view.querySelector('#DefaultLoadingAnimationPosition').value || null;
         d.loadingAnimationSize = view.querySelector('#DefaultLoadingAnimationSize').value || null;
@@ -3839,10 +4006,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.showServerMessagesButton = getNullableBoolSelect(view, '#DefaultShowServerMessagesButton');
 
         d.mediaBarSourceType = view.querySelector('#DefaultMediaBarSourceType').value || null;
-        if (view.querySelector('#DefaultGenrePicker .adminGenreCb')) {
-            var genreIds = Array.prototype.slice.call(view.querySelectorAll('.adminGenreCb:checked')).map(function (cb) { return cb.dataset.id; });
-            d.mediaBarExcludedGenres = genreIds.length > 0 ? genreIds : null;
-        }
+        readPicker('mediaBarExcludedGenres', '#DefaultGenrePicker');
         d.mediaBarMode = view.querySelector('#DefaultMediaBarMode').value || null;
         d.mediaBarContentType = view.querySelector('#DefaultMediaBarContentType').value || null;
         d.mediaBarItemCount = getNullableIntInput(view, '#DefaultMediaBarItemCount');
@@ -3906,7 +4070,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.replaceSkipOutroWithNextUp = getNullableBoolSelect(view, '#DefaultReplaceSkipOutroWithNextUp');
         d.cinemaModeEpisodesEnabled = getNullableBoolSelect(view, '#DefaultCinemaModeEpisodesEnabled');
 
-        if (view.querySelector('#DefaultKidsModeGrownUps .adminKidsGrownUpCb')) {
+        if (view.querySelector('#DefaultKidsModeGrownUps').dataset.edited === 'true') {
             var grownUps = Array.prototype.filter.call(view.querySelectorAll('#DefaultKidsModeGrownUps .kidsGrownUpRow'), function (row) {
                 return row.querySelector('.adminKidsGrownUpCb').checked;
             }).map(function (row) {
@@ -3914,19 +4078,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             });
             d.kidsModeGrownUps = grownUps.length > 0 ? grownUps : null;
         }
-        KIDS_PICKERS.forEach(function (p) {
-            if (!view.querySelector('#' + p.id + 'Ids .' + p.cb)) return;
-            var ids = Array.prototype.slice.call(view.querySelectorAll('#' + p.id + 'Ids .' + p.cb + ':checked')).map(function (cb) { return cb.dataset.id; });
-            d[p.key] = ids.length > 0 ? ids : null;
-        });
-        if (view.querySelector('#DefaultCollectionPicker .adminCollectionCb')) {
-            var collectionIds = Array.prototype.slice.call(view.querySelectorAll('#DefaultCollectionPicker .adminCollectionCb:checked')).map(function (cb) { return cb.dataset.id; });
-            d.mediaBarCollectionIds = collectionIds.length > 0 ? collectionIds : null;
-        }
-        if (view.querySelector('#DefaultLibraryPicker .adminLibraryCb')) {
-            var libraryIds = Array.prototype.slice.call(view.querySelectorAll('#DefaultLibraryPicker .adminLibraryCb:checked')).map(function (cb) { return cb.dataset.id; });
-            d.mediaBarLibraryIds = libraryIds.length > 0 ? libraryIds : null;
-        }
+        KIDS_PICKERS.forEach(function (p) { readPicker(p.key, '#' + p.id + 'Ids'); });
+        readPicker('mediaBarCollectionIds', '#DefaultCollectionPicker');
+        readPicker('mediaBarLibraryIds', '#DefaultLibraryPicker');
 
         d.homeRowsStyle = view.querySelector('#DefaultHomeRowsStyle').value || null;
         d.modernCardsOnMyMediaRow = getNullableBoolSelect(view, '#DefaultModernCardsOnMyMediaRow');
@@ -3951,13 +4105,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.rewatchSortBy = view.querySelector('#DefaultRewatchSortBy').value || null;
         d.displaySinceYouWatchedRows = getNullableBoolSelect(view, '#DefaultDisplaySinceYouWatchedRows');
         d.homeImageUseSeriesImage = getNullableBoolSelect(view, '#DefaultHomeImageUseSeriesImage');
-        var homeLayout = getHomeLayoutState(view);
-        homeLayout.sections.forEach(function (section) {
-            var toggle = HOME_LAYOUT_ROW_TOGGLES[section.pluginSource];
-            if (!toggle || homeLayout.pluginSourcesAtLoad[section.pluginSource]) return;
-            d[toggle.setting] = true;
-            setNullableBoolSelect(view, toggle.select, true);
-        });
         var homeSections = getHomeSectionsValue(view);
         d.homeSections = homeSections;
         d.homeRowOrder = getHomeRowOrderValue(view, homeSections);
@@ -4017,10 +4164,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.calendarScope = view.querySelector('#DefaultCalendarScope').value || null;
         d.calendarShowEpisodes = getNullableBoolSelect(view, '#DefaultCalendarShowEpisodes');
         d.calendarShowMovies = getNullableBoolSelect(view, '#DefaultCalendarShowMovies');
-        if (view.querySelector('#DefaultCalendarLibraryPicker .calendarLibraryCb') != null) {
-            var calendarLibraryIds = Array.prototype.slice.call(view.querySelectorAll('#DefaultCalendarLibraryPicker .calendarLibraryCb:checked')).map(function (cb) { return cb.dataset.value; });
-            d.calendarLibraryIds = calendarLibraryIds.length > 0 ? calendarLibraryIds : null;
-        }
+        readPicker('calendarLibraryIds', '#DefaultCalendarLibraryPicker');
         d.calendarIncludeUnmonitored = getNullableBoolSelect(view, '#DefaultCalendarIncludeUnmonitored');
         d.calendarShowSpecials = getNullableBoolSelect(view, '#DefaultCalendarShowSpecials');
         d.calendarShowBadges = getNullableBoolSelect(view, '#DefaultCalendarShowBadges');
@@ -5355,8 +5499,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
             var opacityDefault = rule.Opacity === null || rule.Opacity === undefined;
 
-            return '<div class="labelsRule' + (rule._open ? ' is-open' : '') + (rule.Enabled ? '' : ' is-off') + '" data-rule="' + ruleIndex + '">'
-                + '<div class="labelsRuleHead">'
+            return '<div class="labelsRule moonfinOrderRow' + (rule._open ? ' is-open' : '') + (rule.Enabled ? '' : ' is-off') + '" data-rule="' + ruleIndex + '">'
+                + '<div class="labelsRuleHead">' + DRAG_GRIP
                 + '<span class="labelsRuleBadge">' + labelBadgeHtml(labelShown(rule).look, labelShown(rule).label, 11) + '</span>'
                 + '<button type="button" class="labelsRuleToggle" data-action="toggleOpen" aria-expanded="' + !!rule._open + '">'
                 + '<span class="labelsRuleName">' + esc(labelRuleName(rule)) + '</span>'
@@ -5364,8 +5508,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 + '</button>'
                 + '<span class="labelsRuleActions">'
                 + '<label class="labelsSwitch" title="On"><input type="checkbox" data-key="Enabled"' + (rule.Enabled ? ' checked' : '') + ' aria-label="On" /><span aria-hidden="true"></span></label>'
-                + '<button type="button" class="homeLayoutIconButton" data-action="moveUp" title="Move up" aria-label="Move up"' + (ruleIndex === 0 ? ' disabled' : '') + '><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z"/></svg></button>'
-                + '<button type="button" class="homeLayoutIconButton" data-action="moveDown" title="Move down" aria-label="Move down"' + (ruleIndex === posterBadgeRules.length - 1 ? ' disabled' : '') + '><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M20 12l-1.41-1.41L13 16.17V4h-2v12.17l-5.58-5.59L4 12l8 8 8-8z"/></svg></button>'
+                + ROW_ARROWS
                 + '<button type="button" class="homeLayoutIconButton" data-action="removeRule" title="Delete label" aria-label="Delete label"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></button>'
                 + '</span>'
                 + '</div>'
@@ -5952,6 +6095,11 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             });
         });
 
+        bindRowOrder(container, function(from, to) {
+            posterBadgeRules.splice(to, 0, posterBadgeRules.splice(from, 1)[0]);
+            renderLabels(view);
+        });
+
         // Edits update the rule in place rather than redrawing, so the field keeps its focus.
         container.addEventListener('input', function(e) {
             if (e.target.hasAttribute('data-user-filter')) {
@@ -6025,10 +6173,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 rule._open = !rule._open;
             } else if (action === 'removeRule') {
                 posterBadgeRules.splice(ruleIndex, 1);
-            } else if (action === 'moveUp' || action === 'moveDown') {
-                var other = action === 'moveUp' ? ruleIndex - 1 : ruleIndex + 1;
-                posterBadgeRules[ruleIndex] = posterBadgeRules[other];
-                posterBadgeRules[other] = rule;
             } else if (action === 'addCondition') {
                 rule.Conditions.push(newPosterBadgeCondition());
             } else if (action === 'removeCondition') {
@@ -6060,7 +6204,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         var now = new Date();
         var html = '';
 
-        items.forEach(function (item, index) {
+        items.forEach(function (item) {
             var id = item.Id || item.id || '';
             var title = item.Title || item.title || '';
             var body = item.Body || item.body || '';
@@ -6087,7 +6231,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     ? targets.length + (targets.length === 1 ? ' user' : ' users')
                     : 'Everyone';
 
-            html += '<div style="display:flex;align-items:flex-start;gap:10px;padding:8px;border:1px solid rgba(128,128,128,0.3);border-left:3px solid ' + color + ';border-radius:4px;margin-bottom:6px;">' +
+            html += '<div class="moonfinOrderRow" style="display:flex;align-items:flex-start;gap:10px;padding:8px;border:1px solid rgba(128,128,128,0.3);border-left:3px solid ' + color + ';border-radius:4px;margin-bottom:6px;">' + DRAG_GRIP +
                 '<div style="flex:1;min-width:0;">' +
                 '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
                 '<strong style="font-size:0.95em;color:' + color + ';">' + esc(title || '(no title)') + '</strong>' +
@@ -6098,8 +6242,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 '</div>' +
                 '</div>' +
                 '<div style="display:flex;flex-direction:column;gap:2px;">' +
-                '<button type="button" class="moonfinMessageUpBtn" data-message-id="' + esc(id) + '" title="Move up"' + (index === 0 ? ' disabled' : '') + ' style="background:none;border:1px solid rgba(128,128,128,0.5);border-radius:4px;padding:0 6px;cursor:pointer;line-height:1.3;">&#9650;</button>' +
-                '<button type="button" class="moonfinMessageDownBtn" data-message-id="' + esc(id) + '" title="Move down"' + (index === items.length - 1 ? ' disabled' : '') + ' style="background:none;border:1px solid rgba(128,128,128,0.5);border-radius:4px;padding:0 6px;cursor:pointer;line-height:1.3;">&#9660;</button>' +
+                ROW_ARROWS +
                 '</div>' +
                 '<button type="button" class="moonfinMessageEditBtn" data-message-id="' + esc(id) + '" title="Edit message" style="background:none;border:1px solid rgba(128,128,128,0.5);border-radius:4px;padding:2px 8px;cursor:pointer;line-height:1.1;">Edit</button>' +
                 '<button type="button" class="moonfinMessageDeleteBtn" data-message-id="' + esc(id) + '" title="Delete message" style="background:none;border:1px solid rgba(239,68,68,0.6);color:#ef4444;border-radius:4px;padding:2px 8px;cursor:pointer;line-height:1.1;">&#x2715;</button>' +
@@ -6319,24 +6462,10 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             });
     }
 
-    // Moves one message up or down and saves the whole order, so the app shows
-    // them in the same sequence as this list.
-    function moveMessage(view, messageId, delta) {
-        var items = (view.__moonfinMessagesCache || []).slice();
-        var from = -1;
-        for (var i = 0; i < items.length; i++) {
-            if ((items[i].Id || items[i].id) === messageId) { from = i; break; }
-        }
-
-        var to = from + delta;
-        if (from < 0 || to < 0 || to >= items.length) return;
-
-        var moved = items.splice(from, 1)[0];
-        items.splice(to, 0, moved);
-
-        // Redrawn straight away so the arrows feel instant, then saved.
-        view.__moonfinMessagesCache = items;
-        renderMessagesList(view, items);
+    // Saves the whole order, so the app shows the messages in the same sequence as this list.
+    function moveMessage(view, from, to) {
+        var items = view.__moonfinMessagesCache;
+        items.splice(to, 0, items.splice(from, 1)[0]);
 
         var serverUrl = ApiClient.serverAddress ? ApiClient.serverAddress() : '';
         fetch(serverUrl + '/Moonfin/Admin/Messages/Order', {
@@ -6484,8 +6613,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     var DEFAULTS_PROFILE_NAMES = ['global', 'tv', 'desktop', 'mobile'];
     var DEFAULTS_PROFILE_LABELS = { global: 'Global', tv: 'TV', desktop: 'Desktop', mobile: 'Mobile' };
 
-    // profiles holds each profile's defaults as the form last read them. baseline is what an
-    // untouched device profile reads back as, and globalLabels what each select shows on Global.
+    // profiles holds each profile's defaults as the form last read them. baseline is what the form
+    // reads back as before anyone touches it, and globalLabels what each select shows on Global.
     var defaultsState = { profiles: {}, active: 'global', generation: 0, baseline: null, globalLabels: {}, user: null, userRequest: 0 };
 
     // While one user's settings are being edited, defaultsState.profiles holds theirs and
@@ -6507,6 +6636,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     function escText(value) {
         return String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
+
+    // Stands for the defaults in Copy Settings' list of who to copy to.
+    var DEFAULTS_TARGET = { Id: 'defaults', Name: 'Defaults for everyone' };
 
     function isSetDefault(value) {
         if (value == null || value === '') return false;
@@ -6545,8 +6677,17 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         return targets;
     }
 
+    // The fields a profile has something set in. Some fields cover more than one key.
+    function setFieldIds(profile) {
+        var ids = {};
+        Object.keys(profile || {}).forEach(function(key) {
+            if (isSetDefault(profile[key])) ids[settingFieldId(key)] = true;
+        });
+        return Object.keys(ids);
+    }
+
     function countSetDefaults(profile) {
-        return Object.keys(profile || {}).filter(function(key) { return isSetDefault(profile[key]); }).length;
+        return setFieldIds(profile).length;
     }
 
     function plural(count, noun) {
@@ -6630,6 +6771,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
     // Settings that share a form field, or whose field isn't named Default plus the key.
     var SETTING_FIELD_IDS = {
+        customThemeId: 'DefaultVisualTheme',
         homeBackdropEnabled: 'DefaultHomeBackdropStyle',
         episodePreviewEnabled: 'DefaultMediaPreviewMode',
         homeSections: 'DefaultHomeRowOrder',
@@ -6714,7 +6856,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     };
                 }
                 if (row.keys.indexOf(key) === -1) row.keys.push(key);
-                var valueText = entry.label + ': ' + settingValueText(el, entry.profile[key]);
+                var value = id === 'DefaultVisualTheme' ? themeSelectValue(entry.profile) : entry.profile[key];
+                var valueText = entry.label + ': ' + settingValueText(el, value);
                 if (row.values.every(function(v) { return v.indexOf(entry.label + ':') !== 0; })) {
                     row.values.push(valueText);
                 }
@@ -6846,60 +6989,29 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
     function afterDefaultsPopulated(view, defaults) {
         if (defaultsState.active === 'global') snapshotGlobalLabels(view);
-        if (defaultsState.active === 'global' && !defaultsState.user) {
-            defaultsState.baseline = null;
-        } else {
-            // What the form was filled from, which a field put back to how it showed keeps.
-            defaultsState.populated = Object.assign({}, defaults);
-            defaultsState.baseline = Object.assign({}, defaults);
-            collectDefaults(view, defaultsState.baseline);
-            // Pickers still loading aren't read yet; each one sets its baseline once its rows are in.
-            var read = {};
-            collectDefaults(view, read);
-            defaultsState.readKeys = Object.keys(read);
-        }
+        // What the form was filled from, and how it reads before anyone touches it.
+        defaultsState.populated = Object.assign({}, defaults);
+        defaultsState.baseline = Object.assign({}, defaults);
+        collectDefaults(view, defaultsState.baseline);
         relabelInheritOptions(view);
         refreshProfileSwitcher(view);
+        applyOnlySet(view);
     }
 
-    // A picker that loaded after the form was filled shows what it could match, and that is
-    // its untouched state. Without this, a saved value it can't show reads as cleared.
-    function defaultsPickerLoaded(view) {
-        var baseline = defaultsState.baseline;
-        var known = defaultsState.readKeys;
-        if (!baseline || !known) return;
-        var read = {};
-        collectDefaults(view, read);
-        Object.keys(read).forEach(function(key) {
-            if (known.indexOf(key) !== -1) return;
-            known.push(key);
-            baseline[key] = read[key];
-        });
-    }
-
-    // Reads the form into the profile being edited. A device keeps only what differs from
-    // Global. Some pickers start out filled with a layout, so a value the admin didn't
-    // change there counts as unset too.
+    // Reads the form into the profile being edited. Some pickers start out showing a layout nobody
+    // set, so a field still reading as it did when it was filled keeps what was saved. A device
+    // keeps only what differs from Global, but a user's settings aren't layered like that.
     function collectActiveDefaults(view) {
-        var profile = defaultsState.profiles[defaultsState.active] || {};
-        var collected = Object.assign({}, profile);
-        collectDefaults(view, collected);
         var baseline = defaultsState.baseline;
-        if (baseline) {
-            var global = defaultsState.profiles.global;
-            Object.keys(collected).forEach(function(key) {
-                var value = canonicalJson(collected[key]);
-                // A user's settings aren't layered like defaults, so only real edits count.
-                if (defaultsState.user) {
-                    if (value === canonicalJson(baseline[key])) collected[key] = defaultsState.populated[key];
-                    return;
-                }
-                var untouched = !isSetDefault(profile[key]) && value === canonicalJson(baseline[key]);
-                if (untouched || value === canonicalJson(global[key])) collected[key] = null;
-            });
-        }
+        if (!baseline) return;
+        var collected = Object.assign({}, defaultsState.profiles[defaultsState.active]);
+        collectDefaults(view, collected);
+        var global = defaultsState.active === 'global' || defaultsState.user ? null : defaultsState.profiles.global;
+        Object.keys(collected).forEach(function(key) {
+            if (canonicalJson(collected[key]) === canonicalJson(baseline[key])) collected[key] = defaultsState.populated[key];
+            if (global && canonicalJson(collected[key]) === canonicalJson(global[key])) collected[key] = null;
+        });
         defaultsState.profiles[defaultsState.active] = collected;
-        return collected;
     }
 
     // The server takes the home layout whole, so its keys are always saved together.
@@ -7044,10 +7156,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         editDefaultsFor(view, user.id, user.name + '\'s settings changed. Load them again and drop your unsaved changes?');
     }
 
-    function saveUserSettings(view) {
+    function saveUserSettings(view, edits) {
         var user = defaultsState.user;
         var active = defaultsState.active;
-        var edits = userEdits(view);
         if (!edits.length) return showDefaultsUserNote(view, 'Nothing changed for ' + user.name + '.', true);
         var count = edits.reduce(function(sum, edit) { return sum + edit.unset.length + Object.keys(edit.set).length; }, 0);
         var settings = null;
@@ -7079,7 +7190,10 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 showDefaultsUserNote(view, (saved.length ? 'Saved the ' + joinWithAnd(saved) + ' changes but not the rest. ' : '') +
                     (error && error.message ? error.message : 'Request failed. Check the server log.'), false);
             })
-            .finally(function() { loading.hide(); });
+            .finally(function() {
+                loading.hide();
+                refreshUnsaved(view);
+            });
     }
 
     function switchDefaultsProfile(view, name) {
@@ -7091,6 +7205,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     }
 
     function userName(id) {
+        if (id === DEFAULTS_TARGET.Id) return 'the defaults for everyone';
         var target = actionsState.targets.filter(function(t) { return t.Id === id; })[0];
         return target ? target.Name : 'Unknown user';
     }
@@ -7114,18 +7229,21 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     }
 
     function userChipsHtml(kind, ids, exclude) {
+        var targets = (kind === 'copy' ? [DEFAULTS_TARGET] : []).concat(actionsState.targets);
         var html = ids.map(function(id) {
-            return '<span class="moonfinUserChip">' + escText(userName(id)) +
-                '<button type="button" data-remove="' + kind + '" data-user="' + escText(id) + '" aria-label="Remove ' + escText(userName(id)) + '">' +
+            var name = escText(id === DEFAULTS_TARGET.Id ? DEFAULTS_TARGET.Name : userName(id));
+            return '<span class="moonfinUserChip">' + name +
+                '<button type="button" data-remove="' + kind + '" data-user="' + escText(id) + '" aria-label="Remove ' + name + '">' +
                 '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.4L17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg></button></span>';
         }).join('');
-        var options = actionsState.targets.filter(function(target) {
+        var options = targets.filter(function(target) {
             return ids.indexOf(target.Id) === -1 && target.Id !== exclude;
         }).map(function(target) {
             return '<option value="' + escText(target.Id) + '">' + escText(target.Name) + '</option>';
         }).join('');
         if (options) {
-            html += '<select class="moonfinAddUser" data-add="' + kind + '" aria-label="Add a user"><option value="">Add a user</option>' + options + '</select>';
+            var add = kind === 'copy' ? 'Add a user or the defaults' : 'Add a user';
+            html += '<select class="moonfinAddUser" data-add="' + kind + '" aria-label="' + add + '"><option value="">' + add + '</option>' + options + '</select>';
         }
         return html;
     }
@@ -7228,7 +7346,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             if (!from) { text = 'Pick a user to copy from.'; ok = false; }
             else if (state.loading) { text = 'Loading their settings...'; ok = false; }
             else if (!on.length) { text = 'Pick at least one profile.'; ok = false; }
-            else if (!state.to.length) { text = 'Add at least one user to copy to.'; ok = false; }
+            else if (!state.to.length) { text = 'Add at least one user, or the defaults, to copy to.'; ok = false; }
             else if (pick && !summary.count) { text = 'Choose at least one setting.'; ok = false; }
             else if (destructive) text = 'Makes the ' + names + profileWord + ' of ' + to + ' exact copies of ' + from + '\'s.';
             else text = 'Copies ' + plural(pick ? summary.count : rows.length, pick ? 'picked setting' : 'setting') + ' from ' + from + '\'s ' + names + profileWord + ' onto ' + to + '.';
@@ -7347,48 +7465,91 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             });
     }
 
+    // Puts a user's settings into the defaults and saves them with the rest of the page. A setting this
+    // page has no field for is left out, because nobody could see or change it here afterwards.
+    // Resolves with how many that was.
+    function copyIntoDefaults(view, entries, keys, replace) {
+        collectActiveDefaults(view);
+        var defaults = adminDefaults();
+        var rows = buildSettingRows(view, entries).filter(function(row) {
+            return !keys || row.keys.some(function(key) { return keys.indexOf(key) !== -1; });
+        });
+        var shown = rows.filter(function(row) { return row.el; });
+        entries.forEach(function(entry) {
+            var next = replace ? {} : Object.assign({}, defaults[entry.name]);
+            shown.forEach(function(row) {
+                row.keys.forEach(function(key) {
+                    var value = entry.profile[key];
+                    if (!isSetDefault(value)) return;
+                    var sameAsGlobal = entry.name !== 'global' && canonicalJson(value) === canonicalJson(defaults.global[key]);
+                    next[key] = sameAsGlobal ? null : value;
+                });
+            });
+            defaults[entry.name] = next;
+        });
+        if (!defaultsState.user) populateDefaults(view, defaults[defaultsState.active]);
+        refreshDefaultsActions(view);
+        return saveConfig(view).then(function() {
+            return rows.length - shown.length;
+        }, function(error) {
+            throw new Error('The defaults are filled in but not saved, so press Save to try again.' + (error && error.message ? ' ' + error.message : ''));
+        });
+    }
+
     function runCopySettings(view) {
         var state = actionsState.copy;
         var on = tickedEntries('copy');
         var replace = state.mode === 'reset' && state.settings === 'all';
         var from = userName(state.from);
         var to = joinWithAnd(state.to.map(userName));
+        var toUserIds = state.to.filter(function(id) { return id !== DEFAULTS_TARGET.Id; });
+        var toDefaults = state.to.indexOf(DEFAULTS_TARGET.Id) !== -1;
         var message = replace
-            ? 'Replace the settings of ' + to + ' with ' + from + '\'s?\n\nTheir own changes in the ' + joinWithAnd(on.map(function(e) { return e.label; })) + ' profiles are lost.'
-            : 'Copy ' + from + '\'s settings onto ' + to + '?\n\nEach copied setting replaces their own choice. Everything else they chose stays.';
+            ? 'Replace the settings of ' + to + ' with ' + from + '\'s?\n\n' + (toUserIds.length ? 'Their own changes' : 'The defaults you set') + ' in the ' + joinWithAnd(on.map(function(e) { return e.label; })) + ' profiles are lost.'
+            : 'Copy ' + from + '\'s settings onto ' + to + '?\n\nEach copied setting replaces ' + (toUserIds.length ? 'their own choice. Everything else they chose stays.' : 'the default you set for it. Your other defaults stay.');
+        if (toDefaults) message += '\n\nThe new defaults are saved right away, along with any other change you made on this page.';
         if (!window.confirm(message)) return;
-        var toUserIds = state.to.slice();
-        var reload = false;
+        var keys = pickedKeys(view, 'copy');
+        var done = [];
+        var leftOut = 0;
 
         var button = view.querySelector('#CopySettingsBtn');
         button.disabled = true;
         view.querySelector('#CopySettingsResult').style.display = 'none';
         loading.show();
-        fetch(ApiClient.serverAddress() + '/Moonfin/Admin/CopySettings', {
+        (toUserIds.length ? fetch(ApiClient.serverAddress() + '/Moonfin/Admin/CopySettings', {
             method: 'POST',
             headers: moonfinAuthHeaders(),
             body: JSON.stringify({
                 fromUserId: state.from,
                 toUserIds: toUserIds,
                 profiles: on.map(function(entry) { return entry.name; }),
-                keys: pickedKeys(view, 'copy'),
+                keys: keys,
                 replace: replace
             })
-        })
-            .then(parseJsonResponse)
-            .then(function(payload) {
-                var users = payload.usersAffected || 0;
-                showActionResult(view, 'copy', true, 'Copied ' + from + '\'s settings to ' + plural(users, 'user') + '.');
-                reload = true;
+        }).then(parseJsonResponse).then(function(payload) {
+            done.push(plural(payload.usersAffected || 0, 'user'));
+        }) : Promise.resolve())
+            .then(function() {
+                if (!toDefaults) return;
+                return copyIntoDefaults(view, on, keys, replace).then(function(count) {
+                    done.push('the defaults');
+                    leftOut = count;
+                });
+            })
+            .then(function() {
+                showActionResult(view, 'copy', true, 'Copied ' + from + '\'s settings to ' + joinWithAnd(done) + '.' +
+                    (leftOut ? ' Left ' + plural(leftOut, 'setting') + ' out of the defaults, because this page has no default for ' + (leftOut === 1 ? 'it' : 'them') + '.' : ''));
             })
             .catch(function(error) {
-                showActionResult(view, 'copy', false, error && error.message ? error.message : 'Request failed. Check the server log.');
+                showActionResult(view, 'copy', false, (done.length ? 'Copied ' + from + '\'s settings to ' + joinWithAnd(done) + '. ' : '') +
+                    (error && error.message ? error.message : 'Request failed. Check the server log.'));
             })
             .finally(function() {
                 loading.hide();
                 renderActionsCard(view, 'copy');
                 // After the action's own spinner, so the reload shows its own.
-                if (reload) reloadEditedUser(view, toUserIds);
+                if (done.length && toUserIds.length) reloadEditedUser(view, toUserIds);
             });
     }
 
@@ -7423,6 +7584,12 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         var profileSwitch = view.querySelector('#DefaultsProfileSwitch');
         if (profileSwitch && !profileSwitch.dataset.bound) {
             profileSwitch.dataset.bound = 'true';
+            ['input', 'change', 'click'].forEach(function(type) {
+                view.addEventListener(type, function() {
+                    clearTimeout(view.__moonfinState.unsavedTimer);
+                    view.__moonfinState.unsavedTimer = setTimeout(function() { refreshUnsaved(view); }, 150);
+                });
+            });
             profileSwitch.addEventListener('click', function(e) {
                 var button = e.target.closest('.moonfinProfileBtn');
                 if (button) switchDefaultsProfile(view, button.dataset.profile);
@@ -7435,6 +7602,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 view.querySelector('#DefaultsUser').value = '';
                 editDefaultsFor(view, '');
             });
+            view.querySelector('#DefaultsOnlySet').addEventListener('change', function() { applyOnlySet(view); });
             // Keeps the set counts on the profile buttons in step with the form.
             view.querySelector('.moonfinTabPanel[data-tab="defaults"]').addEventListener('change', function() {
                 collectActiveDefaults(view);
@@ -7526,17 +7694,19 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         initializeAdminTabs(view);
         initializeDefaultsSubtabs(view);
         bindPosterBadgeEditor(view);
+        initConnectionTests(view);
 
         var form = view.querySelector('#MoonfinConfigForm');
         if (form) {
             form.addEventListener('submit', function (e) {
                 e.preventDefault();
-                if (defaultsState.user && view.querySelector('.moonfinTabPanel[data-tab="defaults"]').classList.contains('is-active')) {
+                if (defaultsState.user && (e.leaving || view.querySelector('.moonfinTabPanel[data-tab="defaults"]').classList.contains('is-active'))) {
                     // The page's other changes are saved too, then the user's.
                     var editing = defaultsState.user;
+                    var edits = userEdits(view);
                     saveConfig(view).then(function () {
                         // Skipped when the admin picked someone else while it saved.
-                        if (defaultsState.user === editing) saveUserSettings(view);
+                        if (defaultsState.user === editing) saveUserSettings(view, edits);
                     }).catch(function () {
                         if (defaultsState.user === editing) showDefaultsUserNote(view, 'Saving failed, so nothing was changed for ' + editing.name + '. Try again.', false);
                     });
@@ -7594,19 +7764,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
         var messagesListContainer = view.querySelector('#MessagesList');
         if (messagesListContainer) {
+            bindRowOrder(messagesListContainer, function (from, to) { moveMessage(view, from, to); });
             messagesListContainer.addEventListener('click', function (event) {
-                var upButton = event.target.closest('.moonfinMessageUpBtn');
-                if (upButton) {
-                    moveMessage(view, upButton.getAttribute('data-message-id') || '', -1);
-                    return;
-                }
-
-                var downButton = event.target.closest('.moonfinMessageDownBtn');
-                if (downButton) {
-                    moveMessage(view, downButton.getAttribute('data-message-id') || '', 1);
-                    return;
-                }
-
                 var editButton = event.target.closest('.moonfinMessageEditBtn');
                 if (editButton) {
                     var editId = editButton.getAttribute('data-message-id') || '';
@@ -7671,6 +7830,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     View.prototype.onResume = function (options) {
         BaseView.prototype.onResume.apply(this, arguments);
         var view = this.view;
+        openView = view;
+        savedForm = null;
         clearSelectedThemeFile(view);
         setThemeUploadResult(view, '', '');
         loadAdminThemesList(view);
@@ -7689,6 +7850,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
     View.prototype.onPause = function () {
         var view = this.view;
+        offerSave(view);
+        openView = null;
         if (view.__moonfinState && view.__moonfinState.timer) {
             clearInterval(view.__moonfinState.timer);
             view.__moonfinState.timer = null;

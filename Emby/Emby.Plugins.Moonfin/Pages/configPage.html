@@ -159,6 +159,11 @@
             font-size: 0.9em;
         }
 
+        #MoonfinConfigPage .moonfinNoMatch {
+            margin: 0;
+            opacity: 0.7;
+        }
+
         #MoonfinConfigPage .moonfinTabPanel {
             display: none;
         }
@@ -187,6 +192,53 @@
             font-weight: 600;
         }
 
+        #MoonfinConfigPage .moonfinTest {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 12px;
+            margin-top: 0.6em;
+            font-size: 0.9em;
+        }
+
+        #MoonfinConfigPage .moonfinGrip {
+            display: inline-flex;
+            flex-shrink: 0;
+            align-items: center;
+            justify-content: center;
+            width: 24px;
+            min-height: 28px;
+            opacity: 0.45;
+            cursor: grab;
+            touch-action: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        #MoonfinConfigPage .moonfinGrip:hover {
+            opacity: 0.9;
+        }
+
+        #MoonfinConfigPage .moonfinOrderRow.is-dragging {
+            position: relative;
+            z-index: 2;
+            background: rgba(128, 128, 128, 0.3) !important;
+            -webkit-backdrop-filter: blur(10px);
+            backdrop-filter: blur(10px);
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+        }
+
+        #MoonfinConfigPage .moonfinOrderRow.is-dragging .moonfinGrip {
+            cursor: grabbing;
+        }
+
+        #MoonfinConfigPage .moonfinOrderRow:first-child [data-dir="up"],
+        #MoonfinConfigPage .detailButtonPickerBar + .moonfinOrderRow [data-dir="up"],
+        #MoonfinConfigPage .moonfinOrderRow:last-child [data-dir="down"] {
+            cursor: default;
+            opacity: 0.35;
+        }
+
         #MoonfinConfigPage .moonfinSaveBar {
             position: sticky;
             bottom: 0;
@@ -202,6 +254,12 @@
             background: rgba(128, 128, 128, 0.16);
             -webkit-backdrop-filter: blur(10px);
             backdrop-filter: blur(10px);
+        }
+
+        #MoonfinConfigPage .moonfinUnsaved {
+            margin-right: auto;
+            color: #d97706;
+            font-size: 0.9em;
         }
 
         #MoonfinConfigPage .moonfinSaveBar .button-submit {
@@ -222,15 +280,19 @@
             display: none !important;
         }
 
-        #MoonfinConfigPage:not(.moonfin-searching) .moonfin-hidden-by-parent {
+        #MoonfinConfigPage:not(.moonfin-searching) .moonfinTabPanel:not(.is-only-set) .moonfin-hidden-by-parent,
+        #MoonfinConfigPage:not(.moonfin-searching) .moonfin-hidden-by-filter {
             display: none !important;
         }
 
-        #MoonfinConfigPage.moonfin-searching .defaultsSubtabPanel {
+        #MoonfinConfigPage.moonfin-searching .defaultsSubtabPanel,
+        #MoonfinConfigPage .is-only-set .defaultsSubtabPanel {
             display: block;
         }
 
-        #MoonfinConfigPage.moonfin-searching .defaultsSubnavBar {
+        #MoonfinConfigPage.moonfin-searching .defaultsSubnavBar,
+        #MoonfinConfigPage .is-only-set .defaultsSubnavBar,
+        #MoonfinConfigPage.moonfin-searching .moonfinOnlySet {
             display: none;
         }
 
@@ -258,11 +320,11 @@
             transition: transform 0.15s;
         }
 
-        #MoonfinConfigPage:not(.moonfin-searching) .moonfinCategory.is-collapsed .moonfinCategoryToggle::before {
+        #MoonfinConfigPage:not(.moonfin-searching) .moonfinTabPanel:not(.is-only-set) .moonfinCategory.is-collapsed .moonfinCategoryToggle::before {
             transform: rotate(-45deg);
         }
 
-        #MoonfinConfigPage:not(.moonfin-searching) .moonfinCategory.is-collapsed > .moonfinCategoryBody {
+        #MoonfinConfigPage:not(.moonfin-searching) .moonfinTabPanel:not(.is-only-set) .moonfinCategory.is-collapsed > .moonfinCategoryBody {
             display: none;
         }
 
@@ -349,7 +411,7 @@
         #MoonfinConfigPage .homeLayoutRow,
         #MoonfinConfigPage .homeAvailableRow {
             display: grid;
-            grid-template-columns: minmax(0, 1fr) auto auto auto;
+            grid-template-columns: auto minmax(0, 1fr) auto auto auto;
             align-items: center;
             gap: 6px;
             min-height: 34px;
@@ -586,7 +648,7 @@
         }
 
         #MoonfinConfigPage .homeLayoutRow.has-edit {
-            grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+            grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
         }
 
         #MoonfinConfigPage .homeLayoutBadge-custom {
@@ -1333,7 +1395,7 @@
 
         #MoonfinConfigPage .labelsRuleHead {
             display: grid;
-            grid-template-columns: 78px minmax(0, 1fr) auto;
+            grid-template-columns: 24px 78px minmax(0, 1fr) auto;
             gap: 12px;
             align-items: center;
             padding: 10px 12px;
@@ -1587,7 +1649,7 @@
             }
 
             #MoonfinConfigPage .labelsRuleHead {
-                grid-template-columns: minmax(0, 1fr) auto;
+                grid-template-columns: 24px minmax(0, 1fr) auto;
             }
 
             #MoonfinConfigPage .labelsRuleHead > .labelsRuleBadge {
@@ -1604,6 +1666,7 @@
         }
 
         #MoonfinConfigPage.moonfin-searching .moonfinPageHead,
+        #MoonfinConfigPage.moonfin-searching .labelsPreview,
         #MoonfinConfigPage.moonfin-searching .moonfinSyncDeps {
             display: none;
         }
@@ -2464,6 +2527,7 @@
                         <svg class="moonfinSearchIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
                         <input type="search" id="MoonfinSettingsSearch" class="moonfinSearchInput" placeholder="Search settings" autocomplete="off" />
                     </div>
+                    <p id="MoonfinSearchEmpty" class="moonfinNoMatch" role="status"></p>
                     <section class="moonfinTabPanel" data-tab="webClient">
                     <div class="moonfinPageHead">
                         <h3 class="moonfinPageTitle">Web Client</h3>
@@ -2542,6 +2606,10 @@
                                 <strong>Advanced:</strong> If a reverse proxy in front of Seerr shows its own login page,
                                 let the Emby server through it. If Emby itself sits behind a reverse proxy, make sure
                                 that proxy forwards <code>/Moonfin/</code> requests to Emby.
+                            </div>
+                            <div class="moonfinTest">
+                                <button type="button" id="SeerrTestBtn" is="emby-button" class="raised">Test Seerr connection</button>
+                                <span id="SeerrTestStatus" role="status"></span>
                             </div>
                         </div>
                         <div class="inputContainer">
@@ -2705,6 +2773,10 @@
                                 This key is also used to fetch posters for the MDBList official list home rows. Without it,
                                 those rows still work but show titles without artwork.
                             </div>
+                            <div class="moonfinTest">
+                                <button type="button" id="TmdbTestBtn" is="emby-button" class="raised">Test TMDB key</button>
+                                <span id="TmdbTestStatus" role="status"></span>
+                            </div>
                         </div>
                         <div class="checkboxContainer">
                             <label>
@@ -2805,9 +2877,9 @@
                             </div>
                         </div>
                         <div class="inputContainer">
-                            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                            <div class="moonfinTest">
                                 <button type="button" id="GamesRommTestBtn" is="emby-button" class="raised">Test RomM connection</button>
-                                <span id="GamesRommStatus" style="font-size:0.9em;opacity:0.7;"></span>
+                                <span id="GamesRommStatus" role="status"></span>
                             </div>
                         </div>
                         <div class="fieldDescription">
@@ -2909,6 +2981,9 @@
                             <strong>Important:</strong> New nullable settings use <strong>Not set / Yes / No</strong> style inputs.
                             <strong>Not set</strong> means "do not force this value" so users keep their own choice.
                         </div>
+
+                        <label class="moonfinPickerOnlyLabel moonfinOnlySet"><input type="checkbox" id="DefaultsOnlySet" /> Show only what's set</label>
+                        <p id="DefaultsNothingSet" class="moonfinNoMatch" role="status"></p>
 
                         <div class="defaultsSubnavBar">
                             <button type="button" class="defaultsSubtabBtn active" data-subtab="account">Account</button>
@@ -4911,7 +4986,7 @@
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Action Buttons</h4>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Default Action Buttons &amp; Order</label>
-                                <div class="fieldDescription">Check which action buttons to show on detail pages and use the arrows to set their order.</div>
+                                <div class="fieldDescription">Check which action buttons to show on detail pages and drag or use the arrows to set their order.</div>
                                 <div id="DefaultDetailButtonsList" style="max-height:260px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:6px;margin-top:6px;"></div>
                             </div>
                             <div class="inputContainer">
@@ -4936,7 +5011,7 @@
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Metadata Row</h4>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Default Metadata Row &amp; Order</label>
-                                <div class="fieldDescription">Check which metadata items to show on detail pages and use the arrows to set their order.</div>
+                                <div class="fieldDescription">Check which metadata items to show on detail pages and drag or use the arrows to set their order.</div>
                                 <div id="DefaultDetailMetadataList" style="max-height:260px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:6px;margin-top:6px;"></div>
                             </div>
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Sections</h4>
@@ -5274,7 +5349,7 @@
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Player Buttons</h4>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Default Player Buttons &amp; Order</label>
-                                <div class="fieldDescription">Check which buttons to show around the player controls and use the arrows to set their order. Play, pause and seek are always shown.</div>
+                                <div class="fieldDescription">Check which buttons to show around the player controls and drag or use the arrows to set their order. Play, pause and seek are always shown.</div>
                                 <div id="DefaultOsdButtonsList" style="max-height:260px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:6px;margin-top:6px;"></div>
                             </div>
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Audio</h4>
@@ -5551,7 +5626,7 @@
                             </div>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Seerr Discovery Rows &amp; Order</label>
-                                <div class="fieldDescription">Enable rows to see on Seerr mainpage and use the arrows to set their order.</div>
+                                <div class="fieldDescription">Enable rows to see on Seerr mainpage and drag or use the arrows to set their order.</div>
                                 <div id="DefaultSeerrDiscoveryList" style="max-height:260px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:6px;margin-top:6px;"></div>
                             </div>
                             <h4 id="DefaultCalendarHeading" style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Calendar</h4>
@@ -6307,6 +6382,16 @@
                                 Secret: never logged.
                             </div>
                         </div>
+                        <div class="inputContainer">
+                            <div class="moonfinTest">
+                                <button type="button" id="PushTestBtn" is="emby-button" class="raised">Send a test push</button>
+                                <span id="PushTestStatus" role="status"></span>
+                            </div>
+                            <div class="fieldDescription">
+                                Goes to the phones you use Moonfin on yourself. It uses the saved settings, so save your
+                                changes first.
+                            </div>
+                        </div>
                     </div>
 
                     <div class="verticalSection">
@@ -6521,8 +6606,9 @@
                     <div class="verticalSection" id="CopySettingsSection">
                         <h3 class="sectionTitle">Copy A User's Settings</h3>
                         <div class="fieldDescription" style="margin-bottom: 0.8em;">
-                            Start someone off with a setup you already like. Only Moonfin settings are copied. API keys and
-                            hidden Continue Watching and Next Up items stay with each user.
+                            Start someone off with a setup you already like, or pick Defaults for everyone to start every
+                            new user off with it. Only Moonfin settings are copied. API keys and hidden Continue Watching
+                            and Next Up items stay with each user.
                         </div>
 
                         <div class="moonfinActionRow">
@@ -6648,6 +6734,7 @@
                     </div>
                     </section>
                     <div class="moonfinSaveBar">
+                        <span class="moonfinUnsaved" role="status"></span>
                         <button is="emby-button" type="submit" class="raised button-submit block">
                             <span>Save</span>
                         </button>

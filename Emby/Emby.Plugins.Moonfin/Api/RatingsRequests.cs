@@ -35,6 +35,14 @@ namespace Emby.Plugins.Moonfin.Api
     {
     }
 
+    /// <summary>Checks the key in the admin page form, so it can be tried before saving.</summary>
+    [Route("/Moonfin/Tmdb/Test", "POST")]
+    [Authenticated(Roles = "Admin")]
+    public class TestTmdbKeyRequest : IReturn<object>
+    {
+        public string? Key { get; set; }
+    }
+
     [Route("/Moonfin/Tmdb/EpisodeRating", "GET")]
     [Authenticated]
     public class GetTmdbEpisodeRatingRequest : IReturn<object>

@@ -50,6 +50,7 @@ func (s *Server) seerrRoutes() {
 	m := s.mux
 	m.HandleFunc("POST /Moonfin/Seerr/Login", s.user(s.handleSeerrLogin))
 	m.HandleFunc("GET /Moonfin/Seerr/Status", s.user(s.handleSeerrStatus))
+	m.HandleFunc("POST /Moonfin/Seerr/Test", s.admin(s.handleSeerrTest))
 	m.HandleFunc("GET /Moonfin/Seerr/Validate", s.user(s.handleSeerrValidate))
 	m.HandleFunc("DELETE /Moonfin/Seerr/Logout", s.user(s.handleSeerrLogout))
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete} {
@@ -84,6 +85,57 @@ func normalizeSeerrURL(raw string) string {
 		return ""
 	}
 	return v
+}
+
+// handleSeerrTest checks the address in the admin page form, so it can be tried
+// before saving.
+func (s *Server) handleSeerrTest(w http.ResponseWriter, r *http.Request) {
+	var body struct{ URL string }
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
+	version, msg := testSeerr(r.Context(), normalizeSeerrURL(body.URL))
+	writeJSON(w, http.StatusOK, M{"ok": msg == "", "version": version, "error": msg})
+}
+
+// testSeerr returns Seerr's version, or what went wrong in words the page can show.
+func testSeerr(ctx context.Context, base string) (version, msg string) {
+	const (
+		notSeerr    = "That address answered, but not like a Seerr server."
+		unreachable = "Couldn't reach Seerr at that address."
+	)
+	if base == "" {
+		return "", "Enter the Seerr address, like http://192.168.1.10:5055."
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/v1/status", nil)
+	if err != nil {
+		return "", unreachable
+	}
+	req.Header.Set("User-Agent", "Moonfin-Server")
+	resp, err := seerrClient.Do(req)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "", "Seerr didn't answer in time."
+	}
+	if err != nil {
+		return "", unreachable
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode/100 == 3:
+		return "", "That address redirects to " + cmp.Or(resp.Header.Get("Location"), "another one") +
+			". Enter the final address, or let this server past the reverse proxy's login page."
+	case resp.StatusCode == http.StatusNotFound:
+		return "", notSeerr
+	case resp.StatusCode/100 != 2:
+		return "", fmt.Sprintf("Seerr answered with status %d.", resp.StatusCode)
+	}
+	var status struct {
+		Version string `json:"version"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&status) != nil || status.Version == "" {
+		return "", notSeerr
+	}
+	return status.Version, ""
 }
 
 func seerrAccount(id Identity) string { return strconv.Itoa(id.UserID) }

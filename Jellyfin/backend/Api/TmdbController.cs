@@ -724,6 +724,16 @@ public class TmdbController : ControllerBase
         return details == null ? NotFound() : Ok(details);
     }
 
+    /// <summary>Checks the key in the admin page form, so it can be tried before saving.</summary>
+    [HttpPost("Test")]
+    [Authorize(Policy = "RequiresElevation")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> TestKey([FromBody] TmdbTestRequest? request, CancellationToken cancellationToken)
+    {
+        var error = await TmdbKeyTest.RunAsync(CreateClient(), request?.Key, ApplyAuth, cancellationToken);
+        return Ok(new { ok = error == null, error });
+    }
+
     private async Task<string?> GetUserApiKey()
     {
         var userId = this.GetUserIdFromClaims();
@@ -774,6 +784,15 @@ public class TmdbController : ControllerBase
         PropertyNameCaseInsensitive = true,
         NumberHandling = JsonNumberHandling.AllowReadingFromString
     };
+}
+
+/// <summary>
+/// Request body for the TMDB key test.
+/// </summary>
+public class TmdbTestRequest
+{
+    /// <summary>The key to try, as typed on the admin page.</summary>
+    public string? Key { get; set; }
 }
 
 // ===== Response Models =====
