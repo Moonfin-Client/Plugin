@@ -262,7 +262,8 @@ namespace Emby.Plugins.Moonfin
                 },
                 () => rommHttp,
                 GameSystemCoreResolver.RommRules,
-                accountsFolder: Path.Combine(DataFolderPath, "romm-accounts"));
+                accountsFolder: Path.Combine(DataFolderPath, "romm-accounts"),
+                snapshotFolder: Path.Combine(DataFolderPath, "romm-cache"));
             RommSaves = new RommSaveSync(Romm);
             InitializeGames(logManager, appHost);
 

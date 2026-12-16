@@ -81,7 +81,7 @@ namespace Emby.Plugins.Moonfin.Api
             var artwork = Artwork();
             if (!GamesEnabled() || artwork == null) return Json(Array.Empty<object>());
 
-            var systems = (await artwork.GetSystemsAsync(request.LibraryId, UserId(), Request.CancellationToken).ConfigureAwait(false)).ToList();
+            var systems = (await artwork.GetSystemsAsync(request.LibraryId, UserId(), Request.CancellationToken, request.CanStream == true).ConfigureAwait(false)).ToList();
 
             var artworkBySystem = await artwork
                 .GetSystemArtworkBatchAsync(request.LibraryId, systems.Select(system => system.Id), Request.CancellationToken)
@@ -95,7 +95,7 @@ namespace Emby.Plugins.Moonfin.Api
             if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var games = Games();
             if (!GamesEnabled() || games == null) return Json(Array.Empty<object>());
-            return Json(games.GetGames(request.LibraryId, request.System, UserId()));
+            return Json(games.GetGames(request.LibraryId, request.System, UserId(), request.CanStream == true));
         }
 
         public async Task<object> Get(GetRecentGamesRequest request)
@@ -109,7 +109,8 @@ namespace Emby.Plugins.Moonfin.Api
                 request.LibraryId,
                 UserId(),
                 string.Equals(request.Sort, "released", StringComparison.OrdinalIgnoreCase),
-                Math.Clamp(request.Limit ?? 16, 1, 100));
+                Math.Clamp(request.Limit ?? 16, 1, 100),
+                request.CanStream == true);
             var artworkBySystem = await artwork
                 .GetSystemArtworkBatchAsync(request.LibraryId, recent.Select(game => game.System).Distinct(StringComparer.Ordinal), Request.CancellationToken)
                 .ConfigureAwait(false);
@@ -122,7 +123,7 @@ namespace Emby.Plugins.Moonfin.Api
             if (!CanSeeLibrary(request.LibraryId)) return NotFound();
             var games = Games();
             if (!GamesEnabled() || games == null) return NotFound();
-            var game = await games.GetGameAsync(request.LibraryId, request.GameId, UserId(), Request.CancellationToken).ConfigureAwait(false);
+            var game = await games.GetGameAsync(request.LibraryId, request.GameId, UserId(), Request.CancellationToken, request.CanStream == true).ConfigureAwait(false);
             return game == null ? NotFound() : Json(game);
         }
 
