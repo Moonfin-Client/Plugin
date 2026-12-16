@@ -4215,7 +4215,7 @@
                                 </select>
                             </div>
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">External Sources</h4>
-                            <div class="fieldDescription" style="margin-bottom:0.75em;">Chart rows the home sections page can offer. IMDb rows need IMDb Charts enabled above, TMDB rows need a TMDB API key.</div>
+                            <div id="DefaultExternalSourcesNote" class="fieldDescription" style="margin-bottom:0.75em;">Chart rows the home sections page can offer. IMDb rows need an MDBList API key, TMDB rows need a TMDB API key.</div>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultImdbRowsSortBy">IMDb Rows Sorting</label>
                                 <select id="DefaultImdbRowsSortBy" is="emby-select"></select>
@@ -6756,7 +6756,42 @@
         }
         </script>
         <script type="text/javascript">
-            function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+            var librariesRequest = null;
+
+            // Every picker asks at once when the page loads, so they share one request.
+            function loadLibraries() {
+                if (!librariesRequest) {
+                    var done = function() { librariesRequest = null; };
+                    librariesRequest = ApiClient.getUserViews({ IncludeHidden: true }, ApiClient.getCurrentUserId()).then(function(result) {
+                        return result.Items || [];
+                    });
+                    librariesRequest.then(done, done);
+                }
+                return librariesRequest;
+            }
+
+            // Saving reads the ticked rows back, so a saved library that isn't in the list
+            // still needs a row or it would be dropped.
+            function withSavedLibraries(shown, libraries, selectedIds) {
+                var missing = selectedIds.filter(function(id) {
+                    return !shown.some(function(item) { return item.Id === id; });
+                });
+                return shown.concat(missing.map(function(id) {
+                    return libraries.find(function(item) { return item.Id === id; })
+                        || { Id: id, Name: 'Library not found (' + id + ')', CollectionType: 'saved earlier' };
+                }));
+            }
+
+            function showLibrariesFailed(picker) {
+                picker.innerHTML = '<div style="padding:8px;color:rgba(255,255,255,0.5);font-size:0.9em;">Couldn\'t load the libraries. What was saved here stays as it is.</div>';
+            }
+
+            // A picker with no rows never loaded, so what was saved stays.
+            function pickedLibraryIds(checkboxClass, saved) {
+                var rows = Array.prototype.slice.call(document.querySelectorAll('.' + checkboxClass));
+                if (!rows.length) return saved;
+                return rows.filter(function(cb) { return cb.checked; }).map(function(cb) { return cb.getAttribute('data-id'); });
+            }
 
             function bindDefaultSettingsSubTabs(page) {
                 var root = page || document;
@@ -7390,13 +7425,12 @@
                 picker.innerHTML = '<div style="padding:8px;color:rgba(255,255,255,0.5);font-size:0.9em;">Loading...</div>';
                 var generation = defaultsState.generation;
 
-                var userId = ApiClient.getCurrentUserId();
-                ApiClient.getUserViews(userId).then(function(result) {
+                loadLibraries().then(function(libraries) {
                     if (generation !== defaultsState.generation) return;
-                    var items = (result.Items || []).filter(function(item) {
+                    var items = withSavedLibraries(libraries.filter(function(item) {
                         var ct = item.CollectionType;
                         return ct === 'movies' || ct === 'tvshows' || ct === 'mixed' || !ct;
-                    });
+                    }), libraries, selectedIds);
                     if (items.length === 0) {
                         picker.innerHTML = '<div style="padding:8px;color:rgba(255,255,255,0.5);font-size:0.9em;">No media libraries found.</div>';
                         return;
@@ -7404,6 +7438,8 @@
                     renderScreensaverPickerRows(picker, checkboxClass, items.map(function(item) {
                         return { value: item.Id, label: item.Name || 'Untitled' };
                     }), selectedIds);
+                }).catch(function() {
+                    if (generation === defaultsState.generation) showLibrariesFailed(picker);
                 });
             }
 
@@ -12156,6 +12192,17 @@
 
                 loadConfigBackupStatus();
 
+                // Saving a form that never filled would blank every setting.
+                var configLoaded = false;
+
+                function reportConfigError(what, error) {
+                    Dashboard.hideLoadingMsg();
+                    var status = error && error.status ? ' (status ' + error.status + ')' : '';
+                    var reason = error && error.message ? ' ' + error.message : '';
+                    Dashboard.alert(what + status + '.' + reason);
+                    console.error('Moonbase config page:', what, error);
+                }
+
                 Dashboard.showLoadingMsg();
                 ApiClient.getPluginConfiguration(MoonfinConfig.pluginUniqueId).then(function(config) {
                     document.querySelector('#EnableSettingsSync').checked = config.EnableSettingsSync;
@@ -12252,7 +12299,10 @@
                     populateDefaults(defaultsState.profiles.global);
                     refreshDefaultsActions();
 
+                    configLoaded = true;
                     Dashboard.hideLoadingMsg();
+                }).catch(function(error) {
+                    reportConfigError('The settings didn\'t load', error);
                 });
 
                 // Fills the User defaults form from one profile's defaults. The same form edits
@@ -12810,13 +12860,12 @@
                     picker.innerHTML = '<div style="padding:8px;color:rgba(255,255,255,0.5);font-size:0.9em;">Loading...</div>';
                     var generation = defaultsState.generation;
 
-                    var userId = ApiClient.getCurrentUserId();
-                    ApiClient.getUserViews(userId).then(function(result) {
+                    loadLibraries().then(function(libraries) {
                         if (generation !== defaultsState.generation) return;
-                        var items = (result.Items || []).filter(function(item) {
+                        var items = withSavedLibraries(libraries.filter(function(item) {
                             var ct = item.CollectionType;
                             return ct === 'movies' || ct === 'tvshows' || ct === 'mixed';
-                        });
+                        }), libraries, selectedIds);
                         if (items.length === 0) {
                             picker.innerHTML = '<div style="padding:8px;color:rgba(255,255,255,0.5);font-size:0.9em;">No media libraries found.</div>';
                             return;
@@ -12825,15 +12874,17 @@
                         for (var i = 0; i < items.length; i++) {
                             var item = items[i];
                             var isChecked = selectedIds.indexOf(item.Id) !== -1;
-                            var typeLabel = item.CollectionType === 'movies' ? 'Movies' : item.CollectionType === 'tvshows' ? 'Shows' : 'Mixed';
+                            var typeLabel = { movies: 'Movies', tvshows: 'Shows', mixed: 'Mixed' }[item.CollectionType] || item.CollectionType || '';
                             html += '<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:4px;cursor:pointer;' + (isChecked ? 'background:rgba(0,164,220,0.1);' : '') + '">' +
-                                '<input type="checkbox" class="adminLibraryCb" data-id="' + item.Id + '"' + (isChecked ? ' checked' : '') + ' style="accent-color:#00a4dc;width:16px;height:16px;">' +
+                                '<input type="checkbox" class="adminLibraryCb" data-id="' + esc(item.Id) + '"' + (isChecked ? ' checked' : '') + ' style="accent-color:#00a4dc;width:16px;height:16px;">' +
                                 '<div style="flex:1;min-width:0;"><div style="font-size:0.9em;color:rgba(255,255,255,0.9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(item.Name || 'Untitled') + '</div>' +
-                                '<div style="font-size:0.75em;color:rgba(255,255,255,0.4);">' + typeLabel + '</div>' +
+                                '<div style="font-size:0.75em;color:rgba(255,255,255,0.4);">' + esc(typeLabel) + '</div>' +
                                 '</div></label>';
                         }
                         picker.innerHTML = html;
                         if (defaultsState.pickerLoaded) defaultsState.pickerLoaded();
+                    }).catch(function() {
+                        if (generation === defaultsState.generation) showLibrariesFailed(picker);
                     });
                 }
 
@@ -12895,10 +12946,8 @@
                     if (!picker) return;
                     picker.innerHTML = '<div style="padding:8px;color:rgba(255,255,255,0.5);font-size:0.9em;">Loading...</div>';
 
-                    var userId = ApiClient.getCurrentUserId();
-                    // Hidden ones too, or a library the admin hid from their own home would drop out of the saved list.
-                    ApiClient.getUserViews({ IncludeHidden: true }, userId).then(function(result) {
-                        var items = result.Items || [];
+                    loadLibraries().then(function(libraries) {
+                        var items = withSavedLibraries(libraries, libraries, selectedIds);
                         if (items.length === 0) {
                             picker.innerHTML = '<div style="padding:8px;color:rgba(255,255,255,0.5);font-size:0.9em;">No libraries found.</div>';
                             return;
@@ -12908,12 +12957,14 @@
                             var item = items[i];
                             var isChecked = selectedIds.indexOf(item.Id) !== -1;
                             html += '<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:4px;cursor:pointer;' + (isChecked ? 'background:rgba(0,164,220,0.1);' : '') + '">' +
-                                '<input type="checkbox" class="' + checkboxClass + '" data-id="' + item.Id + '"' + (isChecked ? ' checked' : '') + ' style="accent-color:#00a4dc;width:16px;height:16px;">' +
+                                '<input type="checkbox" class="' + checkboxClass + '" data-id="' + esc(item.Id) + '"' + (isChecked ? ' checked' : '') + ' style="accent-color:#00a4dc;width:16px;height:16px;">' +
                                 '<div style="flex:1;min-width:0;"><div style="font-size:0.9em;color:rgba(255,255,255,0.9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(item.Name || 'Untitled') + '</div>' +
                                 '<div style="font-size:0.75em;color:rgba(255,255,255,0.4);">' + esc(item.CollectionType || 'mixed') + '</div>' +
                                 '</div></label>';
                         }
                         picker.innerHTML = html;
+                    }).catch(function() {
+                        showLibrariesFailed(picker);
                     });
                 }
 
@@ -12924,14 +12975,18 @@
                 function loadRommLibraryPicker(selectedId) {
                     var select = document.querySelector('#GamesRommLibraryId');
                     if (!select) return;
-                    ApiClient.getUserViews(ApiClient.getCurrentUserId()).then(function(result) {
-                        var html = '<option value="">None</option>';
-                        (result.Items || []).forEach(function(item) {
-                            html += '<option value="' + esc(item.Id) + '">' + esc(item.Name || 'Untitled') + '</option>';
-                        });
-                        select.innerHTML = html;
-                        select.value = selectedId;
-                    });
+                    var saved = selectedId ? [selectedId] : [];
+                    function fill(items, value) {
+                        select.innerHTML = '<option value="">None</option>' + items.map(function(item) {
+                            return '<option value="' + esc(item.Id) + '">' + esc(item.Name || 'Untitled') + '</option>';
+                        }).join('');
+                        select.value = value;
+                    }
+                    // Holds the saved pick while the list loads, or if it never does.
+                    fill(saved.map(function(id) { return { Id: id, Name: 'Saved library' }; }), selectedId);
+                    loadLibraries().then(function(libraries) {
+                        fill(withSavedLibraries(libraries, libraries, saved), select.value);
+                    }).catch(function() {});
                 }
 
                 function initRommTest() {
@@ -13326,7 +13381,7 @@
                         }
                         if (info && info.likelyUnreachable) {
                             msg += ' The server could only find a loopback address, which Seerr likely cannot reach.'
-                                + ' Set the Public Server URL above.';
+                                + ' Set the Public Server URL under Web Client.';
                         }
                         note.textContent = msg;
                     }).catch(function() {
@@ -13364,6 +13419,9 @@
                 }
 
                 function submit() {
+                    if (!configLoaded) {
+                        return Promise.reject(new Error('The settings never finished loading, so reload the page first.'));
+                    }
                     return ApiClient.getPluginConfiguration(MoonfinConfig.pluginUniqueId).then(function(config) {
                         config.EnableSettingsSync = document.querySelector('#EnableSettingsSync').checked;
                         config.SeerrEnabled = document.querySelector('#SeerrEnabled').checked;
@@ -13378,8 +13436,8 @@
                         config.StuckDownloadNotify = document.querySelector('#StuckDownloadNotify').checked;
                         config.StuckDownloadStalledHours = wholeNumberIn(document.querySelector('#StuckDownloadStalledHours').value, 1, 168, 6);
                         config.PushRelayEnabled = document.querySelector('#PushRelayEnabled').checked;
-                        config.PushRelayUrl = document.querySelector('#PushRelayUrl').value || 'https://push.moonfin.io/send';
-                        config.PushRelayAppKey = document.querySelector('#PushRelayAppKey').value || null;
+                        config.PushRelayUrl = document.querySelector('#PushRelayUrl').value.trim() || 'https://push.moonfin.io/send';
+                        config.PushRelayAppKey = document.querySelector('#PushRelayAppKey').value.trim() || null;
                         config.FcmServiceAccountJson = document.querySelector('#FcmServiceAccountJson').value || null;
                         config.FcmServiceAccountPath = document.querySelector('#FcmServiceAccountPath').value || null;
                         config.DefaultNotifyOnNewMedia = getNullableBoolSelect('#DefaultNotifyOnNewMedia');
@@ -13427,32 +13485,19 @@
                         config.AnimeMarkerShowAnimeCanon = document.querySelector('#AnimeMarkerShowAnimeCanon').checked;
                         config.AnimeMarkerMaxAgeDays = parseInt(document.querySelector('#AnimeMarkerMaxAgeDays').value, 10) || 30;
                         config.AnimeMarkerVerboseLogging = document.querySelector('#AnimeMarkerVerboseLogging').checked;
-                        config.AnimeMarkerLibraryIds = Array.prototype.slice.call(
-                            document.querySelectorAll('.animeMarkerLibraryCb:checked')
-                        ).map(function (cb) { return cb.getAttribute('data-id'); });
+                        config.AnimeMarkerLibraryIds = pickedLibraryIds('animeMarkerLibraryCb', config.AnimeMarkerLibraryIds);
                         config.PosterBadgeRules = getPosterBadgeRules();
                         config.PosterBadgeDefaults = getPosterBadgeDefaults();
                         config.WebDefaultServerUrl = document.querySelector('#WebDefaultServerUrl').value || null;
                         config.WebForcedServerUrl = document.querySelector('#WebForcedServerUrl').value || null;
                         config.WebEnableWebRtcScan = document.querySelector('#WebEnableWebRtcScan').checked;
 
-                        if (document.querySelector('.defaultHiddenLibraryCb') != null) {
-                            config.DefaultHiddenLibraryIds = Array.prototype.slice.call(
-                                document.querySelectorAll('.defaultHiddenLibraryCb:checked')
-                            ).map(function (cb) { return cb.getAttribute('data-id'); });
-                        }
-
-                        if (document.querySelector('.defaultHiddenFromLatestLibraryCb') != null) {
-                            config.DefaultHiddenFromLatestLibraryIds = Array.prototype.slice.call(
-                                document.querySelectorAll('.defaultHiddenFromLatestLibraryCb:checked')
-                            ).map(function (cb) { return cb.getAttribute('data-id'); });
-                        }
+                        config.DefaultHiddenLibraryIds = pickedLibraryIds('defaultHiddenLibraryCb', config.DefaultHiddenLibraryIds);
+                        config.DefaultHiddenFromLatestLibraryIds = pickedLibraryIds('defaultHiddenFromLatestLibraryCb', config.DefaultHiddenFromLatestLibraryIds);
 
                         config.GamesEnabled = document.querySelector('#GamesEnabled').checked;
                         config.GamesIsolateWebApp = document.querySelector('#GamesIsolateWebApp').checked;
-                        config.GameLibraryIds = Array.prototype.slice.call(
-                            document.querySelectorAll('.gameLibraryCb:checked')
-                        ).map(function (cb) { return cb.getAttribute('data-id'); });
+                        config.GameLibraryIds = pickedLibraryIds('gameLibraryCb', config.GameLibraryIds);
                         config.GamesRommUrl = document.querySelector('#GamesRommUrl').value.trim() || null;
                         config.GamesRommToken = document.querySelector('#GamesRommToken').value.trim() || null;
                         config.GamesRommLibraryId = document.querySelector('#GamesRommLibraryId').value || null;
@@ -13895,7 +13940,9 @@
                             return false;
                         }
                         Dashboard.showLoadingMsg();
-                        submit();
+                        submit().catch(function(error) {
+                            reportConfigError('The settings weren\'t saved', error);
+                        });
                         return false;
                     });
 

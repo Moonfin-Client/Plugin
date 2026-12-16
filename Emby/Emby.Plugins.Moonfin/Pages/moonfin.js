@@ -3,10 +3,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
     var PluginUniqueId = '9a1b2c3d-4e5f-6789-abcd-ef0123456789';
 
-    function esc(str) {
-        return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    }
-
     var RATING_SOURCES = [
         { id: 'tomatoes', label: 'Rotten Tomatoes' },
         { id: 'tomatoes_audience', label: 'RT Audience Score' },
@@ -30,8 +26,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         { id: 'recentlyreleased', label: 'Recently Released' }
     ];
 
-    // This declaration wins over the one above. Quotes too, since the result also goes into
-    // attributes.
+    // Quotes too, since the result also goes into attributes.
     function esc(s) {
         var d = document.createElement('div');
         d.textContent = s;
@@ -646,6 +641,51 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
 
     // ── Pickers ─────────────────────────────────────────────────────────────
 
+    var librariesRequest = null;
+
+    // Every picker asks at once when the page loads, so they share one request. Emby leaves the
+    // libraries an admin hid from their own home out of their views, so the media folders fill
+    // those in.
+    function loadLibraries() {
+        if (!librariesRequest) {
+            var done = function () { librariesRequest = null; };
+            librariesRequest = Promise.all([
+                ApiClient.getUserViews(ApiClient.getCurrentUserId()),
+                ApiClient.getJSON(ApiClient.getUrl('Library/MediaFolders')).catch(function () { return {}; })
+            ]).then(function (results) {
+                var views = results[0].Items || [];
+                return views.concat((results[1].Items || []).filter(function (folder) {
+                    return !views.some(function (view) { return view.Id === folder.Id; });
+                }));
+            });
+            librariesRequest.then(done, done);
+        }
+        return librariesRequest;
+    }
+
+    // Saving reads the ticked rows back, so a saved library that isn't in the list still needs
+    // a row or it would be dropped.
+    function withSavedLibraries(shown, libraries, selectedIds) {
+        var missing = selectedIds.filter(function (id) {
+            return !shown.some(function (item) { return item.Id === id; });
+        });
+        return shown.concat(missing.map(function (id) {
+            return libraries.find(function (item) { return item.Id === id; })
+                || { Id: id, Name: 'Library not found (' + id + ')', CollectionType: 'saved earlier' };
+        }));
+    }
+
+    function showLibrariesFailed(picker) {
+        picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Couldn\'t load the libraries. What was saved here stays as it is.</div>';
+    }
+
+    // A picker with no rows never loaded, so what was saved stays.
+    function pickedLibraryIds(view, checkboxClass, saved) {
+        var rows = Array.prototype.slice.call(view.querySelectorAll('.' + checkboxClass));
+        if (!rows.length) return saved;
+        return rows.filter(function (cb) { return cb.checked; }).map(function (cb) { return cb.getAttribute('data-id'); });
+    }
+
     function loadGameLibraryPicker(view, selectedIds) {
         loadLibraryPicker(view, '#GameLibraryPicker', 'gameLibraryCb', selectedIds);
     }
@@ -653,14 +693,18 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     function loadRommLibraryPicker(view, selectedId) {
         var select = view.querySelector('#GamesRommLibraryId');
         if (!select) return;
-        ApiClient.getUserViews(ApiClient.getCurrentUserId()).then(function (result) {
-            var html = '<option value="">None</option>';
-            (result.Items || []).forEach(function (item) {
-                html += '<option value="' + esc(item.Id) + '">' + esc(item.Name || 'Untitled') + '</option>';
-            });
-            select.innerHTML = html;
-            select.value = selectedId;
-        });
+        var saved = selectedId ? [selectedId] : [];
+        function fill(items, value) {
+            select.innerHTML = '<option value="">None</option>' + items.map(function (item) {
+                return '<option value="' + esc(item.Id) + '">' + esc(item.Name || 'Untitled') + '</option>';
+            }).join('');
+            select.value = value;
+        }
+        // Holds the saved pick while the list loads, or if it never does.
+        fill(saved.map(function (id) { return { Id: id, Name: 'Saved library' }; }), selectedId);
+        loadLibraries().then(function (libraries) {
+            fill(withSavedLibraries(libraries, libraries, saved), select.value);
+        }).catch(function () {});
     }
 
     function initRommTest(view) {
@@ -701,9 +745,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         var picker = view.querySelector(pickerSelector);
         if (!picker) return;
         picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Loading...</div>';
-        var userId = ApiClient.getCurrentUserId();
-        ApiClient.getUserViews(userId).then(function (result) {
-            var items = result.Items || [];
+        loadLibraries().then(function (libraries) {
+            var items = withSavedLibraries(libraries, libraries, selectedIds);
             if (items.length === 0) {
                 picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">No libraries found.</div>';
                 return;
@@ -713,11 +756,13 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 var item = items[i];
                 var isChecked = selectedIds.indexOf(item.Id) !== -1;
                 html += '<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:4px;cursor:pointer;' + (isChecked ? 'background:rgba(82,181,75,0.15);' : '') + '">' +
-                    '<input type="checkbox" class="' + checkboxClass + '" data-id="' + item.Id + '"' + (isChecked ? ' checked' : '') + ' style="width:16px;height:16px;">' +
+                    '<input type="checkbox" class="' + checkboxClass + '" data-id="' + esc(item.Id) + '"' + (isChecked ? ' checked' : '') + ' style="width:16px;height:16px;">' +
                     '<div style="flex:1;min-width:0;"><div style="font-size:0.9em;color:rgba(128,128,128,0.9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(item.Name || 'Untitled') + '</div>' +
                     '<div style="font-size:0.75em;color:rgba(128,128,128,0.4);">' + esc(item.CollectionType || 'mixed') + '</div></div></label>';
             }
             picker.innerHTML = html;
+        }).catch(function () {
+            showLibrariesFailed(picker);
         });
     }
 
@@ -933,13 +978,12 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         if (!picker) return;
         picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Loading...</div>';
         var generation = defaultsState.generation;
-        var userId = ApiClient.getCurrentUserId();
-        ApiClient.getUserViews(userId).then(function (result) {
+        loadLibraries().then(function (libraries) {
             if (generation !== defaultsState.generation) return;
-            var items = (result.Items || []).filter(function (item) {
+            var items = withSavedLibraries(libraries.filter(function (item) {
                 var ct = item.CollectionType;
                 return ct === 'movies' || ct === 'tvshows' || ct === 'mixed';
-            });
+            }), libraries, selectedIds);
             if (items.length === 0) {
                 picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">No media libraries found.</div>';
                 return;
@@ -948,18 +992,18 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             for (var i = 0; i < items.length; i++) {
                 var item = items[i];
                 var isChecked = selectedIds.indexOf(item.Id) !== -1;
-                var typeLabel = item.CollectionType === 'movies' ? 'Movies' : item.CollectionType === 'tvshows' ? 'Shows' : 'Mixed';
+                var typeLabel = { movies: 'Movies', tvshows: 'Shows', mixed: 'Mixed' }[item.CollectionType] || item.CollectionType || '';
                 html += '<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:4px;cursor:pointer;' + (isChecked ? 'background:rgba(0,164,220,0.1);' : '') + '">' +
-                    '<input type="checkbox" class="adminLibraryCb" data-id="' + item.Id + '"' + (isChecked ? ' checked' : '') + ' style="accent-color:#00a4dc;width:16px;height:16px;">' +
+                    '<input type="checkbox" class="adminLibraryCb" data-id="' + esc(item.Id) + '"' + (isChecked ? ' checked' : '') + ' style="accent-color:#00a4dc;width:16px;height:16px;">' +
                     '<div style="flex:1;min-width:0;"><div style="font-size:0.9em;color:rgba(128,128,128,0.9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(item.Name || 'Untitled') + '</div>' +
-                    '<div style="font-size:0.75em;color:rgba(128,128,128,0.4);">' + typeLabel + '</div></div></label>';
+                    '<div style="font-size:0.75em;color:rgba(128,128,128,0.4);">' + esc(typeLabel) + '</div></div></label>';
             }
             picker.innerHTML = html;
             defaultsPickerLoaded(view);
+        }).catch(function () {
+            if (generation === defaultsState.generation) showLibrariesFailed(picker);
         });
     }
-
-
 
     function loadAdminGenrePicker(view, selectedIds) {
         var picker = view.querySelector('#DefaultGenrePicker');
@@ -1012,13 +1056,12 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         if (!picker) return;
         picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">Loading...</div>';
         var generation = defaultsState.generation;
-        var userId = ApiClient.getCurrentUserId();
-        ApiClient.getUserViews(userId).then(function (result) {
+        loadLibraries().then(function (libraries) {
             if (generation !== defaultsState.generation) return;
-            var items = (result.Items || []).filter(function (item) {
+            var items = withSavedLibraries(libraries.filter(function (item) {
                 var ct = item.CollectionType;
                 return ct === 'movies' || ct === 'tvshows' || ct === 'mixed' || !ct;
-            });
+            }), libraries, selectedIds);
             if (items.length === 0) {
                 picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">No media libraries found.</div>';
                 return;
@@ -1027,6 +1070,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 return { value: item.Id, label: item.Name || 'Untitled' };
             }), selectedIds);
             defaultsPickerLoaded(view);
+        }).catch(function () {
+            if (generation === defaultsState.generation) showLibrariesFailed(picker);
         });
     }
 
@@ -1805,10 +1850,19 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         return /^(imdb|tmdb)_/.test(type) || type === 'mdblist_watching_now';
     }
 
+    // A genre, collection or playlist row only shows for the user when its category
+    // is on, so adding one here switches the category on.
+    var HOME_LAYOUT_ROW_TOGGLES = {
+        collections: { setting: 'displayCollectionsRows', select: '#DefaultDisplayCollectionsRows' },
+        playlists: { setting: 'displayPlaylistsRows', select: '#DefaultDisplayPlaylistsRows' },
+        genres: { setting: 'displayGenresRows', select: '#DefaultDisplayGenresRows' }
+    };
+
     function getHomeLayoutState(view) {
         if (!view.__moonfinHomeLayout) {
             view.__moonfinHomeLayout = {
                 sections: [],
+                pluginSourcesAtLoad: {},
                 selectedIndex: null,
                 activeTab: 'builtin',
                 search: '',
@@ -2173,6 +2227,11 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         var state = getHomeLayoutState(view);
         initializeHomeLayoutAvailableRows(state);
         state.sections = normalizeHomeSections(savedSections, legacyOrder);
+        // Rows that were already there don't count, or every save would switch it back on.
+        state.pluginSourcesAtLoad = {};
+        state.sections.forEach(function (section) {
+            if (section.pluginSource) state.pluginSourcesAtLoad[section.pluginSource] = true;
+        });
         state.selectedIndex = state.sections.length > 0 ? state.sections.length - 1 : null;
         renumberHomeLayoutSections(state);
         bindHomeLayoutEditorEvents(view);
@@ -3233,6 +3292,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             populateDefaults(view, defaultsState.profiles.global);
             refreshDefaultsActions(view);
 
+            view.__moonfinConfigLoaded = true;
             loading.hide();
         }).catch(reportConfigError);
     }
@@ -3586,6 +3646,10 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     function saveConfig(view) {
         loading.show();
         return ApiClient.getPluginConfiguration(PluginUniqueId).then(function (config) {
+            // Saving a form that never filled would blank every setting.
+            if (!view.__moonfinConfigLoaded) {
+                throw new Error('The settings never finished loading, so reload the page first.');
+            }
             config.EnableSettingsSync = view.querySelector('#EnableSettingsSync').checked;
             config.SeerrEnabled = view.querySelector('#SeerrEnabled').checked;
             config.SeerrUrl = view.querySelector('#SeerrUrl').value || null;
@@ -3620,11 +3684,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             config.AnimeMarkerShowAnimeCanon = view.querySelector('#AnimeMarkerShowAnimeCanon').checked;
             config.AnimeMarkerMaxAgeDays = parseInt(view.querySelector('#AnimeMarkerMaxAgeDays').value, 10) || 30;
             config.AnimeMarkerVerboseLogging = view.querySelector('#AnimeMarkerVerboseLogging').checked;
-            // Only read once the picker has drawn, so a save during its load keeps the stored list.
-            if (view.querySelector('#AnimeMarkerLibraryPicker .animeMarkerLibraryCb')) {
-                config.AnimeMarkerLibraryIds = Array.prototype.slice.call(view.querySelectorAll('.animeMarkerLibraryCb:checked'))
-                    .map(function (cb) { return cb.getAttribute('data-id'); });
-            }
+            config.AnimeMarkerLibraryIds = pickedLibraryIds(view, 'animeMarkerLibraryCb', config.AnimeMarkerLibraryIds);
             config.PosterBadgeRules = getPosterBadgeRules();
             config.PosterBadgeDefaults = getPosterBadgeDefaults();
             config.FcmServiceAccountJson = view.querySelector('#FcmServiceAccountJson').value || null;
@@ -3659,20 +3719,12 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             config.LiveTvIncompleteThresholdPercent = Math.min(100, Math.max(50, parseInt(view.querySelector('#LiveTvIncompleteThresholdPercent').value, 10) || 90));
             config.LiveTvDeleteIncompleteCopies = view.querySelector('#LiveTvDeleteIncompleteCopies').checked;
 
-            if (view.querySelector('.defaultHiddenLibraryCb') != null) {
-                config.DefaultHiddenLibraryIds = Array.prototype.slice.call(view.querySelectorAll('.defaultHiddenLibraryCb:checked'))
-                    .map(function (cb) { return cb.getAttribute('data-id'); });
-            }
-
-            if (view.querySelector('.defaultHiddenFromLatestLibraryCb') != null) {
-                config.DefaultHiddenFromLatestLibraryIds = Array.prototype.slice.call(view.querySelectorAll('.defaultHiddenFromLatestLibraryCb:checked'))
-                    .map(function (cb) { return cb.getAttribute('data-id'); });
-            }
+            config.DefaultHiddenLibraryIds = pickedLibraryIds(view, 'defaultHiddenLibraryCb', config.DefaultHiddenLibraryIds);
+            config.DefaultHiddenFromLatestLibraryIds = pickedLibraryIds(view, 'defaultHiddenFromLatestLibraryCb', config.DefaultHiddenFromLatestLibraryIds);
 
             config.GamesEnabled = view.querySelector('#GamesEnabled').checked;
             config.GamesIsolateWebApp = view.querySelector('#GamesIsolateWebApp').checked;
-            config.GameLibraryIds = Array.prototype.slice.call(view.querySelectorAll('.gameLibraryCb:checked'))
-                .map(function (cb) { return cb.getAttribute('data-id'); });
+            config.GameLibraryIds = pickedLibraryIds(view, 'gameLibraryCb', config.GameLibraryIds);
             config.GamesRommUrl = view.querySelector('#GamesRommUrl').value.trim() || null;
             config.GamesRommToken = view.querySelector('#GamesRommToken').value.trim() || null;
             config.GamesRommLibraryId = view.querySelector('#GamesRommLibraryId').value || null;
@@ -3899,6 +3951,13 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.rewatchSortBy = view.querySelector('#DefaultRewatchSortBy').value || null;
         d.displaySinceYouWatchedRows = getNullableBoolSelect(view, '#DefaultDisplaySinceYouWatchedRows');
         d.homeImageUseSeriesImage = getNullableBoolSelect(view, '#DefaultHomeImageUseSeriesImage');
+        var homeLayout = getHomeLayoutState(view);
+        homeLayout.sections.forEach(function (section) {
+            var toggle = HOME_LAYOUT_ROW_TOGGLES[section.pluginSource];
+            if (!toggle || homeLayout.pluginSourcesAtLoad[section.pluginSource]) return;
+            d[toggle.setting] = true;
+            setNullableBoolSelect(view, toggle.select, true);
+        });
         var homeSections = getHomeSectionsValue(view);
         d.homeSections = homeSections;
         d.homeRowOrder = getHomeRowOrderValue(view, homeSections);
