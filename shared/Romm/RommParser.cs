@@ -9,12 +9,17 @@ namespace Moonfin.Romm;
 
 /// <summary>
 /// Reads RomM's platform and ROM listings into the models Moonfin serves. Anything Moonfin can't
-/// play is dropped here: platforms without a core, games missing from RomM's disk, and games with
-/// no file the core accepts.
+/// play is dropped here: platforms with neither a core nor RomM streaming, games missing from
+/// RomM's disk, and games with no file the core accepts. A stream-only platform keeps its games
+/// without a core: they play on one of RomM's emulator containers, not on this server.
 /// </summary>
 public static class RommParser
 {
-    public static List<RommPlatform> ParsePlatforms(JsonElement platforms)
+    /// <param name="platforms">The platform listing RomM returned.</param>
+    /// <param name="streamableSlugs">Platform slugs RomM streams, kept even without a core.</param>
+    public static List<RommPlatform> ParsePlatforms(
+        JsonElement platforms,
+        ICollection<string>? streamableSlugs = null)
     {
         var result = new List<RommPlatform>();
         if (platforms.ValueKind != JsonValueKind.Array)
@@ -29,13 +34,15 @@ public static class RommParser
             var slug = Text(platform, "slug");
             var core = RommPlatformCores.CoreFor(slug);
             var fsSlug = Text(platform, "fs_slug");
-            if (id == null || core == null || fsSlug == null || Bool(platform, "missing_from_fs"))
+            var streamable = slug != null && streamableSlugs?.Contains(slug) == true;
+            if (id == null || fsSlug == null || Bool(platform, "missing_from_fs") ||
+                (core == null && !streamable))
             {
                 continue;
             }
 
             // Two RomM folders can map to the same system, so the second one adds its folder name.
-            var systemId = RommPlatformCores.ShortNameFor(slug)!;
+            var systemId = RommPlatformCores.ShortNameFor(slug!) ?? slug!;
             if (!usedIds.Add(systemId))
             {
                 systemId = systemId + " (" + fsSlug + ")";
@@ -47,7 +54,9 @@ public static class RommParser
                 Id = id.Value,
                 SystemId = systemId,
                 Name = Text(platform, "display_name") ?? Text(platform, "custom_name") ?? Text(platform, "name") ?? systemId,
-                Core = core,
+                Slug = slug!,
+                // Empty on a stream-only platform: nothing here plays its games.
+                Core = core ?? string.Empty,
             };
 
             foreach (var firmware in Items(platform, "firmware"))
@@ -70,6 +79,82 @@ public static class RommParser
 
         return result;
     }
+
+    /// <summary>
+    /// RomM's streaming config. A row needs a platform and emulator. Its label is RomM's play
+    /// button text for the platform ("PCSX2", "RA PPSSPP"), falling back to RomM's emulator label
+    /// table, then the emulator id.
+    /// </summary>
+    public static RommStreamingConfig ParseStreamingConfig(JsonElement root)
+    {
+        var config = new RommStreamingConfig();
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return config;
+        }
+
+        config.Enabled = Bool(root, "enabled");
+        root.TryGetProperty("emulator_labels", out var labels);
+        foreach (var row in Items(root, "containers"))
+        {
+            var platform = Text(row, "platform");
+            var emulator = Text(row, "emulator");
+            if (platform == null || emulator == null || config.Platforms.ContainsKey(platform))
+            {
+                continue;
+            }
+
+            config.Platforms[platform] = new RommStreamingPlatform
+            {
+                Platform = platform,
+                Emulator = emulator,
+                Label = Text(row, "label")
+                    ?? (labels.ValueKind == JsonValueKind.Object ? Text(labels, emulator) : null)
+                    ?? emulator,
+            };
+        }
+
+        return config;
+    }
+
+    public static RommStreamClaim? ParseStreamClaim(JsonElement root)
+    {
+        var platform = Text(root, "platform");
+        var container = Text(root, "container");
+        var claimedAt = Text(root, "claimed_at");
+        return platform == null || container == null || claimedAt == null
+            ? null
+            : new RommStreamClaim { Platform = platform, Container = container, ClaimedAt = claimedAt, Label = Text(root, "label") ?? string.Empty };
+    }
+
+    /// <summary>The state ids RomM would resume as they are.</summary>
+    public static RommStatePicks ParseStatePicks(JsonElement root) => new RommStatePicks
+    {
+        Native = IntList(root, "native"),
+    };
+
+    private static List<int> IntList(JsonElement root, string name) =>
+        root.ValueKind == JsonValueKind.Object &&
+        root.TryGetProperty(name, out var values) &&
+        values.ValueKind == JsonValueKind.Array
+            ? values.EnumerateArray()
+                .Where(value => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _))
+                .Select(value => value.GetInt32())
+                .ToList()
+            : new List<int>();
+
+    public static RommStreamStatus ParseStreamStatus(JsonElement root) => new RommStreamStatus
+    {
+        Active = Text(root, "status") == "active",
+        Host = Text(root, "host"),
+        Phase = Text(root, "extraction_phase"),
+    };
+
+    /// <summary>RomM's <c>released</c> on save-and-exit; an answer without one counts as released.</summary>
+    public static bool ParseStreamReleased(JsonElement root) =>
+        root.ValueKind != JsonValueKind.Object ||
+        !root.TryGetProperty("released", out var released) ||
+        released.ValueKind != JsonValueKind.False;
 
     public static List<RommGame> ParseRoms(
         JsonElement items,
@@ -169,7 +254,9 @@ public static class RommParser
                 sheetName = name;
             }
 
-            if (!rules.IsPlayableForCore(core, name))
+            // A stream-only platform has no core; the ROM runs on RomM's container, so any
+            // game file is enough to name the game.
+            if (core.Length > 0 && !rules.IsPlayableForCore(core, name))
             {
                 continue;
             }
@@ -211,6 +298,15 @@ public static class RommParser
             FileName = Text(picked, "file_name")!,
             SizeBytes = chosenSize,
         };
+
+        // A stream-only platform never serves this file: RomM hands the ROM to its own
+        // container, so archive unpacking and core rules do not apply.
+        if (core.Length == 0)
+        {
+            game.ServedName = game.Rom.FileName;
+            game.ServedSizeBytes = game.Rom.SizeBytes;
+            return true;
+        }
 
         if (!chosenIsArchive || rules.KeepArchiveIntact(core, game.Rom.FileName))
         {
