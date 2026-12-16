@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
 type M = map[string]any
@@ -134,11 +135,21 @@ func IsReserved(id string) bool { return slices.Contains(reservedIDs, id) }
 // MaxBytes is the largest theme file the servers take.
 const MaxBytes = 256 << 10
 
+// JSONBody is the theme without its UTF-8 BOM, for parsing it and for sending it
+// to the apps. The stored file keeps the BOM.
+func JSONBody(raw []byte) []byte {
+	return bytes.TrimPrefix(raw, []byte("\ufeff"))
+}
+
 // ValidateBytes checks a theme file the way the upload route takes it: the
 // size limit first, then the JSON, then Validate.
 func ValidateBytes(raw []byte) (id, displayName string, errs, warns []string) {
 	if len(raw) > MaxBytes {
 		return "", "", []string{fmt.Sprintf("Theme JSON exceeds max size (%d bytes).", MaxBytes)}, nil
+	}
+	raw = JSONBody(raw)
+	if !utf8.Valid(raw) || !json.Valid(raw) {
+		return "", "", []string{"Invalid JSON body."}, nil
 	}
 	var theme M
 	if json.Unmarshal(raw, &theme) != nil || theme == nil {

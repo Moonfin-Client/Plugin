@@ -5528,7 +5528,7 @@
                         <h3 class="sectionTitle">Uploaded Themes</h3>
                         <div class="fieldDescription" style="margin-bottom: 0.8em;">
                             Upload theme editor JSON exports so Moonfin clients can download and apply them.
-                            Uploaded themes are synced to Mobile-Desktop, tvOS, and Smart-TV through plugin sync.
+                            Uploaded themes are synced to Mobile-Desktop, tvOS, Smart-TV, and Roku through plugin sync.
                         </div>
                         <div style="background-color: rgba(0, 164, 220, 0.1); border: 1px solid rgba(0, 164, 220, 0.3); border-radius: 10px; padding: 0.8em 1.2em; margin-bottom: 1em; font-size: 0.9em;">
                             <strong>Validation:</strong> The server validates theme schema and field ranges on upload.
@@ -9246,6 +9246,7 @@
                         + (checksum ? ' • SHA256: ' + esc(checksum.slice(0, 12)) + '…' : '')
                         + '</div>'
                         + '</div>'
+                        + '<button type="button" class="adminThemeDownloadBtn" data-theme-id="' + esc(id) + '" title="Download theme" style="background:none;border:1px solid rgba(255,255,255,0.35);color:rgba(255,255,255,0.85);border-radius:4px;padding:2px 8px;cursor:pointer;line-height:1.1;">Download</button>'
                         + '<button type="button" class="adminThemeDeleteBtn" data-theme-id="' + esc(id) + '" title="Delete theme" style="background:none;border:1px solid rgba(239,68,68,0.6);color:#ef4444;border-radius:4px;padding:2px 8px;cursor:pointer;line-height:1.1;">&#x2715;</button>'
                         + '</div>';
                 });
@@ -9314,11 +9315,12 @@
                             throw new Error('Theme file must contain a JSON object.');
                         }
 
+                        // The file goes up as written, so the server keeps its formatting and measures its real size.
                         var serverUrl = ApiClient.serverAddress ? ApiClient.serverAddress() : '';
                         return fetch(serverUrl + '/Moonfin/Admin/Themes', {
                             method: 'POST',
                             headers: getMoonfinAuthHeaders(),
-                            body: JSON.stringify(payload)
+                            body: file
                         });
                     })
                     .then(parseJsonResponse)
@@ -9345,6 +9347,35 @@
                         if (uploadButton && !(fileInput && fileInput.files && fileInput.files.length)) {
                             uploadButton.disabled = true;
                         }
+                    });
+            }
+
+            function downloadUploadedTheme(themeId) {
+                if (!themeId) {
+                    return;
+                }
+
+                var serverUrl = ApiClient.serverAddress ? ApiClient.serverAddress() : '';
+                setThemeUploadResult('', '');
+
+                fetch(serverUrl + '/Moonfin/Admin/Themes/' + encodeURIComponent(themeId), {
+                    method: 'GET',
+                    headers: getMoonfinAuthHeaders()
+                })
+                    .then(function(response) {
+                        return response.ok ? response.blob() : parseJsonResponse(response);
+                    })
+                    .then(function(blob) {
+                        var link = document.createElement('a');
+                        link.href = URL.createObjectURL(blob);
+                        link.download = themeId + '.theme.json';
+                        link.click();
+                        setTimeout(function() {
+                            URL.revokeObjectURL(link.href);
+                        }, 0);
+                    })
+                    .catch(function(error) {
+                        setThemeUploadResult((error && error.message) ? error.message : 'Download failed.', '#d9534f');
                     });
             }
 
@@ -12040,6 +12071,12 @@
                 if (themesListContainer && !themesListContainer.dataset.bound) {
                     themesListContainer.dataset.bound = 'true';
                     themesListContainer.addEventListener('click', function(event) {
+                        var download = event.target.closest('.adminThemeDownloadBtn');
+                        if (download) {
+                            downloadUploadedTheme(download.getAttribute('data-theme-id') || '');
+                            return;
+                        }
+
                         var button = event.target.closest('.adminThemeDeleteBtn');
                         if (!button) {
                             return;

@@ -1,5 +1,8 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Moonfin.Server.Services;
+using Moonfin.Themes;
 using Xunit;
 
 namespace Moonfin.Server.Tests;
@@ -92,7 +95,7 @@ public sealed class MoonfinThemeStoreTests : IDisposable
     {
         var theme = ThemeFixture.Valid();
         theme["id"] = "dawn";
-        var payload = JsonSerializer.Deserialize<JsonElement>(theme.ToJsonString());
+        var payload = new ThemeUpload(theme.ToJsonString());
         Assert.Empty((await _store.SaveThemeAsync(payload, null)).Errors);
         Assert.Empty((await _store.SaveThemeAsync(payload, null)).Errors);
         Assert.True(File.Exists(Path.Combine(_themes, "dawn.json.bak")));
@@ -108,7 +111,7 @@ public sealed class MoonfinThemeStoreTests : IDisposable
     {
         var theme = ThemeFixture.Valid();
         theme["id"] = "dawn";
-        var payload = JsonSerializer.Deserialize<JsonElement>(theme.ToJsonString());
+        var payload = new ThemeUpload(theme.ToJsonString());
 
         await _store.SaveThemeAsync(payload, null);
         await _store.SaveThemeAsync(payload, null);
@@ -127,7 +130,7 @@ public sealed class MoonfinThemeStoreTests : IDisposable
         var theme = ThemeFixture.Valid();
         theme["id"] = id;
 
-        var result = await _store.SaveThemeAsync(JsonSerializer.Deserialize<JsonElement>(theme.ToJsonString()), null);
+        var result = await _store.SaveThemeAsync(new ThemeUpload(theme.ToJsonString()), null);
 
         Assert.Null(result.Entry);
         Assert.NotEmpty(result.Errors);
@@ -143,9 +146,44 @@ public sealed class MoonfinThemeStoreTests : IDisposable
 
         Assert.Null(await _store.GetThemeAsync(id));
         Assert.DoesNotContain(await _store.ListThemesAsync(), t => t.GetProperty("id").GetString() == id);
+        Assert.NotNull(await _store.GetStoredThemeTextAsync(id));
 
         Assert.True(await _store.DeleteThemeAsync(id));
         Assert.False(File.Exists(Path.Combine(_themes, id + ".json")));
+    }
+
+    [Fact]
+    public async Task AFileWhoseIdIsNotItsNameIsNeitherListedNorServed()
+    {
+        var theme = ThemeFixture.Valid();
+        theme["id"] = "moonfin";
+        File.WriteAllText(Path.Combine(_themes, "foo.json"), theme.ToJsonString());
+
+        var listed = await _store.ListThemesAsync();
+
+        Assert.Equal(new[] { "dusk" }, listed.Select(t => t.GetProperty("id").GetString()));
+        Assert.Null(await _store.GetThemeAsync("foo"));
+        Assert.Null(await _store.GetStoredThemeTextAsync("foo"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("\uFEFF")]
+    public async Task Save_KeepsTheUploadedTextForTheAdminDownload(string bom)
+    {
+        var theme = ThemeFixture.Valid();
+        theme["id"] = "dawn";
+        var pretty = theme.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        var bytes = Encoding.UTF8.GetBytes(bom + " \r\n\t" + pretty + "\r\n\n");
+        var upload = await ThemeUpload.ReadAsync(new MemoryStream(bytes));
+        Assert.NotNull(upload);
+        var result = await _store.SaveThemeAsync(upload, null);
+
+        Assert.NotNull(result.Entry);
+        Assert.Equal(bytes.Length, result.Entry.SizeBytes);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), result.Entry.ChecksumSha256);
+        Assert.Equal(bytes, Encoding.UTF8.GetBytes((await _store.GetStoredThemeTextAsync(" DAWN "))!));
+        Assert.NotNull(await _store.GetThemeAsync("dawn", asVersion1: true));
     }
 
     [Fact]

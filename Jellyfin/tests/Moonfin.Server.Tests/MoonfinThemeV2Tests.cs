@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Moonfin.Server.Services;
+using Moonfin.Themes;
 using Xunit;
 
 namespace Moonfin.Server.Tests;
@@ -162,7 +163,7 @@ public sealed class MoonfinThemeV2Tests : IDisposable
     {
         var theme = FullVersion2();
         theme["id"] = "dusk";
-        Assert.Empty((await _store.SaveThemeAsync(JsonSerializer.Deserialize<JsonElement>(theme.ToJsonString()), null)).Errors);
+        Assert.Empty((await _store.SaveThemeAsync(new ThemeUpload(theme.ToJsonString()), null)).Errors);
 
         var copy = (await _store.GetThemeAsync("dusk", asVersion1: true))!.Value;
         Assert.Equal(1, copy.GetProperty("schemaVersion").GetInt32());
@@ -179,7 +180,7 @@ public sealed class MoonfinThemeV2Tests : IDisposable
     [Fact]
     public async Task Save_ReturnsWarningsWithASuccessfulUpload()
     {
-        var result = await _store.SaveThemeAsync(JsonSerializer.Deserialize<JsonElement>(ThemeFixture.Valid().ToJsonString()), null);
+        var result = await _store.SaveThemeAsync(new ThemeUpload(ThemeFixture.Valid().ToJsonString()), null);
 
         Assert.NotNull(result.Entry);
         Assert.NotEmpty(result.Warnings);
@@ -189,7 +190,7 @@ public sealed class MoonfinThemeV2Tests : IDisposable
     public async Task Save_RefusesAnOversizedThemeBeforeValidatingIt()
     {
         var result = await _store.SaveThemeAsync(
-            JsonSerializer.Deserialize<JsonElement>($$"""{"id":"Bad Id","padding":"{{new string('x', MoonfinThemeStore.MaxThemeBytes)}}"}"""),
+            new ThemeUpload($$"""{"id":"Bad Id","padding":"{{new string('x', ThemeUpload.MaxBytes)}}"}"""),
             null);
 
         Assert.Contains(result.Errors, e => e.Contains("exceeds max size", StringComparison.Ordinal));
@@ -262,15 +263,20 @@ public sealed class SharedThemeFixtureTests : IDisposable
 
     private async Task<(IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings)> UploadAsync(string path)
     {
-        JsonElement payload;
+        ThemeUpload? payload;
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
-            payload = doc.RootElement.Clone();
+            using var file = File.OpenRead(path);
+            payload = await ThemeUpload.ReadAsync(file);
         }
         catch (JsonException)
         {
             return (new[] { "Invalid JSON body." }, Array.Empty<string>());
+        }
+
+        if (payload == null)
+        {
+            return (new[] { ThemeUpload.TooLargeError }, Array.Empty<string>());
         }
 
         var result = await _store.SaveThemeAsync(payload, null);

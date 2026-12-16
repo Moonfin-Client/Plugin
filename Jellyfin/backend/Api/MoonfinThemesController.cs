@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moonfin.Server.Services;
+using Moonfin.Themes;
 
 namespace Moonfin.Server.Api;
 
@@ -81,6 +82,24 @@ public class MoonfinThemesController : ControllerBase
     }
 
     /// <summary>
+    /// Returns one uploaded theme's stored file unchanged, for the admin page's Download button.
+    /// </summary>
+    [HttpGet("Admin/Themes/{themeId}")]
+    [Authorize(Policy = "RequiresElevation")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult> DownloadTheme([FromRoute] string themeId)
+    {
+        var json = await _themeStore.GetStoredThemeTextAsync(themeId).ConfigureAwait(false);
+        if (json == null)
+        {
+            return NotFound(new { error = "Theme not found" });
+        }
+
+        return Content(json, MediaTypeNames.Application.Json);
+    }
+
+    /// <summary>
     /// Uploads or replaces a custom theme JSON payload.
     /// </summary>
     [HttpPost("Admin/Themes")]
@@ -90,13 +109,12 @@ public class MoonfinThemesController : ControllerBase
     public async Task<ActionResult> UploadTheme()
     {
         // The body is read here rather than bound, so bad JSON gets the same error shape as a bad theme.
-        JsonElement themePayload;
+        ThemeUpload? themePayload;
         try
         {
-            using var doc = await JsonDocument.ParseAsync(Request.Body, cancellationToken: HttpContext.RequestAborted).ConfigureAwait(false);
-            themePayload = doc.RootElement.Clone();
+            themePayload = await ThemeUpload.ReadAsync(Request.Body, HttpContext.RequestAborted).ConfigureAwait(false);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or EndOfStreamException)
         {
             return BadRequest(new
             {
@@ -105,7 +123,16 @@ public class MoonfinThemesController : ControllerBase
             });
         }
 
-        if (themePayload.ValueKind != JsonValueKind.Object)
+        if (themePayload == null)
+        {
+            return BadRequest(new
+            {
+                error = "Theme validation failed.",
+                errors = new[] { ThemeUpload.TooLargeError }
+            });
+        }
+
+        if (themePayload.Root.ValueKind != JsonValueKind.Object)
         {
             return BadRequest(new
             {

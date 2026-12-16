@@ -1,11 +1,13 @@
 using System;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Emby.Plugins.Moonfin.Services;
 using MediaBrowser.Common;
 using MediaBrowser.Controller.Net;
 using MediaBrowser.Model.Services;
+using Moonfin.Themes;
 
 namespace Emby.Plugins.Moonfin.Api
 {
@@ -55,33 +57,39 @@ namespace Emby.Plugins.Moonfin.Api
             return Json(new { items = ThemeStore.GetThemeIndex() });
         }
 
+        public async Task<object> Get(DownloadThemeRequest request)
+        {
+            var json = await ThemeStore.GetStoredThemeTextAsync(request.ThemeId ?? string.Empty).ConfigureAwait(false);
+            if (json == null) return Json(404, new { error = "Theme not found" });
+            return ResultFactory.GetResult(Request, new MemoryStream(Encoding.UTF8.GetBytes(json)), "application/json", null);
+        }
+
         // Every refused upload answers with the same shape, so the admin page can list the problems.
         private object Rejected(string error, params string[] errors) =>
             Json(400, new { error, errors = errors.Length > 0 ? errors : new[] { error } });
 
         public async Task<object> Post(UploadThemeRequest request)
         {
-            JsonElement payload;
+            ThemeUpload? payload;
             try
             {
                 var inputStream = request.RequestStream;
                 if (inputStream == null) return Rejected("No body provided.");
 
-                using var ms = new MemoryStream();
-                if (!await GamesService.CopyCappedAsync(inputStream, ms, MoonfinThemeStore.MaxThemeBytes).ConfigureAwait(false))
-                    return Rejected("Theme validation failed.", $"Theme JSON exceeds max size ({MoonfinThemeStore.MaxThemeBytes} bytes).");
-
-                if (ms.Length == 0) return Rejected("No body provided.");
-
-                using var doc = JsonDocument.Parse(ms.ToArray());
-                payload = doc.RootElement.Clone();
+                payload = await ThemeUpload.ReadAsync(inputStream).ConfigureAwait(false);
+                if (payload == null)
+                    return Rejected("Theme validation failed.", ThemeUpload.TooLargeError);
+            }
+            catch (EndOfStreamException)
+            {
+                return Rejected("No body provided.");
             }
             catch (JsonException)
             {
                 return Rejected("Invalid JSON body.");
             }
 
-            if (payload.ValueKind != JsonValueKind.Object)
+            if (payload.Root.ValueKind != JsonValueKind.Object)
                 return Rejected("Theme payload must be a JSON object.");
 
             var userId = AuthHelpers.GetCurrentUserId(Request, _authContext);

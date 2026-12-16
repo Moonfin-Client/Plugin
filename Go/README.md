@@ -47,7 +47,7 @@ It's the same page as Moonbase on Jellyfin, with Silo's name in place of Jellyfi
 
 **Staying signed in.** The page stays signed in for as long as your Silo login lasts. If your login runs out anyway, Save says so and keeps your changes. Open Moonbase again in the same browser tab within an hour and they come back, ready to save. If Save fails for any other reason, leave the page open and try again.
 
-**Themes.** Upload them in the Themes section. Apps pick up a new or changed theme the next time they sign in.
+**Themes.** Upload a theme as a UTF-8 JSON file up to 256 KiB in the Themes section. The file is stored exactly as you upload it, so the download, size and SHA-256 shown to admins match your file, whitespace included. Older versions of Moonbase stripped the formatting first, so a theme uploaded back then reports the size and checksum of that stripped copy until you upload the original again. Apps pick up a new or changed theme the next time they sign in.
 
 **API keys.** The MDBList and TMDB keys reach every signed-in user, the same as on Jellyfin, since Moonfin calls TMDB directly for some rows. Don't use keys you wouldn't hand to your users.
 

@@ -2892,6 +2892,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 ' &bull; Size: ' + esc(formatThemeSize(sizeBytes)) +
                 (checksum ? ' &bull; SHA256: ' + esc(checksum.slice(0, 12)) : '') +
                 '</div></div>' +
+                '<button type="button" class="adminThemeDownloadBtn" data-theme-id="' + esc(id) + '" title="Download theme" style="background:none;border:1px solid rgba(128,128,128,0.5);color:inherit;border-radius:4px;padding:2px 8px;cursor:pointer;line-height:1.1;">Download</button>' +
                 '<button type="button" class="adminThemeDeleteBtn" data-theme-id="' + esc(id) + '" title="Delete theme" style="background:none;border:1px solid rgba(239,68,68,0.6);color:#ef4444;border-radius:4px;padding:2px 8px;cursor:pointer;line-height:1.1;">&#x2715;</button>' +
                 '</div>';
         });
@@ -2934,11 +2935,12 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                 if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
                     throw new Error('Theme file must contain a JSON object.');
                 }
+                // The file goes up as written, so the server keeps its formatting and measures its real size.
                 var serverUrl = ApiClient.serverAddress ? ApiClient.serverAddress() : '';
                 return fetch(serverUrl + '/Moonfin/Admin/Themes', {
                     method: 'POST',
                     headers: moonfinAuthHeaders(),
-                    body: JSON.stringify(payload)
+                    body: file
                 });
             })
             .then(parseJsonResponse)
@@ -2966,6 +2968,22 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
                     uploadButton.disabled = true;
                 }
             });
+    }
+
+    function downloadUploadedTheme(view, themeId) {
+        if (!themeId) return;
+        var serverUrl = ApiClient.serverAddress ? ApiClient.serverAddress() : '';
+        setThemeUploadResult(view, '', '');
+        fetch(serverUrl + '/Moonfin/Admin/Themes/' + encodeURIComponent(themeId), { method: 'GET', headers: moonfinAuthHeaders() })
+            .then(function (response) { return response.ok ? response.blob() : parseJsonResponse(response); })
+            .then(function (blob) {
+                var link = document.createElement('a');
+                link.href = URL.createObjectURL(blob);
+                link.download = themeId + '.theme.json';
+                link.click();
+                setTimeout(function () { URL.revokeObjectURL(link.href); }, 0);
+            })
+            .catch(function (error) { setThemeUploadResult(view, (error && error.message) ? error.message : 'Download failed.', '#d9534f'); });
     }
 
     function deleteUploadedTheme(view, themeId) {
@@ -7492,6 +7510,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         }
         if (themesListContainer) {
             themesListContainer.addEventListener('click', function (event) {
+                var download = event.target.closest('.adminThemeDownloadBtn');
+                if (download) { downloadUploadedTheme(view, download.getAttribute('data-theme-id') || ''); return; }
                 var button = event.target.closest('.adminThemeDeleteBtn');
                 if (button) deleteUploadedTheme(view, button.getAttribute('data-theme-id') || '');
             });
