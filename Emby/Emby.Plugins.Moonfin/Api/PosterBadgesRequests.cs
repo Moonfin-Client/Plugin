@@ -21,6 +21,20 @@ namespace Emby.Plugins.Moonfin.Api
         public System.IO.Stream RequestStream { get; set; } = null!;
     }
 
+    [Route("/Moonfin/ReleaseInfo/Items", "GET")]
+    [Authenticated]
+    public class GetReleaseInfoItemsRequest : IReturn<object>
+    {
+        /// <summary>Comma-separated item ids.</summary>
+        public string? Ids { get; set; }
+    }
+
+    [Route("/Moonfin/ReleaseInfo/Status", "GET")]
+    [Authenticated(Roles = "Admin")]
+    public class GetReleaseInfoStatusRequest : IReturn<object>
+    {
+    }
+
     [Route("/Moonfin/PosterBadges/Presets", "GET")]
     [Authenticated(Roles = "Admin")]
     public class GetPosterBadgePresetsRequest : IReturn<object>

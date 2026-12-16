@@ -12,6 +12,8 @@ using MediaBrowser.Controller.Net;
 using MediaBrowser.Model.Logging;
 using MediaBrowser.Model.Services;
 using Moonfin.PosterBadges;
+using Moonfin.ReleaseInfo;
+using Emby.Plugins.Moonfin.Services;
 
 namespace Emby.Plugins.Moonfin.Api
 {
@@ -52,7 +54,10 @@ namespace Emby.Plugins.Moonfin.Api
                 config?.PosterBadgeRules,
                 viewer != null && viewer.Id != Guid.Empty ? viewer.Id.ToString() : null,
                 request.Profile);
-            var version = PosterBadgeMatcher.Version(config?.PosterBadgeRules, defaults);
+            var releaseInfo = Plugin.Instance?.ReleaseInfo;
+            var version = PosterBadgeMatcher.Version(config?.PosterBadgeRules, defaults, releaseInfo?.VersionStamp());
+            // Release values are only worked out when one of this viewer's labels reads them.
+            var readsRelease = releaseInfo != null && PosterBadgeMatcher.UsesReleaseFields(rules);
             if (rules.Count == 0)
             {
                 // Lets a client stop asking while this viewer has no rules.
@@ -111,7 +116,8 @@ namespace Emby.Plugins.Moonfin.Api
                         file = (null, null);
                     }
 
-                    var badges = PosterBadgeMatcher.Match(rules, file.Path, file.Streams, defaults, RatingOf(item));
+                    var release = readsRelease ? releaseInfo!.FactsFor(item) : null;
+                    var badges = PosterBadgeMatcher.Match(rules, file.Path, file.Streams, defaults, RatingOf(item), null, ReleaseInfoService.ItemType(item), release);
                     if (badges.Count > 0)
                     {
                         answer[raw] = badges.Select(b => b.ToJson());
@@ -146,6 +152,9 @@ namespace Emby.Plugins.Moonfin.Api
             var defaults = body.Defaults ?? new PosterBadgeDefaults();
             var file = HasRatingOnly(item) ? (null, null) : FileFor(item);
             var rating = RatingOf(item);
+            var itemType = ReleaseInfoService.ItemType(item);
+            var releaseInfo = Plugin.Instance?.ReleaseInfo;
+            var release = releaseInfo?.FactsFor(item);
 
             return Json(new
             {
@@ -154,9 +163,93 @@ namespace Emby.Plugins.Moonfin.Api
                 rating = PosterBadgeRating.Clean(rating),
                 age = PosterBadgeRating.AgeInText(rating),
                 tracks = PosterBadgeTest.DescribeTracks(file.Streams),
-                results = PosterBadgeTest.Explain(rules, file.Path, file.Streams, rating).Select(r => new { index = r.Index, outcome = r.Outcome, conditions = r.Conditions }),
-                badges = PosterBadgeMatcher.Match(rules, file.Path, file.Streams, defaults, rating).Select(b => b.ToJson()),
+                itemType,
+                release = ReleaseTest(item, releaseInfo, release),
+                results = PosterBadgeTest.Explain(rules, file.Path, file.Streams, rating, itemType, release).Select(r => new { index = r.Index, outcome = r.Outcome, conditions = r.Conditions }),
+                badges = PosterBadgeMatcher.Match(rules, file.Path, file.Streams, defaults, rating, null, itemType, release).Select(b => b.ToJson()),
                 maxPerCorner = Math.Max(1, defaults.MaxPerCorner),
+            });
+        }
+
+        /// <summary>
+        /// What the test shows of the item's release data: its values, and why there are none.
+        /// The test queues a fetch like any request, so trying again a moment later shows them.
+        /// </summary>
+        private static object ReleaseTest(BaseItem item, ReleaseInfoService? releaseInfo, ReleaseFacts? facts)
+        {
+            var key = ReleaseInfoService.KeyFor(item);
+            // The entry the facts were read from, so the state matches the values shown.
+            var entry = key == null || releaseInfo == null ? null : facts?.Entry;
+            var config = Plugin.Instance?.Configuration;
+            var seerrOn = config?.SeerrEnabled == true && !string.IsNullOrEmpty(config.GetEffectiveSeerrUrl());
+            // Fetching only runs for saved labels that read a release field.
+            var state = !seerrOn || releaseInfo == null ? "seerrOff"
+                : !releaseInfo.Enabled ? "notSaved"
+                : key == null ? (item is Episode ? "episode" : "noTmdbId")
+                : entry == null ? (releaseInfo.HasAdminSession ? "pending" : "noSession")
+                : entry.NotFound ? "notFound"
+                // After a change of country the old dates no longer count until they are fetched again.
+                : !ReleaseFacts.FitsLookup(entry, releaseInfo.Lookup) ? (releaseInfo.HasAdminSession ? "pending" : "noSession")
+                : "ready";
+
+            return new
+            {
+                state,
+                key,
+                fetchedAt = entry?.FetchedAt,
+                facts = (facts?.Describe() ?? new List<ReleaseFactRow>()).Select(f => new { field = f.Field, value = f.Value, source = f.Source }),
+            };
+        }
+
+        /// <summary>
+        /// The release values of up to 200 movies, series and seasons the caller can see, keyed
+        /// by the id sent. Items without release data yet are left out, and their data is fetched.
+        /// </summary>
+        public object Get(GetReleaseInfoItemsRequest request)
+        {
+            var items = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            var releaseInfo = Plugin.Instance?.ReleaseInfo;
+            var enabled = releaseInfo?.Enabled == true;
+            var viewer = AuthHelpers.GetCurrentUser(Request, _authContext);
+            if (!enabled || viewer == null || string.IsNullOrWhiteSpace(request.Ids))
+            {
+                return Json(new { enabled, items });
+            }
+
+            foreach (var raw in request.Ids!.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(id => id.Trim()).Where(id => id.Length > 0).Take(200))
+            {
+                var item = FindItem(raw);
+                if (item == null || ReleaseInfoService.KeyFor(item) == null || !item.IsVisible(viewer))
+                {
+                    continue;
+                }
+
+                var facts = releaseInfo!.FactsFor(item).Describe();
+                if (facts.Count > 0)
+                {
+                    items[raw] = new
+                    {
+                        type = ReleaseInfoService.ItemType(item),
+                        facts = facts.Select(f => new { field = f.Field, value = f.Value, source = f.Source }),
+                    };
+                }
+            }
+
+            return Json(new { enabled, items });
+        }
+
+        /// <summary>Whether release data can be fetched, for the admin page.</summary>
+        public object Get(GetReleaseInfoStatusRequest request)
+        {
+            var config = Plugin.Instance?.Configuration;
+            var releaseInfo = Plugin.Instance?.ReleaseInfo;
+            return Json(new
+            {
+                seerrEnabled = config?.SeerrEnabled == true && !string.IsNullOrEmpty(config.GetEffectiveSeerrUrl()),
+                inUse = releaseInfo?.Enabled == true,
+                adminSession = releaseInfo?.HasAdminSession == true,
+                stored = releaseInfo?.StoredCount ?? 0,
+                pending = releaseInfo?.Queue.PendingCount ?? 0,
             });
         }
 

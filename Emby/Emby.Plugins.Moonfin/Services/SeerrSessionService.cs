@@ -722,7 +722,10 @@ namespace Emby.Plugins.Moonfin.Services
         };
 
         /// <summary>A stored Seerr session of the Seerr owner or an admin, for server-side reads.</summary>
-        public SeerrSession? FindAdminSession() => EnumerateSessions().FirstOrDefault(
+        public SeerrSession? FindAdminSession() => FindAdminSessions().FirstOrDefault();
+
+        /// <summary>Every stored session of the Seerr owner or an admin, in the order <see cref="FindAdminSession"/> picks from.</summary>
+        public IEnumerable<SeerrSession> FindAdminSessions() => EnumerateSessions().Where(
             s => s.SeerrUserId == OwnerSeerrUserId || (s.Permissions & AdminBit) != 0);
 
         /// <summary>

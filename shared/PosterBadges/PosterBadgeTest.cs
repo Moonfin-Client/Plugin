@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using Moonfin.ReleaseInfo;
 
 namespace Moonfin.PosterBadges;
 
@@ -41,7 +42,13 @@ public static class PosterBadgeTest
         "VideoRangeType", "VideoRange", "ExtendedVideoType", "IsDefault", "IsForced",
     };
 
-    public static List<PosterBadgeRuleResult> Explain(IReadOnlyList<PosterBadgeRule>? rules, string? path, IEnumerable? streams, string? rating = null)
+    public static List<PosterBadgeRuleResult> Explain(
+        IReadOnlyList<PosterBadgeRule>? rules,
+        string? path,
+        IEnumerable? streams,
+        string? rating = null,
+        string? itemType = null,
+        ReleaseFacts? release = null)
     {
         var results = new List<PosterBadgeRuleResult>();
         if (rules == null)
@@ -77,7 +84,7 @@ public static class PosterBadgeTest
             {
                 foreach (var condition in rule.Conditions ?? new List<PosterBadgeCondition>())
                 {
-                    result.Conditions.Add(PosterBadgeMatcher.Holds(condition, path, tracks, rating));
+                    result.Conditions.Add(PosterBadgeMatcher.Holds(condition, path, tracks, rating, itemType, release));
                 }
 
                 holds = result.Conditions.Count > 0 && result.Conditions.TrueForAll(passed => passed);

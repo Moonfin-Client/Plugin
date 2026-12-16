@@ -48,6 +48,7 @@
     <Compile Include="../../../shared/Games.Tests/*.cs" Link="Games/%(Filename)%(Extension)" />
     <Compile Include="../../../shared/Bookmarks.Tests/*.cs" Link="Bookmarks/%(Filename)%(Extension)" />
     <Compile Include="../../../shared/PosterBadges.Tests/*.cs" Link="PosterBadges/%(Filename)%(Extension)" />
+    <Compile Include="../../../shared/ReleaseInfo.Tests/*.cs" Link="ReleaseInfo/%(Filename)%(Extension)" />
     <Compile Include="../../../shared/WatchParty.Tests/*.cs" Link="WatchParty/%(Filename)%(Extension)" />
     <Compile Include="../../../shared/Avatars.Tests/*.cs" Link="Avatars/%(Filename)%(Extension)" />
   </ItemGroup>

@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Moonfin.PosterBadges;
+using Moonfin.ReleaseInfo;
 using Moonfin.Server.Helpers;
 using Moonfin.Server.Services;
 
@@ -28,17 +29,20 @@ public class PosterBadgesController : ControllerBase
     private readonly ILibraryManager _libraryManager;
     private readonly IMediaSourceManager _mediaSourceManager;
     private readonly ILocalizationManager _localization;
+    private readonly ReleaseInfoService _releaseInfo;
     private readonly ILogger<PosterBadgesController> _logger;
 
     public PosterBadgesController(
         ILibraryManager libraryManager,
         IMediaSourceManager mediaSourceManager,
         ILocalizationManager localization,
+        ReleaseInfoService releaseInfo,
         ILogger<PosterBadgesController> logger)
     {
         _libraryManager = libraryManager;
         _mediaSourceManager = mediaSourceManager;
         _localization = localization;
+        _releaseInfo = releaseInfo;
         _logger = logger;
     }
 
@@ -54,7 +58,9 @@ public class PosterBadgesController : ControllerBase
         var defaults = config?.PosterBadgeDefaults ?? new PosterBadgeDefaults();
         var userId = this.GetUserIdFromClaims();
         var rules = PosterBadgeMatcher.ForViewer(config?.PosterBadgeRules, userId?.ToString(), profile);
-        var version = PosterBadgeMatcher.Version(config?.PosterBadgeRules, defaults);
+        var version = PosterBadgeMatcher.Version(config?.PosterBadgeRules, defaults, _releaseInfo.VersionStamp());
+        // Release values are only worked out when one of this viewer's labels reads them.
+        var readsRelease = PosterBadgeMatcher.UsesReleaseFields(rules);
         if (rules.Count == 0)
         {
             // Lets a client stop asking while this viewer has no rules.
@@ -118,7 +124,8 @@ public class PosterBadgesController : ControllerBase
                 }
 
                 var rating = RatingOf(item);
-                var badges = PosterBadgeMatcher.Match(rules, file.Path, file.Streams, defaults, rating, AgeOf(rating));
+                var release = readsRelease ? _releaseInfo.FactsFor(item) : null;
+                var badges = PosterBadgeMatcher.Match(rules, file.Path, file.Streams, defaults, rating, AgeOf(rating), ReleaseInfoService.ItemType(item), release);
 
                 if (badges.Count > 0)
                 {
@@ -161,6 +168,8 @@ public class PosterBadgesController : ControllerBase
         var file = HasRatingOnly(item) ? (null, null) : FileFor(item);
         var rating = RatingOf(item);
         var age = AgeOf(rating) ?? PosterBadgeRating.AgeInText(rating);
+        var itemType = ReleaseInfoService.ItemType(item);
+        var release = _releaseInfo.FactsFor(item);
 
         return Ok(new
         {
@@ -169,10 +178,42 @@ public class PosterBadgesController : ControllerBase
             rating = PosterBadgeRating.Clean(rating),
             age,
             tracks = PosterBadgeTest.DescribeTracks(file.Streams),
-            results = PosterBadgeTest.Explain(rules, file.Path, file.Streams, rating).Select(r => new { index = r.Index, outcome = r.Outcome, conditions = r.Conditions }),
-            badges = PosterBadgeMatcher.Match(rules, file.Path, file.Streams, defaults, rating, age).Select(b => b.ToJson()),
+            itemType,
+            release = ReleaseTest(item, release),
+            results = PosterBadgeTest.Explain(rules, file.Path, file.Streams, rating, itemType, release).Select(r => new { index = r.Index, outcome = r.Outcome, conditions = r.Conditions }),
+            badges = PosterBadgeMatcher.Match(rules, file.Path, file.Streams, defaults, rating, age, itemType, release).Select(b => b.ToJson()),
             maxPerCorner = Math.Max(1, defaults.MaxPerCorner),
         });
+    }
+
+    /// <summary>
+    /// What the test shows of the item's release data: its values, and why there are none.
+    /// The test queues a fetch like any request, so trying again a moment later shows them.
+    /// </summary>
+    private object ReleaseTest(BaseItem item, ReleaseFacts facts)
+    {
+        var key = ReleaseInfoService.KeyFor(item);
+        // The entry the facts were read from, so the state matches the values shown.
+        var entry = key == null ? null : facts.Entry;
+        var config = MoonfinPlugin.Instance?.Configuration;
+        var seerrOn = config?.SeerrEnabled == true && !string.IsNullOrEmpty(config.GetEffectiveSeerrUrl());
+        // Fetching only runs for saved labels that read a release field.
+        string state = !seerrOn ? "seerrOff"
+            : !_releaseInfo.Enabled ? "notSaved"
+            : key == null ? (item is Episode ? "episode" : "noTmdbId")
+            : entry == null ? (_releaseInfo.HasAdminSession ? "pending" : "noSession")
+            : entry.NotFound ? "notFound"
+            // After a change of country the old dates no longer count until they are fetched again.
+            : !ReleaseFacts.FitsLookup(entry, _releaseInfo.Lookup) ? (_releaseInfo.HasAdminSession ? "pending" : "noSession")
+            : "ready";
+
+        return new
+        {
+            state,
+            key,
+            fetchedAt = entry?.FetchedAt,
+            facts = facts.Describe().Select(f => new { field = f.Field, value = f.Value, source = f.Source }),
+        };
     }
 
     /// <summary>A series or season: no file of its own, but a rating.</summary>

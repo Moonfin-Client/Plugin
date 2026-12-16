@@ -61,6 +61,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<TmdbThumbService>();
         serviceCollection.AddSingleton<ServerRatingLimitService>();
         serviceCollection.AddSingleton<ItemCardDtoMapper>();
+        serviceCollection.AddSingleton<ReleaseInfoCacheService>();
+        serviceCollection.AddSingleton<ReleaseInfoService>();
         serviceCollection.AddSingleton<SeasonalKeywordStoreService>();
         serviceCollection.AddSingleton<SeasonalSuggestionsCacheService>();
         serviceCollection.AddSingleton<SeerrAvailabilityService>();
@@ -134,6 +136,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         // Auto-register the Seerr webhook shortly after startup when an admin session exists.
         serviceCollection.AddHostedService<SeerrProvisioningStartupService>();
         serviceCollection.AddHostedService<NewMediaNotifier>();
+        serviceCollection.AddHostedService<ReleaseInfoLibraryWatcher>();
         serviceCollection.AddSingleton(_ => new CalendarReminderStore(
             Path.Combine(MoonfinPlugin.ResolveDataFolderPath(), "calendar-reminders"),
             new JellyfinStateFile()));

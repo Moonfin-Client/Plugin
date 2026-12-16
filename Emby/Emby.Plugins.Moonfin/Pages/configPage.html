@@ -5865,6 +5865,37 @@
                     </div>
 
                     <div class="verticalSection">
+                        <h3 class="sectionTitle">Release dates</h3>
+                        <p class="labelsLead">
+                            For custom labels on the <em>Movie</em> and <em>Series</em> release fields. Moonbase reads the dates
+                            from Seerr through a Seerr admin's session each night, and as titles are added. TMDB's volunteers keep
+                            the United States best, so keep it as the fallback when you pick another country.
+                        </p>
+                        <div class="labelsField">
+                            <label class="labelsFieldName" for="ReleaseCountry">Country</label>
+                            <div class="labelsInline">
+                                <input type="text" class="homeCustomListInput" id="ReleaseCountry" maxlength="2" placeholder="US" style="width:5em;text-transform:uppercase;" />
+                                <span class="fieldDescription" style="margin:0;">Two letters, such as DE or GB.</span>
+                            </div>
+                        </div>
+                        <div class="labelsField">
+                            <label class="labelsFieldName" for="ReleaseCountryFallback">Fallback country</label>
+                            <div class="labelsInline">
+                                <input type="text" class="homeCustomListInput" id="ReleaseCountryFallback" maxlength="2" placeholder="none" style="width:5em;text-transform:uppercase;" />
+                                <span class="fieldDescription" style="margin:0;">Read when the country has no date for a kind of release. Empty for none.</span>
+                            </div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label>
+                                <input type="checkbox" id="ReleaseWorldwideFallback" is="emby-checkbox" />
+                                <span>Then use the earliest date anywhere</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">When neither country has a date. More labels show, but a date may be from a country far away.</div>
+                        </div>
+                        <div class="fieldDescription" id="ReleaseInfoStatus"></div>
+                    </div>
+
+                    <div class="verticalSection">
                         <h3 class="sectionTitle">Built-in labels</h3>
                         <p class="labelsLead">
                             Switch on the ones you want. Moonbase reads them from the server's own track data, and each
@@ -5898,6 +5929,15 @@
                                 <a href="https://learn.microsoft.com/dotnet/standard/base-types/regular-expression-language-quick-reference" target="_blank">regular expression</a>.
                                 Labels with the same text are alternatives: the label shows once if any of them holds. Track
                                 values are the ones in Emby's Media Info for the file.
+                                <br><br>
+                                The <em>Movie</em> and <em>Series</em> fields at the end of the list come from Seerr and count
+                                days from today, so a label runs out by itself. Days since a release that is still to come are
+                                negative. For example, <em>When</em> days since digital release <em>is at least</em> 0 and
+                                <em>When</em> it <em>is at most</em> 30 says "new on digital". <em>Unless</em> days since digital
+                                release <em>is at least</em> 0 holds while a movie isn't out digitally yet. A running series has
+                                its last episode at most 10 days ago and its next one at most 10 days ahead. Series dates are the
+                                first airing in the show's own country. Combine them with <em>Item: type</em> to keep a label off
+                                seasons.
                             </div>
                         </details>
                     </div>

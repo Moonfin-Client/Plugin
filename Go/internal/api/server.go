@@ -115,6 +115,7 @@ type Server struct {
 	anime       *animeMarkers
 	seasonal    *seasonalRow
 	avatars     *avatarPack
+	release     *releaseInfo
 }
 
 func NewServer(version string, h Host) *Server {
@@ -134,6 +135,7 @@ func NewServer(version string, h Host) *Server {
 	s.anime = newAnimeMarkers(h.AnimeDir, h.Catalog)
 	s.seasonal = newSeasonalRow(h.SeasonalDir, h.SeasonalRules, h.Catalog)
 	s.avatars = newAvatarPack(h.Avatars)
+	s.release = newReleaseInfo(s)
 	s.routes()
 	if h.SmartSearch != nil {
 		s.scheduleSmartSearch()
@@ -149,6 +151,9 @@ func NewServer(version string, h Host) *Server {
 	}
 	if s.seasonal != nil {
 		s.scheduleSeasonalKeywords()
+	}
+	if catalog, ok := h.Catalog.(ReleaseCatalog); ok {
+		s.scheduleReleaseInfo(catalog)
 	}
 	return s
 }
@@ -177,6 +182,7 @@ func (s *Server) routes() {
 	s.arrQueueRoutes()
 	s.seerrRoutes()
 	s.posterBadgeRoutes()
+	s.releaseInfoRoutes()
 	s.miniGameRoutes()
 	s.similarRoutes()
 	s.animeMarkerRoutes()

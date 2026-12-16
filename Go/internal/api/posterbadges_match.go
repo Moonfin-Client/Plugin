@@ -320,6 +320,13 @@ func conditionHolds(c badgeCondition, file BadgeFile) bool {
 // series, so "unless the path says REMUX" doesn't hold there.
 func conditionValues(field string, file BadgeFile) ([]string, bool) {
 	tracks := file.Tracks
+	if strings.EqualFold(field, fieldItemType) {
+		return []string{file.Kind}, file.Kind != ""
+	}
+	// Unknown release data is not "no release": "none" never holds before Seerr answered.
+	if isReleaseField(field) {
+		return file.release.values(field)
+	}
 	if strings.EqualFold(field, "Path") {
 		return []string{file.Path}, !file.NoFile
 	}

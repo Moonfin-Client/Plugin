@@ -26,6 +26,7 @@ namespace Emby.Plugins.Moonfin
         private readonly ILiveTvManager _liveTvManager;
         private readonly ITaskManager _taskManager;
         private Services.NewMediaNotifier? _newMediaNotifier;
+        private Services.ReleaseInfoLibraryWatcher? _releaseInfoWatcher;
         private Services.CalendarReminderNotifier? _calendarReminders;
         private Services.DefaultHiddenLibraries? _hiddenLibraries;
         private Services.EmbyLiveTvRecordingHost? _recordingHost;
@@ -68,6 +69,13 @@ namespace Emby.Plugins.Moonfin
                     center,
                     _logManager.GetLogger("MoonfinNewMedia"));
                 _newMediaNotifier.Start();
+            }
+
+            // Release data for poster labels: queue titles as they come into the library.
+            if (plugin.ReleaseInfo != null)
+            {
+                _releaseInfoWatcher = new Services.ReleaseInfoLibraryWatcher(_libraryManager, plugin.ReleaseInfo, _logManager.GetLogger("MoonfinReleaseInfo"));
+                _releaseInfoWatcher.Start();
             }
 
             if (center != null && plugin.CalendarReminders != null)
@@ -197,6 +205,8 @@ namespace Emby.Plugins.Moonfin
 
             _newMediaNotifier?.Dispose();
             _newMediaNotifier = null;
+            _releaseInfoWatcher?.Dispose();
+            _releaseInfoWatcher = null;
             _calendarReminders?.Dispose();
             _calendarReminders = null;
 
