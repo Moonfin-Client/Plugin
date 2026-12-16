@@ -1,3 +1,6 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
 using Moonfin.Romm;
 using Xunit;
 
@@ -60,6 +63,203 @@ public class RommSourceTests
         source.Snapshot();
 
         Assert.Equal(new[] { "rmm_one", "rmm_two" }, loadedWith);
+    }
+
+    [Fact]
+    public void ALinkedUsersLibraryReusesTheAdminSnapshotAndItsVisibility()
+    {
+        var user = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        var folder = LinkUser(user);
+        try
+        {
+            var romm = new FakeRomm();
+            var source = new RommSource(
+                () => RommSettings.From("http://romm.test:8080", "rmm_admin", LibraryId),
+                () => new HttpClient(romm),
+                RommTestRules.Rules,
+                accountsFolder: folder);
+
+            var snapshot = source.ForUser(user).Snapshot();
+
+            Assert.NotNull(snapshot);
+            // The user's visibility index keeps only rom 13, so the SNES platform and rom 12 go.
+            var platform = Assert.Single(snapshot!.Platforms);
+            Assert.Equal("ps3", platform.Slug);
+            // The platform has no core, so only the deployment's streaming config keeps it.
+            Assert.Equal(string.Empty, platform.Core);
+            var game = Assert.Single(snapshot.Games);
+            Assert.Equal(13, game.Id);
+
+            // The full listing is the admin's; the user's token only fetched the id index.
+            Assert.Contains(romm.Calls, call =>
+                call.Path == "/api/roms" && call.Token == "rmm_admin" && call.Query.Contains("with_files=true"));
+            Assert.Contains(romm.Calls, call =>
+                call.Path == "/api/roms" && call.Token == "rmm_user" && call.Query.Contains("with_rom_id_index=true"));
+            Assert.DoesNotContain(romm.Calls, call =>
+                call.Path == "/api/roms" && call.Token == "rmm_user" && call.Query.Contains("with_files=true"));
+            Assert.Contains(romm.Calls, call =>
+                call.Path == "/api/streaming/config" && call.Token == "rmm_admin");
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
+    public void TwoLinkedUsersShareOneAdminListing()
+    {
+        var user = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        var other = Guid.Parse("66666666-7777-8888-9999-000000000000");
+        var folder = LinkUser(user);
+        File.WriteAllText(
+            Path.Combine(folder, other.ToString("N") + ".json"),
+            JsonSerializer.Serialize(new Dictionary<string, object?>
+            {
+                ["baseUrl"] = "http://romm.test:8080",
+                ["token"] = "rmm_other",
+                ["username"] = "other",
+            }));
+        try
+        {
+            var romm = new FakeRomm();
+            var source = new RommSource(
+                () => RommSettings.From("http://romm.test:8080", "rmm_admin", LibraryId),
+                () => new HttpClient(romm),
+                RommTestRules.Rules,
+                accountsFolder: folder);
+
+            Assert.NotNull(source.ForUser(user).Snapshot());
+            Assert.NotNull(source.ForUser(other).Snapshot());
+
+            // A full listing per linked user would be minutes of RomM traffic each on a big library.
+            Assert.Single(romm.Calls, call => call.Path == "/api/roms" && call.Query.Contains("with_files=true"));
+            Assert.Contains(romm.Calls, call =>
+                call.Path == "/api/roms" && call.Token == "rmm_other" && call.Query.Contains("with_rom_id_index=true"));
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
+    public void AnEmptyVisibilityIndexLeavesTheUsersLibraryEmpty()
+    {
+        var user = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        var folder = LinkUser(user);
+        try
+        {
+            var romm = new FakeRomm(index: Array.Empty<int>());
+            var source = new RommSource(
+                () => RommSettings.From("http://romm.test:8080", "rmm_admin", LibraryId),
+                () => new HttpClient(romm),
+                RommTestRules.Rules,
+                accountsFolder: folder);
+
+            var snapshot = source.ForUser(user).Snapshot();
+
+            Assert.NotNull(snapshot);
+            Assert.Empty(snapshot!.Platforms);
+            Assert.Empty(snapshot.Games);
+            Assert.DoesNotContain(romm.Calls, call =>
+                call.Path == "/api/roms" && call.Token == "rmm_user" && call.Query.Contains("with_files=true"));
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
+    public void AnOlderRommWithoutTheIndexFallsBackToTheUsersOwnListing()
+    {
+        var user = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        var folder = LinkUser(user);
+        try
+        {
+            var romm = new FakeRomm(sendIndex: false);
+            var source = new RommSource(
+                () => RommSettings.From("http://romm.test:8080", "rmm_admin", LibraryId),
+                () => new HttpClient(romm),
+                RommTestRules.Rules,
+                accountsFolder: folder);
+
+            var snapshot = source.ForUser(user).Snapshot();
+
+            Assert.NotNull(snapshot);
+            Assert.Equal(2, snapshot!.Games.Count);
+            Assert.Contains(romm.Calls, call =>
+                call.Path == "/api/roms" && call.Token == "rmm_user" && call.Query.Contains("with_files=true"));
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    private static string LinkUser(Guid user)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"romm-source-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, user.ToString("N") + ".json"),
+            JsonSerializer.Serialize(new Dictionary<string, object?>
+            {
+                ["baseUrl"] = "http://romm.test:8080",
+                ["token"] = "rmm_user",
+                ["username"] = "test",
+            }));
+        return folder;
+    }
+
+    private sealed class FakeRomm : HttpMessageHandler
+    {
+        private readonly int[] _index;
+        private readonly bool _sendIndex;
+
+        public FakeRomm(int[]? index = null, bool sendIndex = true)
+        {
+            _index = index ?? new[] { 13 };
+            _sendIndex = sendIndex;
+        }
+
+        public List<(string Path, string Query, string? Token)> Calls { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            var query = request.RequestUri.Query;
+            Calls.Add((path, query, request.Headers.Authorization?.Parameter));
+            var indexJson = string.Join(",", _index);
+            var body = path switch
+            {
+                "/api/heartbeat" => """{ "SYSTEM": { "VERSION": "5.4.1" } }""",
+                "/api/streaming/config" => """
+                    { "enabled": true, "emulator_labels": {},
+                      "containers": [ { "platform": "ps3", "emulator": "rpcs3", "label": "RPCS3", "host": "/s1" } ] }
+                    """,
+                "/api/platforms" => """
+                    [ { "id": 8, "slug": "snes", "fs_slug": "snes", "display_name": "SNES", "firmware": [] },
+                      { "id": 9, "slug": "ps3", "fs_slug": "ps3", "display_name": "PlayStation 3", "firmware": [] } ]
+                    """,
+                "/api/roms" => query.Contains("with_rom_id_index=true")
+                    ? (_sendIndex
+                        ? "{ \"items\": [], \"total\": " + _index.Length + ", \"rom_id_index\": [" + indexJson + "] }"
+                        : """{ "items": [], "total": 0 }""")
+                    : """
+                    { "items": [
+                        { "id": 12, "platform_id": 8, "name": "Mario", "files": [ { "id": 1, "file_name": "mario.sfc", "file_size_bytes": 10, "category": "game" } ] },
+                        { "id": 13, "platform_id": 9, "name": "MGS4", "files": [ { "id": 2, "file_name": "mgs4.iso", "file_size_bytes": 10, "category": "game" } ] } ],
+                      "total": 2 }
+                    """,
+                _ => "{}",
+            };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
+            });
+        }
     }
 
     private static RommSource Source() => new(
