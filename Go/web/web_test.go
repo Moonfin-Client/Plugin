@@ -20,6 +20,23 @@ func TestConfigPageIsJellyfins(t *testing.T) {
 	}
 }
 
+// Browsers draw an option outside a select as plain text, so a half deleted
+// field shows up as loose words on the page.
+func TestConfigPagesHaveNoLooseOptions(t *testing.T) {
+	inPlace := regexp.MustCompile(`(?s)<script.*?</script>|<select.*?</select>|<datalist.*?</datalist>`)
+	loose := regexp.MustCompile(`<option[^\n]*|</select>`)
+	for _, path := range []string{"configPage.html", "../../Emby/Emby.Plugins.Moonfin/Pages/configPage.html"} {
+		page, err := os.ReadFile(path)
+		if err != nil {
+			t.Log("not in this checkout:", err)
+			continue
+		}
+		for _, m := range loose.FindAll(inPlace.ReplaceAll(page, nil), -1) {
+			t.Errorf("%s: %s is outside a select", path, m)
+		}
+	}
+}
+
 // host.js skips a name it can't find on the page without a word, so a renamed
 // section or field would come back unnoticed.
 func TestHostScriptNamesExist(t *testing.T) {
