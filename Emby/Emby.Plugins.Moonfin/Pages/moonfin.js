@@ -201,6 +201,78 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         select.value = value === true ? 'true' : (value === false ? 'false' : '');
     }
 
+    // Defaults whose field is named Default plus the key and holds the value as it is stored.
+    var PLAIN_DEFAULTS = {
+        text: [
+            'dateFormat', 'languageOverride', 'oledMode', 'screensaverTimeout', 'screensaverMaxAgeRating',
+            'playerZoomMode', 'maxBitrate', 'maxVideoResolution', 'playbackTimeAboveLeft', 'playbackTimeAboveCenter',
+            'playbackTimeAboveRight', 'playbackTimeBelowLeft', 'playbackTimeBelowCenter', 'playbackTimeBelowRight',
+            'musicPlaybackTimeDisplay', 'subtitlesFont', 'subtitlesTextColor', 'subtitleTextStrokeColor',
+            'subtitlesBackgroundColor', 'nextUpBehavior', 'defaultDownloadQuality'
+        ],
+        bool: [
+            'screensaverEnabled', 'screensaverDuringAudio', 'screensaverRequireRating', 'playlistsGroupByType',
+            'showChapterMarkers', 'showDescriptionOnPause', 'osdLockEnabled', 'playerSwipeGestures',
+            'liveTvDirectPlayEnabled', 'audioNightMode', 'assDirectPlay', 'pgsDirectPlay', 'subtitlesShadow',
+            'subtitlesUseEmbeddedStyles', 'subtitlesUseEmbeddedFontSizes', 'downloadWifiOnly',
+            'reportDownloadsAsActivity', 'autoDownloadEnabled', 'autoDownloadBackgroundRefresh', 'seerrHideNsfw'
+        ],
+        number: [
+            'screensaverDimming', 'sleepAfterIdle', 'videoStartDelay', 'subtitlesTextSize', 'subtitlesTextWeight',
+            'subtitlesStrokeWidth', 'subtitlesOffsetPosition', 'subtitlesShadowIntensity', 'subtitlesShadowOffset',
+            'subtitlesShadowBlur', 'downloadStorageLimitMb', 'autoDownloadKeepUnwatched',
+            'autoDownloadDeleteAfterHours'
+        ]
+    };
+
+    function plainDefaultField(key) {
+        return '#Default' + key.charAt(0).toUpperCase() + key.slice(1);
+    }
+
+    var PLAYBACK_TIME_OPTIONS = [
+        ['none', 'None'], ['elapsed', 'Time elapsed'], ['totalDuration', 'Total duration'],
+        ['timeRemaining', 'Time remaining'], ['endsAt', 'Ends at'], ['time', 'Current time']
+    ];
+
+    var SUBTITLE_COLORS = [
+        ['#FFFFFFFF', 'White'], ['#FFCCCCCC', 'Light Gray'], ['#FF808080', 'Gray'], ['#FF404040', 'Dark Gray'],
+        ['#FF000000', 'Black'], ['#FFFFFF00', 'Yellow'], ['#FF00FF00', 'Green'], ['#FF00FFFF', 'Cyan'],
+        ['#FF0000FF', 'Blue'], ['#FFFF00FF', 'Magenta'], ['#FFFF0000', 'Red'], ['#FF000080', 'Navy']
+    ];
+    var SEE_THROUGH_COLORS = [
+        ['#00000000', 'Transparent'],
+        ['#80000000', 'Semi-Transparent Black'],
+        ['#80FFFFFF', 'Semi-Transparent White']
+    ];
+
+    function loadPlainDefaults(view, defaults) {
+        ['AboveLeft', 'AboveCenter', 'AboveRight', 'BelowLeft', 'BelowCenter', 'BelowRight'].forEach(function(place) {
+            fillSelect(view, '#DefaultPlaybackTime' + place, PLAYBACK_TIME_OPTIONS);
+        });
+        fillSelect(view, '#DefaultSubtitlesTextColor', SUBTITLE_COLORS);
+        ['#DefaultSubtitleTextStrokeColor', '#DefaultSubtitlesBackgroundColor'].forEach(function(selector) {
+            fillSelect(view, selector, SUBTITLE_COLORS.concat(SEE_THROUGH_COLORS));
+        });
+        Object.keys(PLAIN_DEFAULTS).forEach(function(kind) {
+            PLAIN_DEFAULTS[kind].forEach(function(key) {
+                setSelectValue(view, plainDefaultField(key), defaults[key], 'Configured value');
+            });
+        });
+    }
+
+    function collectPlainDefaults(view, defaults) {
+        PLAIN_DEFAULTS.text.forEach(function(key) {
+            defaults[key] = view.querySelector(plainDefaultField(key)).value || null;
+        });
+        PLAIN_DEFAULTS.bool.forEach(function(key) {
+            defaults[key] = getNullableBoolSelect(view, plainDefaultField(key));
+        });
+        PLAIN_DEFAULTS.number.forEach(function(key) {
+            var value = view.querySelector(plainDefaultField(key)).value;
+            defaults[key] = value === '' ? null : Number(value);
+        });
+    }
+
     function getNullableBoolSelect(view, selector) {
         var select = view.querySelector(selector);
         if (!select) return null;
@@ -570,7 +642,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
     // hides anything. A hidden parent counts as off and hides its own fields too, so a rule
     // has to come after the rule that hides its parent.
     var FIELD_DEPENDENCIES = [
-        { parent: 'SeerrEnabled', fields: ['SeerrUrl', 'SeerrDisplayName', 'SeerrWebhookBlock', 'DefaultShowSeerrButton', 'DefaultSeerrHeading', 'DefaultSeerrBlockNsfw', 'DefaultSeerrShowMissingCollectionItems', 'DefaultShowSeerrAvailabilityBadges', 'DefaultSeerrBadgeStyle', 'DefaultSeerrDiscoveryList', 'DefaultRadarrCalendarShowCinema', 'DefaultRadarrCalendarShowDigital', 'DefaultRadarrCalendarShowPhysical', 'DefaultRadarrCalendarShowDate', 'DefaultRadarrCalendarHideDownloaded', 'DefaultSonarrCalendarShowDate', 'DefaultSonarrCalendarShowEpisodeInfo', 'DefaultSonarrCalendarHideDownloaded', 'DefaultMergeRadarrSonarrCalendars', 'DefaultSeerrRowsSortBy', 'DefaultSeerrRowsSortOrder'] },
+        { parent: 'SeerrEnabled', fields: ['SeerrUrl', 'SeerrDisplayName', 'SeerrWebhookBlock', 'DefaultShowSeerrButton', 'DefaultSeerrHeading', 'DefaultSeerrHideNsfw', 'DefaultSeerrShowMissingCollectionItems', 'DefaultShowSeerrAvailabilityBadges', 'DefaultSeerrBadgeStyle', 'DefaultSeerrDiscoveryList', 'DefaultRadarrCalendarShowCinema', 'DefaultRadarrCalendarShowDigital', 'DefaultRadarrCalendarShowPhysical', 'DefaultRadarrCalendarShowDate', 'DefaultRadarrCalendarHideDownloaded', 'DefaultSonarrCalendarShowDate', 'DefaultSonarrCalendarShowEpisodeInfo', 'DefaultSonarrCalendarHideDownloaded', 'DefaultMergeRadarrSonarrCalendars', 'DefaultSeerrRowsSortBy', 'DefaultSeerrRowsSortOrder'] },
         { parent: 'SeerrEnabled', off: ['true'], fields: ['DefaultSeerrOffNote'] },
         { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'ArrInclude4kServers', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
         { parent: 'StuckDownloadNotify', fields: ['StuckDownloadStalledHours'] },
@@ -590,6 +662,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         { parent: 'DefaultShowSeerrAvailabilityBadges', fields: ['DefaultSeerrBadgeStyle'] },
         { parent: 'DefaultSeasonalSurprise', off: ['none'], fields: ['DefaultSeasonalDensity', 'DefaultSeasonalFollower'] },
         { parent: 'DefaultLoadingAnimationImage', off: ['none'], fields: ['DefaultLoadingAnimationPosition', 'DefaultLoadingAnimationSize', 'DefaultLoadingAnimationSpeed', 'DefaultShowLoadingAnimationText'] },
+        { parent: 'DefaultScreensaverEnabled', fields: ['DefaultScreensaverTimeout', 'DefaultScreensaverDimming', 'DefaultScreensaverDuringAudio', 'DefaultScreensaverMode', 'DefaultScreensaverBackdrop', 'DefaultScreensaverComponent', 'DefaultScreensaverMaxAgeRating', 'DefaultScreensaverRequireRating'] },
         { parent: 'DefaultScreensaverComponent', off: ['none'], fields: ['DefaultScreensaverMovement', 'DefaultScreensaverSize'] },
         { parent: 'DefaultScreensaverMovement', off: ['slow', 'moderate', 'fast', 'ultra'], fields: ['DefaultScreensaverPosition'] },
         { parent: 'DefaultScreensaverBackdrop', off: ['black', 'moonfin', 'calm', 'neonPulse', 'aurora'], fields: ['DefaultScreensaverContentType', 'DefaultScreensaverLibraryPicker', 'DefaultScreensaverCollectionPicker', 'DefaultScreensaverGenrePicker'] },
@@ -618,6 +691,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         { parent: 'DefaultDetailScreenStyle', off: ['classic', 'spotlight', 'nouveau', 'minimalist', 'stage', 'premiere', 'quickLook', 'frost'], fields: ['DefaultDetailExpandedTabs'] },
         { parent: 'DefaultThemeMusicEnabled', fields: ['DefaultThemeMusicVolume', 'DefaultThemeMusicOnHomeRows', 'DefaultThemeMusicLoop'] },
         { parent: 'DefaultSubtitleMode', off: ['none'], fields: ['DefaultDefaultSubtitleLanguage', 'DefaultFallbackSubtitleLanguage', 'DefaultPreferSdhSubtitles', 'DefaultPreferTextSubtitles', 'DefaultPreferExternalSubtitles'] },
+        { parent: 'DefaultSubtitlesShadow', fields: ['DefaultSubtitlesShadowIntensity', 'DefaultSubtitlesShadowOffset', 'DefaultSubtitlesShadowBlur'] },
+        { parent: 'DefaultAutoDownloadEnabled', fields: ['DefaultAutoDownloadKeepUnwatched', 'DefaultAutoDownloadDeleteAfterHours', 'DefaultAutoDownloadBackgroundRefresh'] },
         { parent: 'DefaultSegmentActionOutro', off: ['doNothing', 'skip'], fields: ['DefaultReplaceSkipOutroWithNextUp'] },
         { parent: ['DefaultSegmentActionIntro', 'DefaultSegmentActionRecap', 'DefaultSegmentActionPreview', 'DefaultSegmentActionCommercial', 'DefaultSegmentActionOutro'], off: ['doNothing', 'skip'], fields: ['DefaultMediaSegmentAutoHide'] },
         { parent: 'DefaultCinemaModeEnabled', fields: ['DefaultCinemaModeEpisodesEnabled'] }
@@ -1641,16 +1716,19 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         ['foldersFirst', 'Folders First']
     ];
 
-    function fillSortSelect(view, selector, includeDedicated) {
+    function fillSelect(view, selector, options) {
         var select = view.querySelector(selector);
         if (!select || select.dataset.filled) return;
         select.dataset.filled = 'true';
-        var html = '<option value="">Not set (user decides)</option>';
-        LIBRARY_SORT_OPTIONS.forEach(function (option) {
-            if (option[2] && !includeDedicated) return;
-            html += '<option value="' + esc(option[0]) + '">' + esc(option[1]) + '</option>';
-        });
-        select.innerHTML = html;
+        select.innerHTML = '<option value="">Not set (user decides)</option>' + options.map(function(option) {
+            return '<option value="' + esc(option[0]) + '">' + esc(option[1]) + '</option>';
+        }).join('');
+    }
+
+    function fillSortSelect(view, selector, includeDedicated) {
+        fillSelect(view, selector, LIBRARY_SORT_OPTIONS.filter(function(option) {
+            return includeDedicated || !option[2];
+        }));
     }
 
     var EXTERNAL_ROW_SORT_OPTIONS = [
@@ -1661,17 +1739,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         ['popularity', 'Popularity'],
         ['shuffle', 'Shuffle']
     ];
-
-    function fillExternalRowSortSelect(view, selector) {
-        var select = view.querySelector(selector);
-        if (!select || select.dataset.filled) return;
-        select.dataset.filled = 'true';
-        var html = '<option value="">Not set (user decides)</option>';
-        EXTERNAL_ROW_SORT_OPTIONS.forEach(function (option) {
-            html += '<option value="' + esc(option[0]) + '">' + esc(option[1]) + '</option>';
-        });
-        select.innerHTML = html;
-    }
 
     var SEGMENT_ACTIONS = [
         ['doNothing', 'Do nothing'],
@@ -1694,16 +1761,9 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             if (name) stored[name] = pair[1].trim();
         });
         SEGMENT_TYPES.forEach(function (type) {
+            fillSelect(view, segmentActionSelector(type), SEGMENT_ACTIONS);
             var el = view.querySelector(segmentActionSelector(type));
             if (!el) return;
-            if (!el.dataset.filled) {
-                el.dataset.filled = 'true';
-                var html = '<option value="">Not set (user decides)</option>';
-                SEGMENT_ACTIONS.forEach(function (action) {
-                    html += '<option value="' + esc(action[0]) + '">' + esc(action[1]) + '</option>';
-                });
-                el.innerHTML = html;
-            }
             el.value = stored[type] || '';
         });
     }
@@ -3674,11 +3734,10 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         loadRatingSourcesPicker(view, defaults.mediaBarMdblistRatingSources || null, '#DefaultMediaBarMdblistRatingSourcesList');
         setNullableBoolSelect(view, '#DefaultMediaBarMdblistShowRatingNames', defaults.mediaBarMdblistShowRatingNames);
         setNullableBoolSelect(view, '#DefaultMediaBarMdblistShowRatingBadges', defaults.mediaBarMdblistShowRatingBadges);
-        setNullableBoolSelect(view, '#DefaultSeerrBlockNsfw', defaults.seerrBlockNsfw);
         setNullableBoolSelect(view, '#DefaultSeerrShowMissingCollectionItems', defaults.seerrShowMissingCollectionItems);
         setNullableBoolSelect(view, '#DefaultShowSeerrAvailabilityBadges', defaults.showSeerrAvailabilityBadges);
         setSelectValue(view, '#DefaultSeerrBadgeStyle', defaults.seerrBadgeStyle, 'Configured style');
-        fillExternalRowSortSelect(view, '#DefaultSeerrRowsSortBy');
+        fillSelect(view, '#DefaultSeerrRowsSortBy', EXTERNAL_ROW_SORT_OPTIONS);
         setSelectValue(view, '#DefaultSeerrRowsSortBy', defaults.seerrRowsSortBy, 'Configured sort');
         setSelectValue(view, '#DefaultSeerrRowsSortOrder', defaults.seerrRowsSortOrder, 'Configured direction');
         var seerrPicker = seerrRowsToPicker(defaults.seerrRows);
@@ -3702,6 +3761,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         setNullableBoolSelect(view, '#DefaultShowNextAirDate', defaults.showNextAirDate);
 
         setNullableBoolSelect(view, '#DefaultConfirmExit', defaults.confirmExit);
+        loadPlainDefaults(view, defaults);
         setSelectValue(view, '#DefaultKeyboardStyle', defaults.keyboardStyle, 'Configured style');
         setNullableBoolSelect(view, '#DefaultUpdateNotificationsEnabled', defaults.updateNotificationsEnabled);
         setNullableBoolSelect(view, '#DefaultHideDetailsMediaDescription', defaults.hideDetailsMediaDescription);
@@ -3737,10 +3797,10 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         setNullableBoolSelect(view, '#DefaultDisplayAudioAlbumArtists', defaults.displayAudioAlbumArtists);
         setNullableBoolSelect(view, '#DefaultDisplayAudioArtists', defaults.displayAudioArtists);
         setNullableBoolSelect(view, '#DefaultDisplayAudioAlbums', defaults.displayAudioAlbums);
-        fillExternalRowSortSelect(view, '#DefaultImdbRowsSortBy');
+        fillSelect(view, '#DefaultImdbRowsSortBy', EXTERNAL_ROW_SORT_OPTIONS);
         setSelectValue(view, '#DefaultImdbRowsSortBy', defaults.imdbRowsSortBy, 'Configured sort');
         setSelectValue(view, '#DefaultImdbRowsSortOrder', defaults.imdbRowsSortOrder, 'Configured direction');
-        fillExternalRowSortSelect(view, '#DefaultTmdbRowsSortBy');
+        fillSelect(view, '#DefaultTmdbRowsSortBy', EXTERNAL_ROW_SORT_OPTIONS);
         setSelectValue(view, '#DefaultTmdbRowsSortBy', defaults.tmdbRowsSortBy, 'Configured sort');
         setSelectValue(view, '#DefaultTmdbRowsSortOrder', defaults.tmdbRowsSortOrder, 'Configured direction');
         setNullableBoolSelect(view, '#DefaultMergeRadarrSonarrCalendars', defaults.mergeRadarrSonarrCalendars);
@@ -4149,7 +4209,6 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.mediaBarMdblistRatingSources = getRatingSourcesValue(view, '#DefaultMediaBarMdblistRatingSourcesList');
         d.mediaBarMdblistShowRatingNames = getNullableBoolSelect(view, '#DefaultMediaBarMdblistShowRatingNames');
         d.mediaBarMdblistShowRatingBadges = getNullableBoolSelect(view, '#DefaultMediaBarMdblistShowRatingBadges');
-        d.seerrBlockNsfw = getNullableBoolSelect(view, '#DefaultSeerrBlockNsfw');
         d.seerrShowMissingCollectionItems = getNullableBoolSelect(view, '#DefaultSeerrShowMissingCollectionItems');
         d.showSeerrAvailabilityBadges = getNullableBoolSelect(view, '#DefaultShowSeerrAvailabilityBadges');
         d.seerrBadgeStyle = view.querySelector('#DefaultSeerrBadgeStyle').value || null;
@@ -4178,6 +4237,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.showNextAirDate = getNullableBoolSelect(view, '#DefaultShowNextAirDate');
 
         d.confirmExit = getNullableBoolSelect(view, '#DefaultConfirmExit');
+        collectPlainDefaults(view, d);
         d.keyboardStyle = view.querySelector('#DefaultKeyboardStyle').value || null;
         d.updateNotificationsEnabled = getNullableBoolSelect(view, '#DefaultUpdateNotificationsEnabled');
         d.hideDetailsMediaDescription = getNullableBoolSelect(view, '#DefaultHideDetailsMediaDescription');

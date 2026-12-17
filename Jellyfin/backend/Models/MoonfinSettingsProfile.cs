@@ -18,8 +18,12 @@ public class MoonfinSettingsProfile
     [JsonPropertyName("seerrApiKey")]
     public string? SeerrApiKey { get; set; }
 
+    // Older apps store false here whether or not anyone picked it, so newer ones use seerrHideNsfw.
     [JsonPropertyName("seerrBlockNsfw")]
     public bool? SeerrBlockNsfw { get; set; }
+
+    [JsonPropertyName("seerrHideNsfw")]
+    public bool? SeerrHideNsfw { get; set; }
 
     [JsonPropertyName("seerrShowMissingCollectionItems")]
     public bool? SeerrShowMissingCollectionItems { get; set; }

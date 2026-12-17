@@ -42,7 +42,9 @@
                 'DefaultExternalSourcesNote', 'DefaultImdbRowsSortBy', 'DefaultImdbRowsSortOrder', 'DefaultTmdbRowsSortBy', 'DefaultTmdbRowsSortOrder',
                 'DefaultSeasonalRowCountry', 'DefaultSeasonalRowHolidays', 'DefaultSeasonalRowAllYear',
                 'DefaultDisplayAudioRows', 'DefaultAudioRowsSortBy', 'DefaultAudioRowsSortOrder', 'DefaultDisplayPlaylistsRows', 'DefaultPlaylistsRowSortBy', 'DefaultPlaylistsRowSortOrder', 'DefaultPlaylistsRowShowEpisodes',
-                'DefaultMusicLibraryStyle', 'DefaultPlaylistPosterSize', 'DefaultDisplayAudioLatest', 'DefaultDisplayAudioLastPlayed', 'DefaultDisplayAudioFavorites', 'DefaultDisplayAudioPlaylists', 'DefaultDisplayAudioAlbumArtists', 'DefaultDisplayAudioArtists', 'DefaultDisplayAudioAlbums', 'DefaultAudioSortOption'],
+                'DefaultMusicLibraryStyle', 'DefaultPlaylistPosterSize', 'DefaultDisplayAudioLatest', 'DefaultDisplayAudioLastPlayed', 'DefaultDisplayAudioFavorites', 'DefaultDisplayAudioPlaylists', 'DefaultDisplayAudioAlbumArtists', 'DefaultDisplayAudioArtists', 'DefaultDisplayAudioAlbums', 'DefaultAudioSortOption',
+                'DefaultPlaylistsGroupByType', 'DefaultLiveTvDirectPlayEnabled', 'DefaultReportDownloadsAsActivity',
+                'DefaultSyncPlayEnableSyncCorrection', 'DefaultSyncPlayUseSpeedToSync', 'DefaultSyncPlayUseSkipToSync'],
             // These aren't offered as Home rows, but a saved layout that has one keeps it.
             hiddenRows: ['livetv', 'onnow', 'activerecordings', 'seasonal', 'radarr_calendar', 'sonarr_calendar',
                 'resumeaudio', 'audioartists', 'audioalbums', 'audioplaylists', 'playlists', 'favoriteartists', 'favoritealbums', 'favoritesongs', 'favoritemusicvideos', 'favoritepeople'],
@@ -70,7 +72,9 @@
             signInUrl: 'admin/signin',
             hidden: ['Active Downloads', 'Live TV Recordings', 'Studio Logos', 'Stuck downloads'],
             hiddenFields: ['DefaultKidsModeShowIds', 'DefaultKidsModeMovieIds', 'DefaultWatchPartyService', 'DefaultShowFriendsButton', 'EnableSocketRelay', 'FcmServiceAccountJson', 'FcmServiceAccountPath', 'DefaultDetailsBackdropShuffle', 'DefaultDetailsBackdropIntervalMs', 'ArrInclude4kServers', 'SmartSearchEpisodes',
-                'DefaultNotifyOnRecordings', 'DefaultHiddenLibraryPicker', 'DefaultHiddenFromLatestLibraryPicker'],
+                'DefaultNotifyOnRecordings', 'DefaultHiddenLibraryPicker', 'DefaultHiddenFromLatestLibraryPicker',
+                'DefaultDefaultDownloadQuality', 'DefaultReportDownloadsAsActivity',
+                'DefaultSyncPlayEnableSyncCorrection', 'DefaultSyncPlayUseSpeedToSync', 'DefaultSyncPlayUseSkipToSync'],
             // Plex can only favorite media.
             hiddenRows: ['favoritepeople'],
             hiddenRowTabs: [],

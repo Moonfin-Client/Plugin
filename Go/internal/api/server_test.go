@@ -1160,6 +1160,56 @@ func TestTailoredSettingsSurviveApplyDefaults(t *testing.T) {
 	}
 }
 
+// Open apps hear about each settings change of their own account, and a save
+// that changed nothing stays quiet, or an app would answer its own echo.
+func TestOpenAppsHearSettingsChanges(t *testing.T) {
+	s := newTestServer()
+	kids, elsewhere := make(chan []byte, 16), make(chan []byte, 16)
+	s.notify.streams = map[int]map[chan []byte]struct{}{userKids.user: {kids: {}}, 999: {elsewhere: {}}}
+	// The account of the user who makes the change, and one with no part in it.
+	heard := func(step string, mine, others int) {
+		t.Helper()
+		if len(kids) != mine || len(elsewhere) != others {
+			t.Errorf("%s: %d and %d events, want %d and %d", step, len(kids), len(elsewhere), mine, others)
+		}
+		for len(kids) > 0 {
+			if got := string(<-kids); got != `{"type":"settingsUpdated"}` {
+				t.Errorf("%s: event = %s", step, got)
+			}
+		}
+		for len(elsewhere) > 0 {
+			<-elsewhere
+		}
+	}
+	do := func(who caller, path, body string) {
+		t.Helper()
+		if code, got := call(t, s, who, "POST", path, body, nil); code != 200 {
+			t.Fatalf("%s %s = %d %v", path, body, code, got)
+		}
+	}
+
+	do(userKids, "/Moonfin/Settings/Profile/tv", `{"profile":{"posterSize":"small"}}`)
+	heard("a first save", 1, 0)
+	do(userKids, "/Moonfin/Settings/Profile/tv", `{"profile":{"posterSize":"small"}}`)
+	heard("the same again", 0, 0)
+	do(userKids, "/Moonfin/Settings", `{"settings":{"tv":{"posterSize":"large"}}}`)
+	heard("a whole file", 1, 0)
+
+	do(adminMain, "/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","set":{"posterSize":"small"}}`)
+	heard("an admin's change to this user", 1, 0)
+
+	do(other, "/Moonfin/Settings/Profile/tv", `{"profile":{"posterSize":"large"}}`)
+	heard("another account's save", 0, 0)
+	do(adminMain, "/Moonfin/Admin/CopySettings", `{"fromUserId":"4~40","toUserIds":["3~31"]}`)
+	heard("another user's settings copied over", 1, 0)
+
+	saveConfig(t, s, map[string]any{"DefaultUserSettings": map[string]any{"posterSize": "medium"}})
+	do(adminMain, "/Moonfin/Admin/ApplyDefaults", `{"userIds":["3~31"]}`)
+	heard("the defaults for this user", 1, 0)
+	do(adminMain, "/Moonfin/Admin/ApplyDefaults", `{}`)
+	heard("the defaults for everyone", 1, 1)
+}
+
 func TestTailoredMarksFollowTheValues(t *testing.T) {
 	s := newTestServer()
 	for _, p := range []string{"tv", "mobile"} {

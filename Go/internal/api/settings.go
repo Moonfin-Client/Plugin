@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -283,7 +284,14 @@ func (s *Server) save(w http.ResponseWriter, r *http.Request, apply func(M) M, e
 	env, err := s.loadEnvelope(r.Context(), id)
 	if err == nil {
 		created := env == nil
-		if err = s.storeEnvelope(r.Context(), id, apply(env)); err == nil {
+		before := withoutStamps(env)
+		env = apply(env)
+		if err = s.storeEnvelope(r.Context(), id, env); err == nil {
+			// An app sending back what it was just told would keep the two
+			// going round forever.
+			if withoutStamps(env) != before {
+				s.settingsUpdated(id.UserID)
+			}
 			body := M{"Success": true, "Created": created, "UserId": strconv.Itoa(id.UserID)}
 			for _, e := range extra {
 				for k, v := range e {
@@ -295,6 +303,30 @@ func (s *Server) save(w http.ResponseWriter, r *http.Request, apply func(M) M, e
 		}
 	}
 	storageFailed(w, r, err)
+}
+
+// withoutStamps is the settings minus the marks every save leaves, so two can be compared.
+func withoutStamps(env M) string {
+	env = maps.Clone(env)
+	for _, k := range []string{"schemaVersion", "lastUpdated", "lastUpdatedBy", "hiddenContentBaselines"} {
+		delete(env, k)
+	}
+	raw, _ := json.Marshal(env)
+	return string(raw)
+}
+
+// settingsUpdated has the account's open apps read their settings again.
+func (s *Server) settingsUpdated(userID int) {
+	s.notifyUser(userID, M{"type": "settingsUpdated"})
+}
+
+// settingsWritten calls settingsUpdated for every entry a bulk write reached.
+func (s *Server) settingsWritten(entries []indexEntry, writes map[string][]byte, notWritten []string) {
+	for _, e := range entries {
+		if _, tried := writes[e.key()]; tried && !slices.Contains(notWritten, e.key()) {
+			s.settingsUpdated(e.UserID)
+		}
+	}
 }
 
 func (s *Server) handleDeleteSettings(w http.ResponseWriter, r *http.Request) {
@@ -564,6 +596,12 @@ func (s *Server) applyDefaults(w http.ResponseWriter, r *http.Request, req apply
 		storageFailed(w, r, fmt.Errorf("apply defaults failed for %d profiles", failed))
 		return
 	}
+	if targets == nil {
+		// The defaults also reach accounts with nothing stored of their own.
+		s.notifyAll(M{"type": "settingsUpdated"})
+	} else {
+		s.settingsWritten(entries, writes, notWritten)
+	}
 	writeJSON(w, http.StatusOK, M{"success": true, "overwrite": req.Overwrite, "usersAffected": affected,
 		"orphansDeleted": 0, "liveRefreshDeliveries": 0})
 }
@@ -699,6 +737,7 @@ func (s *Server) handleCopySettings(w http.ResponseWriter, r *http.Request) {
 		storageFailed(w, r, fmt.Errorf("copy settings failed for %d profiles", len(writes)))
 		return
 	}
+	s.settingsWritten(entries, writes, notWritten)
 	writeJSON(w, http.StatusOK, M{"success": true, "replace": req.Replace, "usersAffected": affected})
 }
 
@@ -819,6 +858,7 @@ func (s *Server) handleUserSettings(w http.ResponseWriter, r *http.Request) {
 		storageFailed(w, r, err)
 		return
 	}
+	s.settingsUpdated(e.UserID)
 	writeJSON(w, http.StatusOK, M{"success": true, "profiles": written, "settings": env})
 }
 
