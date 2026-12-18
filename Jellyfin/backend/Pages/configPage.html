@@ -2528,7 +2528,7 @@
                                 Adds a Leaving Soon row to every user's Home with the movies and shows nobody added to,
                                 played or kept for a while, each with a countdown and a Keep button. Users only see titles
                                 they can already access, and the row hides itself when it's empty. It only warns:
-                                Moonfin never deletes anything from your library.
+                                the countdown itself never deletes anything from your library.
                             </div>
                         </div>
                         <div class="inputContainer">
@@ -7751,7 +7751,7 @@
                 { parent: 'SeerrEnabled', off: ['true'], fields: ['DefaultSeerrOffNote'] },
                 { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'ArrInclude4kServers', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
                 { parent: 'StuckDownloadNotify', fields: ['StuckDownloadStalledHours'] },
-                { parent: 'LeavingSoonEnabled', fields: ['LeavingSoonInactiveDays', 'LeavingSoonGraceDays', 'LeavingSoonKeepAdminsOnly', 'LeavingSoonLibraryPicker'] },
+                { parent: 'LeavingSoonEnabled', fields: ['LeavingSoonInactiveDays', 'LeavingSoonGraceDays', 'LeavingSoonKeepAdminsOnly', 'LeavingSoonLibraryPicker', 'LeavingSoonRequestsEnabled', 'LeavingSoonDeleteEnabled', 'LeavingSoonDeleteDryRun'] },
                 { parent: 'MdblistOfficialListsEnabled', fields: ['MdblistOfficialListsMaxItems'] },
                 { parent: 'SmartSearchEnabled', fields: ['SmartSearchModel', 'SmartSearchEpisodes'] },
                 { parent: 'WatchPartiesEnabled', fields: ['WatchPartyEveryoneControl', 'WatchPartyChat', 'WatchPartyReactions', 'WatchPartyAlerts', 'WatchPartyMaxMembers'] },
@@ -13941,6 +13941,8 @@
                     var message = root.querySelector('#LeavingSoonRequestsMessage');
                     var filter = root.querySelector('#LeavingSoonRequestFilter');
                     if (!list || !filter) { return Promise.resolve(); }
+                    // The queue sits inside the settings form, where Enter in a date or note would save the settings.
+                    list.onkeydown = function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); } };
                     message.textContent = '';
 
                     return leavingSoonCall('GET', 'Requests' + (filter.value ? '?status=' + encodeURIComponent(filter.value) : '')).then(function (data) {

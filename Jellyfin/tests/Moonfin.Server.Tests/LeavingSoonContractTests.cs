@@ -78,6 +78,15 @@ public sealed class LeavingSoonContractTests
 
         config.LeavingSoonGraceDays = 30;
         Assert.Equal(30, LeavingSoonService.DeleteSettings(config).GraceDays);
+
+        // Both only work while the row is on, as that is where users see a scheduled title's date.
+        config.LeavingSoonRequestsEnabled = true;
+        config.LeavingSoonDeleteEnabled = true;
+        var rowOff = LeavingSoonService.DeleteSettings(config);
+        Assert.Equal((false, false), (rowOff.RequestsEnabled, rowOff.DeleteEnabled));
+        config.LeavingSoonEnabled = true;
+        var rowOn = LeavingSoonService.DeleteSettings(config);
+        Assert.Equal((true, true), (rowOn.RequestsEnabled, rowOn.DeleteEnabled));
     }
 
     [Fact]

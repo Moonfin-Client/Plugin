@@ -149,7 +149,7 @@ public class MoonfinController : ControllerBase
             ExtendedCompleteShowingsSupported = config?.LiveTvDetectIncompleteRecordings ?? true,
             RecommendationsSupported = config?.RecommendationsProviderEnabled ?? true,
             LeavingSoonSupported = config?.LeavingSoonEnabled ?? false,
-            LeavingSoonRequestsSupported = config?.LeavingSoonRequestsEnabled ?? false,
+            LeavingSoonRequestsSupported = LeavingSoonService.DeleteSettings(config).RequestsEnabled,
             SmartSearchEnabled = config?.SmartSearchEnabled ?? false,
             CalendarAvailable = config?.SeerrEnabled == true
                 && !string.IsNullOrEmpty(config.GetEffectiveSeerrUrl())

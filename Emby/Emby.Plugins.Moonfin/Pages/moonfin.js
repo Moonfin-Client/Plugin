@@ -646,7 +646,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         { parent: 'SeerrEnabled', off: ['true'], fields: ['DefaultSeerrOffNote'] },
         { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'ArrInclude4kServers', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
         { parent: 'StuckDownloadNotify', fields: ['StuckDownloadStalledHours'] },
-        { parent: 'LeavingSoonEnabled', fields: ['LeavingSoonInactiveDays', 'LeavingSoonGraceDays', 'LeavingSoonKeepAdminsOnly', 'LeavingSoonLibraryPicker'] },
+        { parent: 'LeavingSoonEnabled', fields: ['LeavingSoonInactiveDays', 'LeavingSoonGraceDays', 'LeavingSoonKeepAdminsOnly', 'LeavingSoonLibraryPicker', 'LeavingSoonRequestsEnabled', 'LeavingSoonDeleteEnabled', 'LeavingSoonDeleteDryRun'] },
         { parent: 'LiveTvDetectIncompleteRecordings', fields: ['LiveTvAutoRecordCompleteShowing', 'LiveTvDeleteIncompleteCopies', 'LiveTvIncompleteThresholdPercent'] },
         { parent: 'MdblistOfficialListsEnabled', fields: ['MdblistOfficialListsMaxItems'] },
         { parent: 'SmartSearchEnabled', fields: ['SmartSearchModel', 'SmartSearchEpisodes'] },
@@ -938,6 +938,8 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         var message = root.querySelector('#LeavingSoonRequestsMessage');
         var filter = root.querySelector('#LeavingSoonRequestFilter');
         if (!list || !filter) { return Promise.resolve(); }
+        // The queue sits inside the settings form, where Enter in a date or note would save the settings.
+        list.onkeydown = function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); } };
         message.textContent = '';
 
         return leavingSoonCall('GET', 'Requests' + (filter.value ? '?status=' + encodeURIComponent(filter.value) : '')).then(function (data) {

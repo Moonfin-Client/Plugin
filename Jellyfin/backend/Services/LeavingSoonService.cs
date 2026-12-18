@@ -81,8 +81,9 @@ public class LeavingSoonService
     /// <summary>The admin's switches for deletion requests and the scheduled delete. Dry run is on unless the admin turned it off.</summary>
     internal static LeavingSoonDeleteSettings DeleteSettings(PluginConfiguration? config) =>
         LeavingSoonDeleteSettings.From(
-            config?.LeavingSoonRequestsEnabled ?? false,
-            config?.LeavingSoonDeleteEnabled ?? false,
+            // Without the row, nobody would see a scheduled title's date before it goes.
+            config != null && config.LeavingSoonEnabled && config.LeavingSoonRequestsEnabled,
+            config != null && config.LeavingSoonEnabled && config.LeavingSoonDeleteEnabled,
             config?.LeavingSoonDeleteDryRun ?? true,
             config?.LeavingSoonGraceDays ?? LeavingSoonSettings.DefaultGraceDays);
 
