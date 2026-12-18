@@ -2567,6 +2567,58 @@
                         </div>
                     </div>
 
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle">Deletion requests</h3>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label>
+                                <input type="checkbox" id="LeavingSoonRequestsEnabled" is="emby-checkbox" />
+                                <span>Let users request a deletion</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Adds a Request deletion button to a movie's or show's details page, with a reason. A request
+                                does nothing until you approve it in the queue below with a date. From then on the title shows
+                                in everyone's Leaving Soon row with that date, and nobody can Keep it.
+                            </div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label>
+                                <input type="checkbox" id="LeavingSoonDeleteEnabled" is="emby-checkbox" />
+                                <span>Delete approved titles on their date</span>
+                            </label>
+                            <div class="fieldDescription" style="color:#ff5252;">
+                                <strong>Danger.</strong> With this on and dry run off, the <em>Moonfin Leaving Soon Delete</em>
+                                task permanently deletes an approved movie or show and its files from disk once its date has
+                                come, at most 10 titles per run. It cannot be undone. It never deletes anything you did not
+                                approve in the queue, and the idle countdown never deletes anything. Off by default.
+                            </div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label>
+                                <input type="checkbox" id="LeavingSoonDeleteDryRun" is="emby-checkbox" />
+                                <span>Dry run (only log what would be deleted)</span>
+                            </label>
+                            <div class="fieldDescription">
+                                On by default. While it is on, the task only writes a "would delete" line to the server log for
+                                each due title and deletes nothing. Check those lines, then turn this off to delete for real.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="LeavingSoonRequestFilter">Queue</label>
+                            <select id="LeavingSoonRequestFilter" is="emby-select">
+                                <option value="">All requests</option>
+                                <option value="pending" selected>Waiting for a decision</option>
+                                <option value="scheduled">Scheduled</option>
+                                <option value="rejected">Rejected</option>
+                                <option value="cancelled">Cancelled</option>
+                                <option value="deleted">Deleted</option>
+                                <option value="failed">Failed</option>
+                            </select>
+                            <button type="button" id="LeavingSoonRequestsRefresh" class="raised" style="margin-top:8px;">Refresh</button>
+                            <div id="LeavingSoonRequestsMessage" class="fieldDescription" style="color:#ff5252;"></div>
+                            <div id="LeavingSoonRequestsList" style="margin-top:8px;"></div>
+                        </div>
+                    </div>
+
                     </section>
                     <section class="moonfinTabPanel" data-tab="games">
                     <div class="verticalSection">
@@ -13144,6 +13196,12 @@
                     document.querySelector('#LeavingSoonGraceDays').value = config.LeavingSoonGraceDays != null ? config.LeavingSoonGraceDays : 14;
                     document.querySelector('#LeavingSoonKeepAdminsOnly').checked = config.LeavingSoonKeepAdminsOnly === true;
                     loadLibraryPicker('#LeavingSoonLibraryPicker', 'leavingSoonLibraryCb', config.LeavingSoonLibraryIds || [], ['movies', 'tvshows', 'mixed']);
+                    document.querySelector('#LeavingSoonRequestsEnabled').checked = config.LeavingSoonRequestsEnabled === true;
+                    document.querySelector('#LeavingSoonDeleteEnabled').checked = config.LeavingSoonDeleteEnabled === true;
+                    document.querySelector('#LeavingSoonDeleteDryRun').checked = config.LeavingSoonDeleteDryRun !== false;
+                    document.querySelector('#LeavingSoonRequestFilter').onchange = function () { loadLeavingSoonRequests(document); };
+                    document.querySelector('#LeavingSoonRequestsRefresh').onclick = function () { loadLeavingSoonRequests(document); };
+                    loadLeavingSoonRequests(document);
                     document.querySelector('#LiveTvDetectIncompleteRecordings').checked = config.LiveTvDetectIncompleteRecordings !== false;
                     document.querySelector('#LiveTvRecordingOwners').checked = config.LiveTvRecordingOwners !== false;
                     document.querySelector('#SmartSearchEnabled').checked = config.SmartSearchEnabled === true;
@@ -13840,6 +13898,116 @@
                     refreshCoresStatus();
                 }
 
+                // The Leaving Soon deletion requests queue. root is where the page's elements are looked up.
+                function leavingSoonCall(type, path, body) {
+                    return ApiClient.ajax({
+                        type: type,
+                        url: ApiClient.getUrl('Moonfin/LeavingSoon/' + path),
+                        data: body ? JSON.stringify(body) : undefined,
+                        contentType: 'application/json',
+                        dataType: 'json'
+                    });
+                }
+
+                // What a failed call said, from the JSON error every route answers with.
+                function leavingSoonErrorText(err) {
+                    if (err && typeof err.json === 'function') {
+                        return err.json().then(function (body) { return (body && body.error) || 'The request failed.'; }, function () { return 'The request failed.'; });
+                    }
+                    return Promise.resolve('The request failed.');
+                }
+
+                function leavingSoonLocalInput(date) {
+                    function pad(n) { return (n < 10 ? '0' : '') + n; }
+                    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+                }
+
+                function leavingSoonElement(tag, text, style) {
+                    var el = document.createElement(tag);
+                    if (text) { el.textContent = text; }
+                    if (style) { el.setAttribute('style', style); }
+                    return el;
+                }
+
+                function leavingSoonButton(label, onClick, danger) {
+                    var button = leavingSoonElement('button', label, 'margin:4px 8px 4px 0;padding:6px 14px;cursor:pointer;border-radius:4px;border:1px solid ' + (danger ? '#d32f2f' : 'rgba(128,128,128,0.6)') + ';background:transparent;color:' + (danger ? '#ff5252' : 'inherit') + ';');
+                    button.type = 'button';
+                    button.addEventListener('click', onClick);
+                    return button;
+                }
+
+                function loadLeavingSoonRequests(root) {
+                    var list = root.querySelector('#LeavingSoonRequestsList');
+                    var message = root.querySelector('#LeavingSoonRequestsMessage');
+                    var filter = root.querySelector('#LeavingSoonRequestFilter');
+                    if (!list || !filter) { return Promise.resolve(); }
+                    message.textContent = '';
+
+                    return leavingSoonCall('GET', 'Requests' + (filter.value ? '?status=' + encodeURIComponent(filter.value) : '')).then(function (data) {
+                        var requests = (data && data.requests) || [];
+                        list.textContent = '';
+                        if (requests.length === 0) {
+                            list.appendChild(leavingSoonElement('div', 'No requests here.', 'padding:8px;opacity:0.7;'));
+                            return;
+                        }
+                        requests.forEach(function (request) { list.appendChild(renderLeavingSoonRequest(root, request)); });
+                    }, function (err) {
+                        return leavingSoonErrorText(err).then(function (text) { message.textContent = text; });
+                    });
+                }
+
+                function renderLeavingSoonRequest(root, request) {
+                    var card = leavingSoonElement('div', null, 'border:1px solid rgba(128,128,128,0.3);border-radius:6px;padding:12px;margin-bottom:10px;');
+                    var title = request.itemName + (request.year ? ' (' + request.year + ')' : '') + ' - ' + request.type;
+                    card.appendChild(leavingSoonElement('div', title, 'font-weight:600;'));
+                    card.appendChild(leavingSoonElement('div', 'Requested by ' + request.userName + ' on ' + new Date(request.createdAt).toLocaleString() + ' - ' + request.status, 'opacity:0.8;font-size:0.9em;'));
+                    card.appendChild(leavingSoonElement('div', request.reason, 'margin:6px 0;white-space:pre-wrap;word-break:break-word;'));
+
+                    var message = root.querySelector('#LeavingSoonRequestsMessage');
+                    function act(path, body) {
+                        message.textContent = '';
+                        return leavingSoonCall('POST', 'Requests/' + encodeURIComponent(request.id) + '/' + path, body || {}).then(function () {
+                            return loadLeavingSoonRequests(root);
+                        }, function (err) {
+                            return leavingSoonErrorText(err).then(function (text) { message.textContent = text; });
+                        });
+                    }
+
+                    if (request.status === 'pending') {
+                        var graceInput = root.querySelector('#LeavingSoonGraceDays');
+                        var grace = parseInt(graceInput && graceInput.value, 10) || 14;
+                        var date = document.createElement('input');
+                        date.type = 'datetime-local';
+                        date.value = leavingSoonLocalInput(new Date(Date.now() + grace * 86400000));
+                        date.setAttribute('style', 'margin-right:8px;');
+                        var note = document.createElement('input');
+                        note.type = 'text';
+                        note.maxLength = 1000;
+                        note.placeholder = 'Note for the user (optional)';
+                        note.setAttribute('style', 'margin-right:8px;');
+                        card.appendChild(leavingSoonElement('div', 'Delete on (your local time):', 'font-size:0.9em;margin-top:6px;'));
+                        card.appendChild(date);
+                        card.appendChild(leavingSoonButton('Approve', function () {
+                            var when = date.value ? new Date(date.value) : null;
+                            act('Approve', { deleteAt: when && !isNaN(when.getTime()) ? when.toISOString() : null });
+                        }, false));
+                        card.appendChild(note);
+                        card.appendChild(leavingSoonButton('Reject', function () { act('Reject', { note: note.value }); }, true));
+                    } else if (request.status === 'scheduled') {
+                        card.appendChild(leavingSoonElement('div', 'Deletes on ' + new Date(request.deleteAt).toLocaleString(), 'margin:6px 0;'));
+                        card.appendChild(leavingSoonButton('Cancel schedule', function () { act('Cancel'); }, true));
+                    } else {
+                        if (request.adminNote) { card.appendChild(leavingSoonElement('div', 'Note: ' + request.adminNote, 'opacity:0.8;')); }
+                        if (request.result) { card.appendChild(leavingSoonElement('div', request.result, 'opacity:0.8;')); }
+                        if (request.error) { card.appendChild(leavingSoonElement('div', request.error, 'color:#ff5252;')); }
+                    }
+
+                    if (request.status === 'scheduled' && request.result) {
+                        card.appendChild(leavingSoonElement('div', request.result, 'opacity:0.8;'));
+                    }
+                    return card;
+                }
+
                 // collectionTypes, when given, leaves out libraries of other kinds; one already ticked stays so saving never drops it.
                 function loadLibraryPicker(pickerSelector, checkboxClass, selectedIds, collectionTypes) {
                     var picker = startPicker(pickerSelector);
@@ -14379,6 +14547,9 @@
                     config.LeavingSoonInactiveDays = wholeNumberIn(document.querySelector('#LeavingSoonInactiveDays').value, 1, 3650, 90);
                     config.LeavingSoonGraceDays = wholeNumberIn(document.querySelector('#LeavingSoonGraceDays').value, 1, 365, 14);
                     config.LeavingSoonKeepAdminsOnly = document.querySelector('#LeavingSoonKeepAdminsOnly').checked;
+                    config.LeavingSoonRequestsEnabled = document.querySelector('#LeavingSoonRequestsEnabled').checked;
+                    config.LeavingSoonDeleteEnabled = document.querySelector('#LeavingSoonDeleteEnabled').checked;
+                    config.LeavingSoonDeleteDryRun = document.querySelector('#LeavingSoonDeleteDryRun').checked;
                     config.LeavingSoonLibraryIds = pickedIn('#LeavingSoonLibraryPicker', saved.LeavingSoonLibraryIds);
                     config.LiveTvDetectIncompleteRecordings = document.querySelector('#LiveTvDetectIncompleteRecordings').checked;
                     config.LiveTvRecordingOwners = document.querySelector('#LiveTvRecordingOwners').checked;
