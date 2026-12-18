@@ -33,7 +33,8 @@
                 'Studio Logos',
                 'Push Delivery',
                 'Defaults for Users',
-                'Notification Wording'
+                'Notification Wording',
+                'Leaving Soon'
             ],
             hiddenFields: ['DefaultKidsModeShowIds', 'DefaultKidsModeMovieIds', 'DefaultKidsModeGameIds', 'DefaultKidsModeGrownUps', 'DefaultWatchPartyService', 'DefaultShowFriendsButton', 'DefaultWatchPartyChatOverlay', 'DefaultWatchPartyAlerts', 'DefaultShowLiveTvButton', 'DefaultLiveTvChannelSortBy', 'DefaultEpgMobileView', 'DefaultSeerrOffNote',
                 'DefaultShowCalendarButton', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll',
@@ -70,7 +71,7 @@
             restored: 'Restored the changes you hadn’t saved before your Moonbase sign-in ended. Press Save to keep them.',
             sessionEnded: 'You’re signed out of Moonbase. Sign in again with your Plex account. Changes you tried to save are kept and come back when you do.',
             signInUrl: 'admin/signin',
-            hidden: ['Active Downloads', 'Live TV Recordings', 'Studio Logos', 'Stuck downloads'],
+            hidden: ['Active Downloads', 'Live TV Recordings', 'Studio Logos', 'Stuck downloads', 'Leaving Soon'],
             hiddenFields: ['DefaultKidsModeShowIds', 'DefaultKidsModeMovieIds', 'DefaultWatchPartyService', 'DefaultShowFriendsButton', 'EnableSocketRelay', 'FcmServiceAccountJson', 'FcmServiceAccountPath', 'DefaultDetailsBackdropShuffle', 'DefaultDetailsBackdropIntervalMs', 'ArrInclude4kServers', 'SmartSearchEpisodes',
                 'DefaultNotifyOnRecordings', 'DefaultHiddenLibraryPicker', 'DefaultHiddenFromLatestLibraryPicker',
                 'DefaultDefaultDownloadQuality', 'DefaultReportDownloadsAsActivity',
