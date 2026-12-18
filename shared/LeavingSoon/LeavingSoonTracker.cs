@@ -32,6 +32,8 @@ public sealed class LeavingSoonTracker
     /// </summary>
     internal const int MaxQueryBatches = 3;
 
+    private static readonly TimeSpan KeepsRetryAfter = TimeSpan.FromMinutes(1);
+
     private readonly string _folder;
     private readonly IStateFile _files;
     private readonly Func<CancellationToken, IReadOnlyList<LeavingSoonTitle>> _scan;
@@ -43,6 +45,9 @@ public sealed class LeavingSoonTracker
 
     private volatile Loaded? _loaded;
     private volatile ConcurrentDictionary<string, DateTime>? _keeps;
+
+    // When the Keeps file was last found but couldn't be read, in ticks; 0 once it was read.
+    private long _keepsUnreadSince;
 
     /// <param name="folder">Where the scan and the Keeps are saved.</param>
     /// <param name="files">The server's safe-write helper.</param>
@@ -339,10 +344,15 @@ public sealed class LeavingSoonTracker
         }
     }
 
+    /// <summary>
+    /// The Keeps, read from their file the first time. A file that is there but can't be read
+    /// counts as no Keeps for now and is read again a minute later.
+    /// </summary>
     private ConcurrentDictionary<string, DateTime> Keeps()
     {
         var keeps = _keeps;
-        if (keeps != null)
+        var unreadSince = Interlocked.Read(ref _keepsUnreadSince);
+        if (keeps != null && (unreadSince == 0 || _utcNow().Ticks - unreadSince < KeepsRetryAfter.Ticks))
         {
             return keeps;
         }
@@ -350,21 +360,10 @@ public sealed class LeavingSoonTracker
         lock (_loadGate)
         {
             keeps = _keeps;
-            if (keeps == null)
+            unreadSince = Interlocked.Read(ref _keepsUnreadSince);
+            if (keeps == null || (unreadSince != 0 && _utcNow().Ticks - unreadSince >= KeepsRetryAfter.Ticks))
             {
-                Dictionary<string, DateTime>? saved = null;
-                try
-                {
-                    saved = _files.Read(Path.Combine(_folder, KeepsFileName), text => JsonSerializer.Deserialize<Dictionary<string, DateTime>>(text));
-                }
-                catch (Exception ex)
-                {
-                    _warn("the saved Keeps could not be read: " + ex.Message);
-                }
-
-                keeps = new ConcurrentDictionary<string, DateTime>(
-                    (saved ?? new Dictionary<string, DateTime>()).Select(pair => new KeyValuePair<string, DateTime>(pair.Key, LeavingSoonClock.Utc(pair.Value) ?? pair.Value)),
-                    StringComparer.Ordinal);
+                keeps = LoadKeeps();
                 _keeps = keeps;
             }
 
@@ -373,12 +372,71 @@ public sealed class LeavingSoonTracker
     }
 
     /// <summary>
+    /// The Keeps to change. While the file is there but can't be read, nothing is written, or the
+    /// Keeps in it would be lost.
+    /// </summary>
+    private ConcurrentDictionary<string, DateTime> WritableKeeps()
+    {
+        var keeps = Keeps();
+        if (Interlocked.Read(ref _keepsUnreadSince) == 0)
+        {
+            return keeps;
+        }
+
+        lock (_loadGate)
+        {
+            if (Interlocked.Read(ref _keepsUnreadSince) != 0)
+            {
+                _keeps = LoadKeeps();
+                if (Interlocked.Read(ref _keepsUnreadSince) != 0)
+                {
+                    throw new IOException("the saved Keeps can't be read, so nothing is written over them");
+                }
+            }
+
+            return _keeps!;
+        }
+    }
+
+    private ConcurrentDictionary<string, DateTime> LoadKeeps()
+    {
+        var path = Path.Combine(_folder, KeepsFileName);
+        Dictionary<string, DateTime>? saved = null;
+        string? error = null;
+        try
+        {
+            saved = _files.Read(path, text => JsonSerializer.Deserialize<Dictionary<string, DateTime>>(text));
+
+            // The server's reader answers null both for a file that is missing and for one it can't read.
+            if (saved == null && (File.Exists(path) || File.Exists(path + ".bak")))
+            {
+                error = "the file is there but can't be read";
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+
+        var unreadable = error != null;
+        if (unreadable)
+        {
+            _warn("the saved Keeps could not be read, so none are written until they can be: " + error);
+        }
+
+        Interlocked.Exchange(ref _keepsUnreadSince, unreadable ? _utcNow().Ticks : 0);
+        return new ConcurrentDictionary<string, DateTime>(
+            (saved ?? new Dictionary<string, DateTime>()).Select(pair => new KeyValuePair<string, DateTime>(pair.Key, LeavingSoonClock.Utc(pair.Value) ?? pair.Value)),
+            StringComparer.Ordinal);
+    }
+
+    /// <summary>
     /// Changes the Keeps and saves them, one writer at a time. The change is made to a copy and
     /// saved first; the Keeps in use only change once the write has worked.
     /// </summary>
     private void CommitKeeps(Action<Dictionary<string, DateTime>> change)
     {
-        var live = Keeps();
+        var live = WritableKeeps();
         lock (_saveGate)
         {
             var candidate = new Dictionary<string, DateTime>(live, StringComparer.Ordinal);

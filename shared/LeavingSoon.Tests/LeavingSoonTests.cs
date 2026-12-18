@@ -474,6 +474,29 @@ public sealed class LeavingSoonTests : IDisposable
     }
 
     [Fact]
+    public void AKeepsFileThatCannotBeReadIsNeverWrittenOver()
+    {
+        _library = new List<LeavingSoonTitle> { Title("a", added: Now.AddDays(-100)), Title("b", added: Now.AddDays(-100)) };
+        var tracker = Tracker();
+        Assert.Equal(200, tracker.Keep(Settings(), Viewer(), "a").Status);
+
+        // After a restart the Keeps file is there on disk but can't be read.
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(Path.Combine(_folder, LeavingSoonTracker.KeepsFileName), "unreadable");
+        _files.FailReadsOf = LeavingSoonTracker.KeepsFileName;
+        var restarted = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => Now);
+        var writes = _files.WritesOf(LeavingSoonTracker.KeepsFileName);
+        Assert.Throws<IOException>(() => restarted.Keep(Settings(), Viewer(), "b"));
+        Assert.Equal(writes, _files.WritesOf(LeavingSoonTracker.KeepsFileName));
+
+        // Once it reads again, a new Keep is added to the ones already saved.
+        _files.FailReadsOf = null;
+        Assert.Equal(200, restarted.Keep(Settings(), Viewer(), "b").Status);
+        Assert.False(restarted.Item(Settings(), Viewer(), "a").Leaving);
+        Assert.False(restarted.Item(Settings(), Viewer(), "b").Leaving);
+    }
+
+    [Fact]
     public void APickedLibraryThatCannotBeFoundNeverWidensToEveryLibrary()
     {
         var picked = new[] { "not-a-library" };
@@ -650,8 +673,11 @@ public sealed class LeavingSoonTests : IDisposable
 
         public int WritesOf(string fileName) => _written.Count(path => Path.GetFileName(path) == fileName);
 
+        /// <summary>Makes reads of this file come back empty, as the server's reader does for a file it can't read.</summary>
+        public string? FailReadsOf { get; set; }
+
         public T? Read<T>(string path, Func<string, T?> parse)
-            where T : class => _files.TryGetValue(path, out var text) ? parse(text) : null;
+            where T : class => Path.GetFileName(path) != FailReadsOf && _files.TryGetValue(path, out var text) ? parse(text) : null;
 
         /// <summary>Makes every write fail, as a full or read-only disk would.</summary>
         public bool FailWrites { get; set; }
