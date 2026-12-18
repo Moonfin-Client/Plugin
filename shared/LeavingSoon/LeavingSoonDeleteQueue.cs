@@ -37,6 +37,9 @@ public sealed class LeavingSoonDeleteQueue : ILeavingSoonSchedule
     private readonly object _gate = new object();
     private List<LeavingSoonDeleteRequest>? _requests;
 
+    // Set while the file is there but can't be read. Nothing is saved then, or the requests in it would be lost.
+    private bool _unreadable;
+
     public LeavingSoonDeleteQueue(string folder, IStateFile files, Action<string> warn, Func<DateTime>? utcNow = null)
     {
         _folder = folder;
@@ -376,6 +379,13 @@ public sealed class LeavingSoonDeleteQueue : ILeavingSoonSchedule
 
     private bool TrySave(List<LeavingSoonDeleteRequest> requests, Action undo)
     {
+        if (_unreadable)
+        {
+            undo();
+            _warn("the deletion requests were not saved, as the saved ones can't be read");
+            return false;
+        }
+
         try
         {
             Directory.CreateDirectory(_folder);
@@ -412,14 +422,30 @@ public sealed class LeavingSoonDeleteQueue : ILeavingSoonSchedule
             return _requests;
         }
 
+        var path = Path.Combine(_folder, FileName);
         LeavingSoonRequestFile? saved = null;
+        string? error = null;
         try
         {
-            saved = _files.Read(Path.Combine(_folder, FileName), text => JsonSerializer.Deserialize<LeavingSoonRequestFile>(text));
+            saved = _files.Read(path, text => JsonSerializer.Deserialize<LeavingSoonRequestFile>(text));
+
+            // The server's reader answers null both for a file that is missing and for one it can't read.
+            if (saved == null && (File.Exists(path) || File.Exists(path + ".bak")))
+            {
+                error = "the file is there but can't be read";
+            }
         }
         catch (Exception ex)
         {
-            _warn("the saved deletion requests could not be read: " + ex.Message);
+            error = ex.Message;
+        }
+
+        // Not kept, so the next call reads the file again, and nothing is saved over it meanwhile.
+        _unreadable = error != null;
+        if (_unreadable)
+        {
+            _warn("the saved deletion requests could not be read, so none are saved until they can be: " + error);
+            return new List<LeavingSoonDeleteRequest>();
         }
 
         _requests = (saved?.Requests ?? new List<LeavingSoonDeleteRequest>())

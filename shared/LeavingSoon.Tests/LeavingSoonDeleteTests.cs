@@ -98,6 +98,32 @@ public sealed class LeavingSoonDeleteTests : IDisposable
     }
 
     [Fact]
+    public void ARequestsFileThatCannotBeReadIsNeverWrittenOver()
+    {
+        var queue = Queue();
+        var id = queue.Submit("a", "Heat", 1995, "Movie", "u1", "sam", "r").Outcome.Request!.Id;
+        queue.Approve(id, Now.AddDays(7), "admin");
+
+        // After a restart the file is there on disk but can't be read.
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(Path.Combine(_folder, LeavingSoonDeleteQueue.FileName), "unreadable");
+        _files.FailReadsOf = LeavingSoonDeleteQueue.FileName;
+        var restarted = Queue();
+        var writes = _files.WritesOf(LeavingSoonDeleteQueue.FileName);
+
+        var (outcome, created) = restarted.Submit("b", "Ronin", 1998, "Movie", "u2", "kim", "r");
+        Assert.Equal(500, outcome.Status);
+        Assert.False(created);
+        Assert.Equal(writes, _files.WritesOf(LeavingSoonDeleteQueue.FileName));
+
+        // Once it reads again, the scheduled request is still there and a new one is added to it.
+        _files.FailReadsOf = null;
+        Assert.True(restarted.Submit("b", "Ronin", 1998, "Movie", "u2", "kim", "r").Created);
+        Assert.Equal(id, Assert.Single(restarted.List(LeavingSoonRequestStatus.Scheduled)).Id);
+        Assert.Equal(2, restarted.List(null).Count);
+    }
+
+    [Fact]
     public void AChangeThatCouldNotBeSavedIsUndone()
     {
         var queue = Queue();
