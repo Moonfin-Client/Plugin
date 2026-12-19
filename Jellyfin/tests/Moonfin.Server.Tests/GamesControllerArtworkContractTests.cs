@@ -168,6 +168,8 @@ public sealed class GamesControllerArtworkContractTests
             [nameof(GamesController.GetRommAccount)] = null,
             [nameof(GamesController.LinkRommAccount)] = null,
             [nameof(GamesController.UnlinkRommAccount)] = null,
+            [nameof(GamesController.GetFavoriteGames)] = null,
+            [nameof(GamesController.PutFavorite)] = null,
         };
 
     public static IEnumerable<object?[]> GamesControllerActionPolicyCases() =>

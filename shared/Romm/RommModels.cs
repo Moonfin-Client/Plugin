@@ -184,6 +184,19 @@ public sealed class RommFileRules
     public Func<string, string, bool> RepackArchive { get; }
 }
 
+/// <summary>A RomM collection, including the user's favorite one.</summary>
+public sealed class RommCollection
+{
+    public int Id { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Whether this is the user's Favorites collection.</summary>
+    public bool IsFavorite { get; set; }
+
+    public List<int> RomIds { get; set; } = new();
+}
+
 /// <summary>A save or state in RomM.</summary>
 public sealed class RommAsset
 {
