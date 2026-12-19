@@ -528,6 +528,62 @@ public partial class GamesService
         return recent.Select(entry => entry.Game).ToList();
     }
 
+    /// <summary>
+    /// A library's games the current user favorited in RomM, by title. Empty for a local library
+    /// and for a user without a RomM link: favorites are a RomM feature.
+    /// </summary>
+    public async Task<IReadOnlyList<RecentGame>> GetFavoriteGamesAsync(
+        string libraryId,
+        Guid? userId,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        if (_romm?.Owns(libraryId) != true || _romm.Favorites == null || userId == null ||
+            !_romm.Favorites.IsSupported(userId))
+        {
+            return Array.Empty<RecentGame>();
+        }
+
+        var favoriteIds = await _romm.Favorites.IdsAsync(userId.Value, cancellationToken).ConfigureAwait(false);
+        var snapshot = _romm.ForUser(userId).Snapshot();
+        if (favoriteIds.Count == 0 || snapshot == null)
+        {
+            return Array.Empty<RecentGame>();
+        }
+
+        var games = new List<(RecentGame Game, RommGame? Romm)>();
+        foreach (var game in snapshot.Games)
+        {
+            if (!favoriteIds.Contains(game.Id))
+            {
+                continue;
+            }
+
+            var platform = snapshot.FindPlatform(game.PlatformId);
+            if (platform == null)
+            {
+                continue;
+            }
+
+            games.Add((new RecentGame
+            {
+                Id = RommSource.GameId(game),
+                Title = game.Title,
+                System = platform.SystemId,
+                Core = platform.Core,
+                FileName = game.ServedName,
+                DateAdded = RommDate(game.CreatedAt) ?? RommDate(game.UpdatedAt) ?? DateTime.MinValue,
+            }, game));
+        }
+
+        var favorites = games
+            .OrderBy(entry => entry.Game.Title, StringComparer.OrdinalIgnoreCase)
+            .Take(limit)
+            .ToList();
+        favorites.ForEach(entry => FillRecentMetadata(entry.Game, entry.Romm));
+        return favorites.Select(entry => entry.Game).ToList();
+    }
+
     // RomM's own metadata wins and LaunchBox fills the rest, the way a game's detail does.
     private void FillRecentMetadata(RecentGame game, RommGame? romm)
     {
@@ -984,6 +1040,13 @@ public partial class GamesService
             detail.Year ??= lb.Year;
             detail.Players ??= lb.Players;
             detail.Rating ??= lb.Rating;
+        }
+
+        var favorites = _romm.Favorites;
+        if (favorites != null && userId.HasValue && favorites.IsSupported(userId))
+        {
+            detail.FavoritesSupported = true;
+            detail.Favorite = (await favorites.IdsAsync(userId.Value, cancellationToken).ConfigureAwait(false)).Contains(game.Id);
         }
 
         return detail;

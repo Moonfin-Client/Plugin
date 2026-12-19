@@ -368,6 +368,31 @@ public class GamesController : ControllerBase
         return Ok(games);
     }
 
+    /// <summary>A library's games the current user favorited in RomM, for the home screen.</summary>
+    [HttpGet("{libraryId}/Favorites")]
+    [Authorize]
+    [Produces(MediaTypeNames.Application.Json)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IEnumerable<RecentGame>>> GetFavoriteGames(
+        [FromRoute] string libraryId,
+        [FromQuery] int? limit,
+        CancellationToken cancellationToken)
+    {
+        if (!GamesEnabled())
+        {
+            return Ok(Array.Empty<RecentGame>());
+        }
+
+        var games = await _gamesService
+            .GetFavoriteGamesAsync(libraryId, this.GetUserIdFromClaims(), Math.Clamp(limit ?? 20, 1, 100), cancellationToken)
+            .ConfigureAwait(false);
+        var artwork = await _artwork
+            .GetSystemArtworkBatchAsync(libraryId, games.Select(game => game.System).Distinct(StringComparer.Ordinal), cancellationToken)
+            .ConfigureAwait(false);
+        GameArtworkApi.AttachBoxart(libraryId, games, artwork);
+        return Ok(games);
+    }
+
     /// <summary>Resolves a single game's full detail (ROM, core, BIOS files).</summary>
     [HttpGet("{libraryId}/Games/{gameId}")]
     [Authorize]
