@@ -79,8 +79,19 @@ public sealed class MetadataLanguageTests
     [InlineData("es-MX", "TheMovieDb", "MX", "es-MX")]
     [InlineData("es-MX", "TheTVDB", "MX", "es")]
     [InlineData("es-AR", "TheTVDB", "AR", "es")]
+    [InlineData("es-DO", "TheTVDB", null, "es")]
+    [InlineData("es-DO", "TheMovieDb", null, "es-DO")]
+    [InlineData("pt-BR", "TheTVDB", null, "pt-BR")]
     public void GivesEachProviderItsLanguage(string language, string provider, string? country, string expected) =>
         Assert.Equal(expected, MetadataLanguage.ProviderLanguage(language, provider, country));
+
+    [Theory]
+    [InlineData("es-MX", "es")]
+    [InlineData("es-DO", "es")]
+    [InlineData("es", null)]
+    [InlineData("pt-BR", null)]
+    public void FallsBackToPlainSpanish(string language, string? expected) =>
+        Assert.Equal(expected, MetadataLanguage.ProviderFallback(language));
 
     [Theory]
     [InlineData("Episodio 5", true)]

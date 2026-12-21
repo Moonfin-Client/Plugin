@@ -208,19 +208,24 @@ public sealed class MetadataTranslationService
     private static (string? Name, string? Overview, string? Tagline, bool Failed) Fields<TItem>(MetadataResult<TItem>? result)
         where TItem : BaseItem
         => result?.HasMetadata == true && result.Item != null
-            ? (Clean(result.Item.Name), Clean(result.Item.Overview), Clean(result.Item.Tagline), false)
+            ? (TitleOrNull(result.Item.Name), Clean(result.Item.Overview), Clean(result.Item.Tagline), false)
             : default;
+
+    /// <summary>
+    /// A placeholder ("Episodio 5") is no title: it would block a later provider's real one.
+    /// </summary>
+    private static string? TitleOrNull(string? name) =>
+        Clean(name) is { } title && !MetadataLanguage.IsEpisodePlaceholder(title) ? title : null;
 
     private static bool KeepsRegionalTitle(string? name, BaseItem item) =>
         name != null
         && !string.Equals(name, item.Name, StringComparison.OrdinalIgnoreCase)
-        && !string.Equals(name, item.OriginalTitle, StringComparison.OrdinalIgnoreCase)
-        && !MetadataLanguage.IsEpisodePlaceholder(name);
+        && !string.Equals(name, item.OriginalTitle, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Asks <paramref name="provider"/> again in <paramref name="fallback"/> when the regional answer
     /// has no overview, and fills each field the regional answer lacks. The regional title stays
-    /// unless it is missing, untranslated (the item's own title) or a placeholder ("Episodio 5").
+    /// unless it is missing (placeholders count as missing) or untranslated (the item's own title).
     /// When the second call fails, the regional answer is kept and marked failed.
     /// </summary>
     private async Task<(string? Name, string? Overview, string? Tagline, bool Failed)> WithFallbackAsync<TItem, TInfo>(

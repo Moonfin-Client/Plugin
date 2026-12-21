@@ -72,8 +72,8 @@ public static partial class MetadataLanguage
 
     /// <summary>
     /// The language to give <paramref name="providerName"/>. Latin American Spanish goes to
-    /// TheMovieDb as a regional code, as Jellyfin 10.11 does, and to the others as "es", which
-    /// TheTVDB matches. Mexican and Argentine Spanish go to the others as "es" too.
+    /// TheMovieDb as a regional code, as Jellyfin 10.11 does. The other providers get every
+    /// regional Spanish ("es-419", "es-MX", "es-DO") as "es", which TheTVDB matches.
     /// </summary>
     public static string ProviderLanguage(string language, string providerName, string? country)
     {
@@ -82,15 +82,15 @@ public static partial class MetadataLanguage
             return language == LatinAmericanSpanish ? TmdbLatinAmericanSpanish(country) : language;
         }
 
-        return language == LatinAmericanSpanish ? "es" : ProviderFallback(language) ?? language;
+        return ProviderFallback(language) ?? language;
     }
 
     /// <summary>
-    /// The plain language to ask again when a regional code given by
-    /// <see cref="ProviderLanguage"/> has no text, or null when there is none.
+    /// The plain language to ask again when a regional Spanish code has no text, or null for
+    /// any other code.
     /// </summary>
     public static string? ProviderFallback(string providerLanguage) =>
-        providerLanguage is "es-MX" or "es-AR" ? "es" : null;
+        providerLanguage.StartsWith("es-", StringComparison.OrdinalIgnoreCase) ? "es" : null;
 
     /// <summary>
     /// True for the title TheMovieDb gives an episode it has no Spanish title for ("Episodio 5").
