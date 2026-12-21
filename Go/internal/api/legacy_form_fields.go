@@ -209,6 +209,7 @@ var formFields = []formField{
 	{Entry: "defaultsLibraries", Field: "displayAudioAlbums", Key: "displayAudioAlbums", Defaults: true, Kind: kindTribool},
 	{Entry: "defaultsLibraries", Field: "audioSortOption", Key: "audioSortOption", Defaults: true, Kind: kindString},
 	{Entry: "defaultsLibraries", Field: "liveTvChannelSortBy", Key: "liveTvChannelSortBy", Defaults: true, Kind: kindString},
+	{Entry: "defaultsLibraries", Field: "liveTvCategoryDisplay", Key: "liveTvCategoryDisplay", Defaults: true, Kind: kindString},
 	{Entry: "defaultsLibraries", Field: "epgMobileView", Key: "epgMobileView", Defaults: true, Kind: kindString},
 	{Entry: "defaultsDetailsPage", Field: "detailScreenStyle", Key: "detailScreenStyle", Defaults: true, Kind: kindString},
 	{Entry: "defaultsDetailsPage", Field: "detailOriginalTitleMode", Key: "detailOriginalTitleMode", Defaults: true, Kind: kindString},
