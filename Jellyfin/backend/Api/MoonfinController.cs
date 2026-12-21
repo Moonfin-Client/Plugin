@@ -140,6 +140,7 @@ public class MoonfinController : ControllerBase
             TmdbThumbsSupported = true,
             TmdbPersonLinksSupported = true,
             TmdbReviewsSupported = true,
+            MetadataLanguageSupported = true,
             TmdbDetailsSupported = true,
             DiscoverChartsSupported = true,
             MessagesSupported = true,
@@ -1931,6 +1932,13 @@ public class MoonfinPingResponse
     /// </summary>
     [JsonPropertyName("tmdbReviewsSupported")]
     public bool? TmdbReviewsSupported { get; set; }
+
+    /// <summary>
+    /// True when this plugin has the Metadata/Translations endpoint. Older plugins leave it out,
+    /// so the app keeps the server's titles.
+    /// </summary>
+    [JsonPropertyName("metadataLanguageSupported")]
+    public bool? MetadataLanguageSupported { get; set; }
 
     /// <summary>
     /// True when this plugin has the Tmdb/Details endpoint. Older plugins leave it out, so the

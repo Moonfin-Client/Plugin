@@ -137,6 +137,11 @@ public class MoonfinSettingsProfile
     [JsonPropertyName("libraryOriginalTitleMode")]
     public string? LibraryOriginalTitleMode { get; set; }
 
+    /// <summary>Language code for titles and overviews (e.g. "en"), or "app" for the app's
+    /// interface language; null or empty keeps the server's.</summary>
+    [JsonPropertyName("metadataLanguage")]
+    public string? MetadataLanguage { get; set; }
+
     [JsonPropertyName("libraryStyle")]
     public string? LibraryStyle { get; set; }
 
