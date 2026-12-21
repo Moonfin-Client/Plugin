@@ -404,3 +404,57 @@ func TestNormalizeSeerrURL(t *testing.T) {
 		}
 	}
 }
+
+func TestSeerrConnectionTest(t *testing.T) {
+	s := newSeerrServer(t, nil, true)
+	status := http.StatusOK
+	body := `{"version":"3.2.0"}`
+	seerr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/status" {
+			t.Errorf("asked for %s", r.URL.Path)
+		}
+		w.Header().Set("Location", "https://login.example/")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(seerr.Close)
+	test := func(address string) map[string]any {
+		t.Helper()
+		code, got := call(t, s, adminMain, "POST", "/Moonfin/Seerr/Test", `{"url":"`+address+`"}`, nil)
+		if code != 200 {
+			t.Fatalf("test answered %d", code)
+		}
+		return got
+	}
+
+	// Typed without a scheme and with a trailing slash, the way it can be saved.
+	if got := test(" " + strings.TrimPrefix(seerr.URL, "http://") + "/ "); got["ok"] != true || got["version"] != "3.2.0" {
+		t.Fatalf("working address = %v", got)
+	}
+	for _, c := range []struct {
+		status int
+		body   string
+		want   string
+	}{
+		{200, "<html>sign in</html>", "not like a Seerr server"},
+		{200, `{"other":1}`, "not like a Seerr server"},
+		{404, "", "not like a Seerr server"},
+		{302, "", "redirects to https://login.example/"},
+		{502, "", "status 502"},
+	} {
+		status, body = c.status, c.body
+		if got := test(seerr.URL); got["ok"] != false || !strings.Contains(str(got["error"]), c.want) {
+			t.Errorf("%d %q = %v, want %q", c.status, c.body, got, c.want)
+		}
+	}
+	seerr.Close()
+	if got := test(seerr.URL); got["error"] != "Couldn't reach Seerr at that address." {
+		t.Errorf("closed server = %v", got)
+	}
+	if got := test("  "); !strings.Contains(str(got["error"]), "Enter the Seerr address") {
+		t.Errorf("no address = %v", got)
+	}
+	if code, _ := call(t, s, userMain, "POST", "/Moonfin/Seerr/Test", `{}`, nil); code != 403 {
+		t.Errorf("a user without admin rights got %d", code)
+	}
+}

@@ -324,6 +324,14 @@ namespace Emby.Plugins.Moonfin.Api
             }
         }
 
+        public async Task<object?> Post(TestTmdbKeyRequest request)
+        {
+            using var client = MoonfinHttp.CreateClient(TimeSpan.FromSeconds(15), "Moonfin/1.0");
+            var error = await TmdbKeyTest.RunAsync(
+                client, request.Key, MoonfinHttp.ApplyTmdbAuth, Request.CancellationToken).ConfigureAwait(false);
+            return Json(new { ok = error == null, error });
+        }
+
         /// <summary>
         /// Drops every cached MDBList rating so lookups refetch from the API. Entries are only
         /// judged on age, so this is the one way to retire ratings that are cached but wrong.

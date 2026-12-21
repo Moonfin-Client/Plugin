@@ -159,6 +159,11 @@
             font-size: 0.9em;
         }
 
+        #MoonfinConfigPage .moonfinNoMatch {
+            margin: 0;
+            opacity: 0.7;
+        }
+
         #MoonfinConfigPage .moonfinTabPanel {
             display: none;
         }
@@ -187,6 +192,53 @@
             font-weight: 600;
         }
 
+        #MoonfinConfigPage .moonfinTest {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 12px;
+            margin-top: 0.6em;
+            font-size: 0.9em;
+        }
+
+        #MoonfinConfigPage .moonfinGrip {
+            display: inline-flex;
+            flex-shrink: 0;
+            align-items: center;
+            justify-content: center;
+            width: 24px;
+            min-height: 28px;
+            opacity: 0.45;
+            cursor: grab;
+            touch-action: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        #MoonfinConfigPage .moonfinGrip:hover {
+            opacity: 0.9;
+        }
+
+        #MoonfinConfigPage .moonfinOrderRow.is-dragging {
+            position: relative;
+            z-index: 2;
+            background: rgba(128, 128, 128, 0.3) !important;
+            -webkit-backdrop-filter: blur(10px);
+            backdrop-filter: blur(10px);
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+        }
+
+        #MoonfinConfigPage .moonfinOrderRow.is-dragging .moonfinGrip {
+            cursor: grabbing;
+        }
+
+        #MoonfinConfigPage .moonfinOrderRow:first-child [data-dir="up"],
+        #MoonfinConfigPage .detailButtonPickerBar + .moonfinOrderRow [data-dir="up"],
+        #MoonfinConfigPage .moonfinOrderRow:last-child [data-dir="down"] {
+            cursor: default;
+            opacity: 0.35;
+        }
+
         #MoonfinConfigPage .moonfinSaveBar {
             position: sticky;
             bottom: 0;
@@ -202,6 +254,12 @@
             background: rgba(128, 128, 128, 0.16);
             -webkit-backdrop-filter: blur(10px);
             backdrop-filter: blur(10px);
+        }
+
+        #MoonfinConfigPage .moonfinUnsaved {
+            margin-right: auto;
+            color: #d97706;
+            font-size: 0.9em;
         }
 
         #MoonfinConfigPage .moonfinSaveBar .button-submit {
@@ -222,15 +280,19 @@
             display: none !important;
         }
 
-        #MoonfinConfigPage:not(.moonfin-searching) .moonfin-hidden-by-parent {
+        #MoonfinConfigPage:not(.moonfin-searching) .moonfinTabPanel:not(.is-only-set) .moonfin-hidden-by-parent,
+        #MoonfinConfigPage:not(.moonfin-searching) .moonfin-hidden-by-filter {
             display: none !important;
         }
 
-        #MoonfinConfigPage.moonfin-searching .defaultsSubtabPanel {
+        #MoonfinConfigPage.moonfin-searching .defaultsSubtabPanel,
+        #MoonfinConfigPage .is-only-set .defaultsSubtabPanel {
             display: block;
         }
 
-        #MoonfinConfigPage.moonfin-searching .defaultsSubnavBar {
+        #MoonfinConfigPage.moonfin-searching .defaultsSubnavBar,
+        #MoonfinConfigPage .is-only-set .defaultsSubnavBar,
+        #MoonfinConfigPage.moonfin-searching .moonfinOnlySet {
             display: none;
         }
 
@@ -258,11 +320,11 @@
             transition: transform 0.15s;
         }
 
-        #MoonfinConfigPage:not(.moonfin-searching) .moonfinCategory.is-collapsed .moonfinCategoryToggle::before {
+        #MoonfinConfigPage:not(.moonfin-searching) .moonfinTabPanel:not(.is-only-set) .moonfinCategory.is-collapsed .moonfinCategoryToggle::before {
             transform: rotate(-45deg);
         }
 
-        #MoonfinConfigPage:not(.moonfin-searching) .moonfinCategory.is-collapsed > .moonfinCategoryBody {
+        #MoonfinConfigPage:not(.moonfin-searching) .moonfinTabPanel:not(.is-only-set) .moonfinCategory.is-collapsed > .moonfinCategoryBody {
             display: none;
         }
 
@@ -349,7 +411,7 @@
         #MoonfinConfigPage .homeLayoutRow,
         #MoonfinConfigPage .homeAvailableRow {
             display: grid;
-            grid-template-columns: minmax(0, 1fr) auto auto auto;
+            grid-template-columns: auto minmax(0, 1fr) auto auto auto;
             align-items: center;
             gap: 6px;
             min-height: 34px;
@@ -586,7 +648,7 @@
         }
 
         #MoonfinConfigPage .homeLayoutRow.has-edit {
-            grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+            grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
         }
 
         #MoonfinConfigPage .homeLayoutBadge-custom {
@@ -1333,7 +1395,7 @@
 
         #MoonfinConfigPage .labelsRuleHead {
             display: grid;
-            grid-template-columns: 78px minmax(0, 1fr) auto;
+            grid-template-columns: 24px 78px minmax(0, 1fr) auto;
             gap: 12px;
             align-items: center;
             padding: 10px 12px;
@@ -1587,7 +1649,7 @@
             }
 
             #MoonfinConfigPage .labelsRuleHead {
-                grid-template-columns: minmax(0, 1fr) auto;
+                grid-template-columns: 24px minmax(0, 1fr) auto;
             }
 
             #MoonfinConfigPage .labelsRuleHead > .labelsRuleBadge {
@@ -1604,6 +1666,7 @@
         }
 
         #MoonfinConfigPage.moonfin-searching .moonfinPageHead,
+        #MoonfinConfigPage.moonfin-searching .labelsPreview,
         #MoonfinConfigPage.moonfin-searching .moonfinSyncDeps {
             display: none;
         }
@@ -2464,6 +2527,7 @@
                         <svg class="moonfinSearchIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
                         <input type="search" id="MoonfinSettingsSearch" class="moonfinSearchInput" placeholder="Search settings" autocomplete="off" />
                     </div>
+                    <p id="MoonfinSearchEmpty" class="moonfinNoMatch" role="status"></p>
                     <section class="moonfinTabPanel" data-tab="webClient">
                     <div class="moonfinPageHead">
                         <h3 class="moonfinPageTitle">Web Client</h3>
@@ -2542,6 +2606,10 @@
                                 <strong>Advanced:</strong> If a reverse proxy in front of Seerr shows its own login page,
                                 let the Emby server through it. If Emby itself sits behind a reverse proxy, make sure
                                 that proxy forwards <code>/Moonfin/</code> requests to Emby.
+                            </div>
+                            <div class="moonfinTest">
+                                <button type="button" id="SeerrTestBtn" is="emby-button" class="raised">Test Seerr connection</button>
+                                <span id="SeerrTestStatus" role="status"></span>
                             </div>
                         </div>
                         <div class="inputContainer">
@@ -2705,6 +2773,10 @@
                                 This key is also used to fetch posters for the MDBList official list home rows. Without it,
                                 those rows still work but show titles without artwork.
                             </div>
+                            <div class="moonfinTest">
+                                <button type="button" id="TmdbTestBtn" is="emby-button" class="raised">Test TMDB key</button>
+                                <span id="TmdbTestStatus" role="status"></span>
+                            </div>
                         </div>
                         <div class="checkboxContainer">
                             <label>
@@ -2805,9 +2877,9 @@
                             </div>
                         </div>
                         <div class="inputContainer">
-                            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                            <div class="moonfinTest">
                                 <button type="button" id="GamesRommTestBtn" is="emby-button" class="raised">Test RomM connection</button>
-                                <span id="GamesRommStatus" style="font-size:0.9em;opacity:0.7;"></span>
+                                <span id="GamesRommStatus" role="status"></span>
                             </div>
                         </div>
                         <div class="fieldDescription">
@@ -2910,6 +2982,9 @@
                             <strong>Not set</strong> means "do not force this value" so users keep their own choice.
                         </div>
 
+                        <label class="moonfinPickerOnlyLabel moonfinOnlySet"><input type="checkbox" id="DefaultsOnlySet" /> Show only what's set</label>
+                        <p id="DefaultsNothingSet" class="moonfinNoMatch" role="status"></p>
+
                         <div class="defaultsSubnavBar">
                             <button type="button" class="defaultsSubtabBtn active" data-subtab="account">Account</button>
                             <button type="button" class="defaultsSubtabBtn" data-subtab="general">General</button>
@@ -2978,6 +3053,92 @@
                                     <option value="">Not set (user decides)</option>
                                     <option value="true">Yes</option>
                                     <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultDateFormat">Date Format</label>
+                                <select id="DefaultDateFormat" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="system">Locale Default</option>
+                                    <option value="monthDay">Month / Day (Nov 10)</option>
+                                    <option value="dayMonth">Day / Month (10 Nov)</option>
+                                </select>
+                            </div>
+
+                            <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Language</h4>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultLanguageOverride">App Language</label>
+                                <select id="DefaultLanguageOverride" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="system">System Default</option>
+                                    <option value="af">Afrikaans</option>
+                                    <option value="id">Bahasa Indonesia</option>
+                                    <option value="ca">Català</option>
+                                    <option value="cy">Cymraeg</option>
+                                    <option value="da">Dansk</option>
+                                    <option value="de">Deutsch</option>
+                                    <option value="et">Eesti</option>
+                                    <option value="en-GB">English (UK)</option>
+                                    <option value="en">English (US)</option>
+                                    <option value="es">Español</option>
+                                    <option value="es-419">Español (América Latina)</option>
+                                    <option value="es-AR">Español (Argentina)</option>
+                                    <option value="es-MX">Español (México)</option>
+                                    <option value="es-DO">Español (República Dominicana)</option>
+                                    <option value="eo">Esperanto</option>
+                                    <option value="fr">Français</option>
+                                    <option value="gl">Galego</option>
+                                    <option value="hr">Hrvatski</option>
+                                    <option value="it">Italiano</option>
+                                    <option value="sw">Kiswahili</option>
+                                    <option value="lv">Latviešu</option>
+                                    <option value="lt">Lietuvių</option>
+                                    <option value="hu">Magyar</option>
+                                    <option value="nl">Nederlands</option>
+                                    <option value="nb">Norsk Bokmål</option>
+                                    <option value="pl">Polski</option>
+                                    <option value="pt">Português</option>
+                                    <option value="pt-BR">Português (Brasil)</option>
+                                    <option value="pt-PT">Português (Portugal)</option>
+                                    <option value="ro">Română</option>
+                                    <option value="sq">Shqip</option>
+                                    <option value="sk">Slovenčina</option>
+                                    <option value="sl">Slovenščina</option>
+                                    <option value="fi">Suomi</option>
+                                    <option value="sv">Svenska</option>
+                                    <option value="tl">Tagalog</option>
+                                    <option value="vi">Tiếng Việt</option>
+                                    <option value="tr">Türkçe</option>
+                                    <option value="cs">Čeština</option>
+                                    <option value="el">Ελληνικά</option>
+                                    <option value="be">Беларуская</option>
+                                    <option value="bg">Български</option>
+                                    <option value="mk">Македонски</option>
+                                    <option value="mn">Монгол</option>
+                                    <option value="ru">Русский</option>
+                                    <option value="sr">Српски</option>
+                                    <option value="uk">Українська</option>
+                                    <option value="kk">Қазақша</option>
+                                    <option value="he">עברית</option>
+                                    <option value="ug">ئۇيغۇرچە</option>
+                                    <option value="ar">العربية</option>
+                                    <option value="fa">فارسی</option>
+                                    <option value="hi">हिन्दी</option>
+                                    <option value="bn">বাংলা</option>
+                                    <option value="pa">ਪੰਜਾਬੀ</option>
+                                    <option value="ta">தமிழ்</option>
+                                    <option value="te">తెలుగు</option>
+                                    <option value="kn">ಕನ್ನಡ</option>
+                                    <option value="ml">മലയാളം</option>
+                                    <option value="si">සිංහල</option>
+                                    <option value="th">ไทย</option>
+                                    <option value="zh">中文</option>
+                                    <option value="zh-Hant">中文 (繁體)</option>
+                                    <option value="ja">日本語</option>
+                                    <option value="yue-CN">粤语 (简体)</option>
+                                    <option value="yue">粵語</option>
+                                    <option value="yue-HK">粵語 (繁體)</option>
+                                    <option value="ko">한국어</option>
                                 </select>
                             </div>
 
@@ -3278,6 +3439,16 @@
                                 </select>
                             </div>
                             <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultOledMode">OLED Mode</label>
+                                <select id="DefaultOledMode" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="off">Off</option>
+                                    <option value="subtle">Subtle</option>
+                                    <option value="vivid">Vivid</option>
+                                </select>
+                                <div class="fieldDescription">Deepens blacks and enriches artwork. Best on OLED displays.</div>
+                            </div>
+                            <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultHomeBackdropStyle">Home Screen Backdrop</label>
                                 <select id="DefaultHomeBackdropStyle" is="emby-select">
                                     <option value="">Not set (user decides)</option>
@@ -3417,6 +3588,64 @@
                             </div>
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Screensaver</h4>
                             <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultScreensaverEnabled">In-App Screensaver</label>
+                                <select id="DefaultScreensaverEnabled" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultScreensaverTimeout">Screensaver Starts After</label>
+                                <select id="DefaultScreensaverTimeout" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="m1">1 minute</option>
+                                    <option value="m2">2 minutes</option>
+                                    <option value="m3">3 minutes</option>
+                                    <option value="m5">5 minutes</option>
+                                    <option value="m10">10 minutes</option>
+                                    <option value="m15">15 minutes</option>
+                                    <option value="m30">30 minutes</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultScreensaverDimming">Screensaver Dimming</label>
+                                <select id="DefaultScreensaverDimming" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="0">Off</option>
+                                    <option value="10">10%</option>
+                                    <option value="20">20%</option>
+                                    <option value="30">30%</option>
+                                    <option value="40">40%</option>
+                                    <option value="50">50%</option>
+                                    <option value="60">60%</option>
+                                    <option value="70">70%</option>
+                                    <option value="80">80%</option>
+                                    <option value="90">90%</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultScreensaverDuringAudio">Show During Music and Audiobooks</label>
+                                <select id="DefaultScreensaverDuringAudio" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">Lets the screensaver start while audio plays.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultSleepAfterIdle">Let TV Sleep After (TV clients only)</label>
+                                <select id="DefaultSleepAfterIdle" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="0">Off</option>
+                                    <option value="15">15 minutes</option>
+                                    <option value="30">30 minutes</option>
+                                    <option value="60">60 minutes</option>
+                                    <option value="120">120 minutes</option>
+                                </select>
+                                <div class="fieldDescription">After this long without a button press, the TV’s own screensaver and sleep timer can take over.</div>
+                            </div>
+                            <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultScreensaverMode">Screensaver Mode (TV clients only)</label>
                                 <select id="DefaultScreensaverMode" is="emby-select">
                                     <option value="">Not set (user decides)</option>
@@ -3507,6 +3736,27 @@
                                 <label class="inputLabel inputLabelUnfocused">Screensaver Excluded Genres</label>
                                 <div id="DefaultScreensaverGenrePicker" style="max-height:260px;overflow-y:auto;border:1px solid rgba(128,128,128,0.3);border-radius:4px;padding:6px;margin-top:6px;"></div>
                                 <div class="fieldDescription">Titles in these genres never appear in the screensaver.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultScreensaverMaxAgeRating">Screensaver Max Age Rating</label>
+                                <select id="DefaultScreensaverMaxAgeRating" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="any">Any</option>
+                                    <option value="0">0+</option>
+                                    <option value="6">6+</option>
+                                    <option value="12">12+</option>
+                                    <option value="16">16+</option>
+                                    <option value="18">18+</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultScreensaverRequireRating">Screensaver Requires an Age Rating</label>
+                                <select id="DefaultScreensaverRequireRating" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">Only shows titles that have a rating.</div>
                             </div>
                         </div>
 
@@ -3974,16 +4224,6 @@
                                     <option value="releaseDateAsc">Release Date (Oldest First)</option>
                                 </select>
                             </div>
-                            <div class="inputContainer">
-                                    <option value="">Not set (user decides)</option>
-                                    <option value="default">Source Default</option>
-                                    <option value="random">Random</option>
-                                    <option value="dateAddedDesc">Date Added (Newest First)</option>
-                                    <option value="dateAddedAsc">Date Added (Oldest First)</option>
-                                    <option value="releaseDateDesc">Release Date (Newest First)</option>
-                                    <option value="releaseDateAsc">Release Date (Oldest First)</option>
-                                </select>
-                            </div>
                             <div id="DefaultLibraryPickerSection">
                                 <div class="inputContainer">
                                     <label class="inputLabel inputLabelUnfocused">Default Libraries</label>
@@ -4395,7 +4635,7 @@
                                 </select>
                             </div>
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">External Sources</h4>
-                            <div class="fieldDescription" style="margin-bottom:0.75em;">Chart rows the home sections page can offer. IMDb rows need IMDb Charts enabled above, TMDB rows need a TMDB API key.</div>
+                            <div class="fieldDescription" style="margin-bottom:0.75em;">Chart rows the home sections page can offer. IMDb rows need an MDBList API key, TMDB rows need a TMDB API key.</div>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultImdbRowsSortBy">IMDb Rows Sorting</label>
                                 <select id="DefaultImdbRowsSortBy" is="emby-select"></select>
@@ -4635,13 +4875,6 @@
                                 </select>
                             </div>
                             <div class="inputContainer">
-                                    <option value="">Not set (user decides)</option>
-                                    <option value="off">Off</option>
-                                    <option value="replace">Show Original Title</option>
-                                    <option value="parentheses">Show in Parentheses</option>
-                                </select>
-                            </div>
-                            <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultLibraryCardTitles">Titles Under Posters</label>
                                 <select id="DefaultLibraryCardTitles" is="emby-select">
                                     <option value="">Not set (user decides)</option>
@@ -4708,6 +4941,14 @@
                                     <option value="medium">Medium</option>
                                     <option value="large">Large</option>
                                     <option value="extraLarge">Extra Large</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultPlaylistsGroupByType">Group Playlists by Type</label>
+                                <select id="DefaultPlaylistsGroupByType" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
                                 </select>
                             </div>
                             <div class="inputContainer">
@@ -4920,7 +5161,7 @@
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Action Buttons</h4>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Default Action Buttons &amp; Order</label>
-                                <div class="fieldDescription">Check which action buttons to show on detail pages and use the arrows to set their order.</div>
+                                <div class="fieldDescription">Check which action buttons to show on detail pages and drag or use the arrows to set their order.</div>
                                 <div id="DefaultDetailButtonsList" style="max-height:260px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:6px;margin-top:6px;"></div>
                             </div>
                             <div class="inputContainer">
@@ -4945,7 +5186,7 @@
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Metadata Row</h4>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Default Metadata Row &amp; Order</label>
-                                <div class="fieldDescription">Check which metadata items to show on detail pages and use the arrows to set their order.</div>
+                                <div class="fieldDescription">Check which metadata items to show on detail pages and drag or use the arrows to set their order.</div>
                                 <div id="DefaultDetailMetadataList" style="max-height:260px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:6px;margin-top:6px;"></div>
                             </div>
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Sections</h4>
@@ -4973,22 +5214,6 @@
                                 </select>
                             </div>
                             <div class="inputContainer">
-                                    <option value="">Not set (user decides)</option>
-                                    <option value="true">Yes</option>
-                                    <option value="false">No</option>
-                                </select>
-                                <div class="fieldDescription">Show the full release or air date instead of only the year.</div>
-                            </div>
-                            <div class="inputContainer">
-                                    <option value="">Not set (user decides)</option>
-                                    <option value="off">Off</option>
-                                    <option value="replace">Show Original Title</option>
-                                    <option value="subtitle">Show as Sub-Title</option>
-                                    <option value="parentheses">Show in Parentheses</option>
-                                </select>
-                                <div class="fieldDescription">Shows the original title on detail pages when it differs from the localized one.</div>
-                            </div>
-                            <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultDetailShowFullDate">Show Full Date</label>
                                 <select id="DefaultDetailShowFullDate" is="emby-select">
                                     <option value="">Not set (user decides)</option>
@@ -5009,36 +5234,6 @@
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultHideDetailsMediaDescription">Hide Description (Legacy)</label>
                                 <select id="DefaultHideDetailsMediaDescription" is="emby-select">
-                                    <option value="">Not set (user decides)</option>
-                                    <option value="true">Yes</option>
-                                    <option value="false">No</option>
-                                </select>
-                            </div>
-                            <div class="inputContainer">
-                                    <option value="">Not set (user decides)</option>
-                                    <option value="true">Yes</option>
-                                    <option value="false">No</option>
-                                </select>
-                            </div>
-                            <div class="inputContainer">
-                                    <option value="">Not set (user decides)</option>
-                                    <option value="true">Yes</option>
-                                    <option value="false">No</option>
-                                </select>
-                            </div>
-                            <div class="inputContainer">
-                                    <option value="">Not set (user decides)</option>
-                                    <option value="true">Yes</option>
-                                    <option value="false">No</option>
-                                </select>
-                            </div>
-                            <div class="inputContainer">
-                                    <option value="">Not set (user decides)</option>
-                                    <option value="true">Yes</option>
-                                    <option value="false">No</option>
-                                </select>
-                            </div>
-                            <div class="inputContainer">
                                     <option value="">Not set (user decides)</option>
                                     <option value="true">Yes</option>
                                     <option value="false">No</option>
@@ -5108,7 +5303,9 @@
                                 <select id="DefaultRecommendationSystemSource" is="emby-select">
                                     <option value="">Not set (user decides)</option>
                                     <option value="local">Moonfin</option>
+                                    <option value="server">Server</option>
                                     <option value="online">TMDB</option>
+                                    <option value="hybrid">Hybrid</option>
                                 </select>
                                 <div class="fieldDescription">Source used for recommended and similar media on detail pages.</div>
                             </div>
@@ -5279,11 +5476,146 @@
                                 </select>
                                 <div class="fieldDescription">How much the player controls dim while HDR video plays, since white looks far brighter next to it.</div>
                             </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultPlayerZoomMode">Player Zoom Mode</label>
+                                <select id="DefaultPlayerZoomMode" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="fit">Fit</option>
+                                    <option value="autoCrop">Zoom to Fill</option>
+                                    <option value="stretch">Stretch</option>
+                                </select>
+                                <div class="fieldDescription">Zoom to Fill enlarges the picture until it fills the screen and cuts off the edges.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultShowChapterMarkers">Chapter Marks</label>
+                                <select id="DefaultShowChapterMarkers" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">Marks where each chapter starts on the seek bar.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultShowDescriptionOnPause">Show Description on Pause</label>
+                                <select id="DefaultShowDescriptionOnPause" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">Dims the video and shows the overview while paused.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultOsdLockEnabled">Player Lock Button</label>
+                                <select id="DefaultOsdLockEnabled" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">Shows a lock button that blocks touch input until it’s held down.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultPlayerSwipeGestures">Volume and Brightness Swipes</label>
+                                <select id="DefaultPlayerSwipeGestures" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">On touch screens, slide up or down on the left for brightness and on the right for volume.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultVideoStartDelay">Video Start Delay</label>
+                                <select id="DefaultVideoStartDelay" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="0">Off</option>
+                                    <option value="500">0.5 seconds</option>
+                                    <option value="1000">1 second</option>
+                                    <option value="2000">2 seconds</option>
+                                    <option value="3000">3 seconds</option>
+                                    <option value="4000">4 seconds</option>
+                                    <option value="5000">5 seconds</option>
+                                </select>
+                                <div class="fieldDescription">Waits before playback starts, for screens that take a moment to switch modes.</div>
+                            </div>
+
+                            <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Quality</h4>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultMaxBitrate">Max Streaming Bitrate</label>
+                                <select id="DefaultMaxBitrate" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="auto">Auto</option>
+                                    <option value="200">200 Mbps</option>
+                                    <option value="120">120 Mbps</option>
+                                    <option value="80">80 Mbps</option>
+                                    <option value="40">40 Mbps</option>
+                                    <option value="20">20 Mbps</option>
+                                    <option value="10">10 Mbps</option>
+                                    <option value="5">5 Mbps</option>
+                                    <option value="2">2 Mbps</option>
+                                    <option value="1">1 Mbps</option>
+                                </select>
+                                <div class="fieldDescription">Anything above this is transcoded down.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultMaxVideoResolution">Max Resolution</label>
+                                <select id="DefaultMaxVideoResolution" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="auto">Auto</option>
+                                    <option value="res480p">480p</option>
+                                    <option value="res720p">720p</option>
+                                    <option value="res1080p">1080p</option>
+                                    <option value="res2160p">2160p (4K)</option>
+                                </select>
+                                <div class="fieldDescription">Anything above this is transcoded down.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultLiveTvDirectPlayEnabled">Live TV Direct Play</label>
+                                <select id="DefaultLiveTvDirectPlayEnabled" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+
+                            <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Progress Bar Time</h4>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultPlaybackTimeAboveLeft">Above Bar, Left</label>
+                                <select id="DefaultPlaybackTimeAboveLeft" is="emby-select"></select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultPlaybackTimeAboveCenter">Above Bar, Center</label>
+                                <select id="DefaultPlaybackTimeAboveCenter" is="emby-select"></select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultPlaybackTimeAboveRight">Above Bar, Right</label>
+                                <select id="DefaultPlaybackTimeAboveRight" is="emby-select"></select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultPlaybackTimeBelowLeft">Below Bar, Left</label>
+                                <select id="DefaultPlaybackTimeBelowLeft" is="emby-select"></select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultPlaybackTimeBelowCenter">Below Bar, Center</label>
+                                <select id="DefaultPlaybackTimeBelowCenter" is="emby-select"></select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultPlaybackTimeBelowRight">Below Bar, Right</label>
+                                <select id="DefaultPlaybackTimeBelowRight" is="emby-select"></select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultMusicPlaybackTimeDisplay">Music Player</label>
+                                <select id="DefaultMusicPlaybackTimeDisplay" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="totalDuration">Total duration</option>
+                                    <option value="timeRemaining">Time remaining</option>
+                                    <option value="endsAt">Ends at</option>
+                                </select>
+                                <div class="fieldDescription">What the right side of the music progress bar shows.</div>
+                            </div>
 
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Player Buttons</h4>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Default Player Buttons &amp; Order</label>
-                                <div class="fieldDescription">Check which buttons to show around the player controls and use the arrows to set their order. Play, pause and seek are always shown.</div>
+                                <div class="fieldDescription">Check which buttons to show around the player controls and drag or use the arrows to set their order. Play, pause and seek are always shown.</div>
                                 <div id="DefaultOsdButtonsList" style="max-height:260px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:6px;margin-top:6px;"></div>
                             </div>
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Audio</h4>
@@ -5310,6 +5642,15 @@
                                     <option value="true">Yes</option>
                                     <option value="false">No</option>
                                 </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultAudioNightMode">Night Mode</label>
+                                <select id="DefaultAudioNightMode" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">Evens out loud and quiet parts.</div>
                             </div>
 
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Subtitles</h4>
@@ -5371,6 +5712,194 @@
                                     <option value="true">Yes</option>
                                     <option value="false">No</option>
                                 </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultAssDirectPlay">ASS/SSA Direct Play</label>
+                                <select id="DefaultAssDirectPlay" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">Lets the app draw these subtitles itself instead of having the server burn them in.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultPgsDirectPlay">PGS Direct Play</label>
+                                <select id="DefaultPgsDirectPlay" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">Lets the app draw these subtitles itself instead of having the server burn them in.</div>
+                            </div>
+
+                            <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Subtitle Style</h4>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultSubtitlesTextSize">Size</label>
+                                <select id="DefaultSubtitlesTextSize" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="12">12 px</option>
+                                    <option value="14">14 px</option>
+                                    <option value="16">16 px</option>
+                                    <option value="18">18 px</option>
+                                    <option value="20">20 px</option>
+                                    <option value="22">22 px</option>
+                                    <option value="24">24 px</option>
+                                    <option value="26">26 px</option>
+                                    <option value="28">28 px</option>
+                                    <option value="30">30 px</option>
+                                    <option value="32">32 px</option>
+                                    <option value="34">34 px</option>
+                                    <option value="36">36 px</option>
+                                    <option value="38">38 px</option>
+                                    <option value="40">40 px</option>
+                                    <option value="42">42 px</option>
+                                    <option value="44">44 px</option>
+                                    <option value="46">46 px</option>
+                                    <option value="48">48 px</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultSubtitlesFont">Font</label>
+                                <select id="DefaultSubtitlesFont" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="Arimo">Arimo</option>
+                                    <option value="Atkinson Hyperlegible">Atkinson Hyperlegible</option>
+                                    <option value="Fira Sans">Fira Sans</option>
+                                    <option value="Inter">Inter</option>
+                                    <option value="Lato">Lato</option>
+                                    <option value="Noto Sans">Noto Sans</option>
+                                    <option value="Open Sans">Open Sans</option>
+                                    <option value="Roboto">Roboto</option>
+                                    <option value="Source Sans 3">Source Sans 3</option>
+                                    <option value="Ubuntu">Ubuntu</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultSubtitlesTextWeight">Weight</label>
+                                <select id="DefaultSubtitlesTextWeight" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="400">Normal</option>
+                                    <option value="700">Bold</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultSubtitlesTextColor">Text Color</label>
+                                <select id="DefaultSubtitlesTextColor" is="emby-select"></select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultSubtitleTextStrokeColor">Outline Color</label>
+                                <select id="DefaultSubtitleTextStrokeColor" is="emby-select"></select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultSubtitlesStrokeWidth">Outline Width</label>
+                                <select id="DefaultSubtitlesStrokeWidth" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="100">Default</option>
+                                    <option value="150">Medium</option>
+                                    <option value="200">Large</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultSubtitlesBackgroundColor">Background Color</label>
+                                <select id="DefaultSubtitlesBackgroundColor" is="emby-select"></select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultSubtitlesOffsetPosition">Vertical Offset</label>
+                                <select id="DefaultSubtitlesOffsetPosition" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="0">0%</option>
+                                    <option value="0.02">2%</option>
+                                    <option value="0.04">4%</option>
+                                    <option value="0.06">6%</option>
+                                    <option value="0.08">8%</option>
+                                    <option value="0.1">10%</option>
+                                    <option value="0.12">12%</option>
+                                    <option value="0.14">14%</option>
+                                    <option value="0.16">16%</option>
+                                    <option value="0.18">18%</option>
+                                    <option value="0.2">20%</option>
+                                    <option value="0.22">22%</option>
+                                    <option value="0.24">24%</option>
+                                    <option value="0.26">26%</option>
+                                    <option value="0.28">28%</option>
+                                    <option value="0.3">30%</option>
+                                    <option value="0.32">32%</option>
+                                    <option value="0.34">34%</option>
+                                    <option value="0.36">36%</option>
+                                </select>
+                                <div class="fieldDescription">How far above the bottom of the screen subtitles sit.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultSubtitlesShadow">Shadow</label>
+                                <select id="DefaultSubtitlesShadow" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultSubtitlesShadowIntensity">Shadow Intensity</label>
+                                <select id="DefaultSubtitlesShadowIntensity" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="10">10%</option>
+                                    <option value="20">20%</option>
+                                    <option value="30">30%</option>
+                                    <option value="40">40%</option>
+                                    <option value="50">50%</option>
+                                    <option value="60">60%</option>
+                                    <option value="70">70%</option>
+                                    <option value="80">80%</option>
+                                    <option value="90">90%</option>
+                                    <option value="100">100%</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultSubtitlesShadowOffset">Shadow Offset</label>
+                                <select id="DefaultSubtitlesShadowOffset" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="0">0</option>
+                                    <option value="1">1</option>
+                                    <option value="2">2</option>
+                                    <option value="3">3</option>
+                                    <option value="4">4</option>
+                                    <option value="5">5</option>
+                                    <option value="6">6</option>
+                                    <option value="7">7</option>
+                                    <option value="8">8</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultSubtitlesShadowBlur">Shadow Blur</label>
+                                <select id="DefaultSubtitlesShadowBlur" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="0">0</option>
+                                    <option value="1">1</option>
+                                    <option value="2">2</option>
+                                    <option value="3">3</option>
+                                    <option value="4">4</option>
+                                    <option value="5">5</option>
+                                    <option value="6">6</option>
+                                    <option value="7">7</option>
+                                    <option value="8">8</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultSubtitlesUseEmbeddedStyles">Use Embedded Styles</label>
+                                <select id="DefaultSubtitlesUseEmbeddedStyles" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">Keeps the colors, fonts and positions set in the subtitle track.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultSubtitlesUseEmbeddedFontSizes">Use Embedded Font Sizes</label>
+                                <select id="DefaultSubtitlesUseEmbeddedFontSizes" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">Keeps the font sizes set in the subtitle track.</div>
                             </div>
 
                             <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Segments</h4>
@@ -5461,6 +5990,16 @@
                                 </select>
                             </div>
                             <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultNextUpBehavior">Next Up Display</label>
+                                <select id="DefaultNextUpBehavior" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="extended">Extended</option>
+                                    <option value="minimal">Minimal</option>
+                                    <option value="disabled">Disabled</option>
+                                </select>
+                                <div class="fieldDescription">Extended shows a card with artwork and a description. Minimal shows a small countdown.</div>
+                            </div>
+                            <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultReplaceSkipOutroWithNextUp">Replace Skip Outro with Next Up</label>
                                 <select id="DefaultReplaceSkipOutroWithNextUp" is="emby-select">
                                     <option value="">Not set (user decides)</option>
@@ -5507,14 +6046,98 @@
                                 </select>
                                 <div class="fieldDescription">A notification when someone starts a party the user can watch. Only sent while Party alerts is on in the Watch Parties tab.</div>
                             </div>
+
+                            <h4 style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Downloads</h4>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultDefaultDownloadQuality">Default Download Quality</label>
+                                <select id="DefaultDefaultDownloadQuality" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="original">Original</option>
+                                    <option value="high1080p">High (1080p, 4 Mbps)</option>
+                                    <option value="medium720p">Medium (720p, 2 Mbps)</option>
+                                    <option value="low480p">Low (480p, 1 Mbps)</option>
+                                    <option value="mobile360p">Mobile (360p, 500 kbps)</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultDownloadWifiOnly">Wi-Fi Only Downloads</label>
+                                <select id="DefaultDownloadWifiOnly" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultDownloadStorageLimitMb">Storage Limit</label>
+                                <select id="DefaultDownloadStorageLimitMb" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="0">No limit</option>
+                                    <option value="1024">1 GB</option>
+                                    <option value="2048">2 GB</option>
+                                    <option value="5120">5 GB</option>
+                                    <option value="10240">10 GB</option>
+                                    <option value="20480">20 GB</option>
+                                    <option value="51200">50 GB</option>
+                                    <option value="102400">100 GB</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultReportDownloadsAsActivity">Show Downloads on the Server</label>
+                                <select id="DefaultReportDownloadsAsActivity" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">Transcoded downloads show up in the server dashboard.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultAutoDownloadEnabled">Automatic Downloads</label>
+                                <select id="DefaultAutoDownloadEnabled" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">Downloads new episodes of the series a user follows.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultAutoDownloadKeepUnwatched">Keep Unwatched Episodes</label>
+                                <select id="DefaultAutoDownloadKeepUnwatched" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="1">1</option>
+                                    <option value="2">2</option>
+                                    <option value="3">3</option>
+                                    <option value="5">5</option>
+                                    <option value="10">10</option>
+                                    <option value="0">All</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultAutoDownloadDeleteAfterHours">Delete Downloaded Episodes</label>
+                                <select id="DefaultAutoDownloadDeleteAfterHours" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="-1">Never</option>
+                                    <option value="0">Right after watching</option>
+                                    <option value="24">1 day after watching</option>
+                                    <option value="168">1 week after watching</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultAutoDownloadBackgroundRefresh">Check in the Background</label>
+                                <select id="DefaultAutoDownloadBackgroundRefresh" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                                <div class="fieldDescription">Lets the app look for new episodes while it’s closed.</div>
+                            </div>
                         </div>
 
                         <div class="defaultsSubtabPanel" data-subtab="integrations">
                             <div id="DefaultSeerrOffNote" class="fieldDescription">Turn on Seerr under Integrations to set these defaults.</div>
                             <h4 id="DefaultSeerrHeading" style="margin: 1em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Seerr</h4>
                             <div class="inputContainer">
-                                <label class="inputLabel inputLabelUnfocused" for="DefaultSeerrBlockNsfw">Seerr Block NSFW</label>
-                                <select id="DefaultSeerrBlockNsfw" is="emby-select">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultSeerrHideNsfw">Seerr Block NSFW</label>
+                                <select id="DefaultSeerrHideNsfw" is="emby-select">
                                     <option value="">Not set (user decides)</option>
                                     <option value="true">Yes</option>
                                     <option value="false">No</option>
@@ -5560,7 +6183,7 @@
                             </div>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused">Seerr Discovery Rows &amp; Order</label>
-                                <div class="fieldDescription">Enable rows to see on Seerr mainpage and use the arrows to set their order.</div>
+                                <div class="fieldDescription">Enable rows to see on Seerr mainpage and drag or use the arrows to set their order.</div>
                                 <div id="DefaultSeerrDiscoveryList" style="max-height:260px;overflow-y:auto;border:1px solid rgba(255,255,255,0.1);border-radius:4px;padding:6px;margin-top:6px;"></div>
                             </div>
                             <h4 id="DefaultCalendarHeading" style="margin: 1.5em 0 0.5em; font-size: 0.95em; color: #00a4dc;">Calendar</h4>
@@ -5708,7 +6331,7 @@
                         <h3 class="sectionTitle">Uploaded Themes</h3>
                         <div class="fieldDescription" style="margin-bottom: 0.8em;">
                             Upload theme editor JSON exports so Moonfin clients can download and apply them.
-                            Uploaded themes are synced to Mobile-Desktop, tvOS, and Smart-TV through plugin sync.
+                            Uploaded themes are synced to Mobile-Desktop, tvOS, Smart-TV, and Roku through plugin sync.
                         </div>
                         <div style="background-color: rgba(0, 164, 220, 0.1); border: 1px solid rgba(0, 164, 220, 0.3); border-radius: 10px; padding: 0.8em 1.2em; margin-bottom: 1em; font-size: 0.9em;">
                             <strong>Validation:</strong> The server validates theme schema and field ranges on upload.
@@ -6316,6 +6939,16 @@
                                 Secret: never logged.
                             </div>
                         </div>
+                        <div class="inputContainer">
+                            <div class="moonfinTest">
+                                <button type="button" id="PushTestBtn" is="emby-button" class="raised">Send a test push</button>
+                                <span id="PushTestStatus" role="status"></span>
+                            </div>
+                            <div class="fieldDescription">
+                                Goes to the phones you use Moonfin on yourself. It uses the saved settings, so save your
+                                changes first.
+                            </div>
+                        </div>
                     </div>
 
                     <div class="verticalSection">
@@ -6530,8 +7163,9 @@
                     <div class="verticalSection" id="CopySettingsSection">
                         <h3 class="sectionTitle">Copy A User's Settings</h3>
                         <div class="fieldDescription" style="margin-bottom: 0.8em;">
-                            Start someone off with a setup you already like. Only Moonfin settings are copied. API keys and
-                            hidden Continue Watching and Next Up items stay with each user.
+                            Start someone off with a setup you already like, or pick Defaults for everyone to start every
+                            new user off with it. Only Moonfin settings are copied. API keys and hidden Continue Watching
+                            and Next Up items stay with each user.
                         </div>
 
                         <div class="moonfinActionRow">
@@ -6657,6 +7291,7 @@
                     </div>
                     </section>
                     <div class="moonfinSaveBar">
+                        <span class="moonfinUnsaved" role="status"></span>
                         <button is="emby-button" type="submit" class="raised button-submit block">
                             <span>Save</span>
                         </button>

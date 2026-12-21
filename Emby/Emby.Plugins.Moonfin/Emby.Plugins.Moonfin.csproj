@@ -5,8 +5,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <AssemblyVersion>3.1.1.0</AssemblyVersion>
-    <FileVersion>3.1.1.0</FileVersion>
+    <AssemblyVersion>3.2.0.0</AssemblyVersion>
+    <FileVersion>3.2.0.0</FileVersion>
     <Version>1.0.0</Version>
     <RootNamespace>Emby.Plugins.Moonfin</RootNamespace>
     <AssemblyName>Emby.Plugins.Moonfin</AssemblyName>
@@ -50,6 +50,7 @@
        the same files from the repo's shared folder. -->
   <ItemGroup>
     <Compile Include="../../shared/Calendar/*.cs" Link="Calendar/%(Filename)%(Extension)" />
+    <Compile Include="../../shared/Themes/*.cs" Link="Themes/%(Filename)%(Extension)" />
     <Compile Include="../../shared/LiveTv/*.cs" Link="LiveTv/%(Filename)%(Extension)" />
     <Compile Include="../../shared/Notifications/*.cs" Link="Notifications/%(Filename)%(Extension)" />
     <Compile Include="../../shared/MiniGames/*.cs" Link="MiniGames/%(Filename)%(Extension)" />

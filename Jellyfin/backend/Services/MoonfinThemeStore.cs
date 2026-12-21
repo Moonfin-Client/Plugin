@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Moonfin.Server.Models;
+using Moonfin.Themes;
 
 namespace Moonfin.Server.Services;
 
@@ -13,8 +14,6 @@ namespace Moonfin.Server.Services;
 /// </summary>
 public sealed class MoonfinThemeStore
 {
-    internal const int MaxThemeBytes = 256 * 1024;
-
     private static readonly SemaphoreSlim ThemeWriteLock = new(1, 1);
 
     private readonly string _themesPath;
@@ -49,10 +48,15 @@ public sealed class MoonfinThemeStore
         if (index.Count == 0)
         {
             foreach (var path in Directory.EnumerateFiles(_themesPath, "*.json", SearchOption.TopDirectoryOnly)
-                .Where(path => !MoonfinThemeValidator.IsReservedThemeId(Path.GetFileNameWithoutExtension(path)))
                 .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
             {
-                var theme = await ReadThemeFileAsync(path, asVersion1).ConfigureAwait(false);
+                var id = Path.GetFileNameWithoutExtension(path);
+                if (!MoonfinThemeValidator.IsValidThemeId(id) || MoonfinThemeValidator.IsReservedThemeId(id))
+                {
+                    continue;
+                }
+
+                var theme = await ReadThemeFileAsync(path, id, asVersion1).ConfigureAwait(false);
                 if (theme.HasValue)
                 {
                     result.Add(theme.Value);
@@ -71,7 +75,7 @@ public sealed class MoonfinThemeStore
             }
 
             var path = ResolveThemePath(item);
-            var theme = await ReadThemeFileAsync(path, asVersion1).ConfigureAwait(false);
+            var theme = await ReadThemeFileAsync(path, item.Id, asVersion1).ConfigureAwait(false);
             if (theme.HasValue)
             {
                 result.Add(theme.Value);
@@ -97,10 +101,25 @@ public sealed class MoonfinThemeStore
             return null;
         }
 
-        var indexEntry = GetIndexEntries().FirstOrDefault(entry => string.Equals(entry.Id, normalizedId, StringComparison.OrdinalIgnoreCase));
-        var path = indexEntry != null ? ResolveThemePath(indexEntry) : ThemeFilePath(normalizedId + ".json");
+        return await ReadThemeFileAsync(FindThemePath(normalizedId), normalizedId, asVersion1).ConfigureAwait(false);
+    }
 
-        return await ReadThemeFileAsync(path, asVersion1).ConfigureAwait(false);
+    /// <summary>
+    /// Get an uploaded theme's stored file unchanged, for the admin page. Unlike GetThemeAsync it
+    /// also finds an upload under a since-reserved id, so an admin can save it before deleting it.
+    /// </summary>
+    public async Task<string?> GetStoredThemeTextAsync(string themeId)
+    {
+        EnsureDirectory();
+
+        var normalizedId = NormalizeThemeId(themeId);
+        if (!MoonfinThemeValidator.IsValidThemeId(normalizedId))
+        {
+            return null;
+        }
+
+        var theme = await ReadStoredThemeAsync(FindThemePath(normalizedId), normalizedId).ConfigureAwait(false);
+        return theme?.Text;
     }
 
     /// <summary>
@@ -119,16 +138,16 @@ public sealed class MoonfinThemeStore
     /// <summary>
     /// Save or replace an uploaded theme.
     /// </summary>
-    public async Task<(UploadedThemeEntry? Entry, IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings)> SaveThemeAsync(JsonElement themePayload, Guid? uploadedByUserId)
+    internal async Task<(UploadedThemeEntry? Entry, IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings)> SaveThemeAsync(ThemeUpload themePayload, Guid? uploadedByUserId)
     {
-        var rawJson = themePayload.GetRawText();
+        var rawJson = themePayload.Text;
         var utf8Bytes = Encoding.UTF8.GetBytes(rawJson);
-        if (utf8Bytes.Length > MaxThemeBytes)
+        if (utf8Bytes.Length > ThemeUpload.MaxBytes)
         {
-            return (null, [$"Theme JSON exceeds max size ({MaxThemeBytes} bytes)."], []);
+            return (null, [ThemeUpload.TooLargeError], []);
         }
 
-        var validation = _validator.Validate(themePayload);
+        var validation = _validator.Validate(themePayload.Root);
         if (!validation.IsValid)
         {
             return (null, validation.Errors, []);
@@ -250,7 +269,39 @@ public sealed class MoonfinThemeStore
         }
     }
 
-    private async Task<JsonElement?> ReadThemeFileAsync(string? path, bool asVersion1)
+    // With an index, only indexed themes exist. Without one, a theme is the file named after its id.
+    private string? FindThemePath(string normalizedId)
+    {
+        var index = GetIndexEntries();
+        if (index.Count == 0)
+        {
+            return ThemeFilePath(normalizedId + ".json");
+        }
+
+        var entry = index.FirstOrDefault(item => string.Equals(item.Id, normalizedId, StringComparison.OrdinalIgnoreCase));
+        return entry != null ? ResolveThemePath(entry) : null;
+    }
+
+    private async Task<JsonElement?> ReadThemeFileAsync(string? path, string expectedId, bool asVersion1)
+    {
+        var theme = await ReadStoredThemeAsync(path, expectedId).ConfigureAwait(false);
+        if (theme == null)
+        {
+            return null;
+        }
+
+        if (!asVersion1)
+        {
+            return theme.Root;
+        }
+
+        using var doc = JsonDocument.Parse(ToVersion1(theme.Root.GetRawText()));
+        return doc.RootElement.Clone();
+    }
+
+    // A file placed by hand can hold any id, so one whose id doesn't match its name or index entry
+    // is never served. Otherwise it could shadow another theme.
+    private async Task<ThemeUpload?> ReadStoredThemeAsync(string? path, string expectedId)
     {
         if (path == null || !File.Exists(path))
         {
@@ -259,9 +310,14 @@ public sealed class MoonfinThemeStore
 
         try
         {
-            var json = await File.ReadAllTextAsync(path).ConfigureAwait(false);
-            using var doc = JsonDocument.Parse(asVersion1 ? ToVersion1(json) : json);
-            return doc.RootElement.Clone();
+            var theme = new ThemeUpload(Encoding.UTF8.GetString(await File.ReadAllBytesAsync(path).ConfigureAwait(false)));
+            if (theme.HasId(expectedId))
+            {
+                return theme;
+            }
+
+            _logger.LogWarning("Skipped theme file {ThemePath}, since its id isn't {ThemeId}", path, expectedId);
+            return null;
         }
         catch (Exception ex)
         {

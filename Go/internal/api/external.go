@@ -108,6 +108,7 @@ func (s *Server) externalRoutes() {
 	m.HandleFunc("GET /Moonfin/Tmdb/Thumb", s.user(s.handleTmdbThumb))
 	m.HandleFunc("GET /Moonfin/Tmdb/Details", s.user(s.handleTmdbDetails))
 	m.HandleFunc("GET /Moonfin/Tmdb/Reviews", s.user(s.handleTmdbReviews))
+	m.HandleFunc("POST /Moonfin/Tmdb/Test", s.admin(s.handleTmdbTest))
 	m.HandleFunc("GET /Moonfin/Tmdb/ProductionCompanies", s.user(s.handleTmdbCompanies))
 }
 
@@ -443,6 +444,21 @@ func (s *Server) tmdb(ctx context.Context, key, path string, query url.Values, o
 		return providerError("TMDB", status, err)
 	}
 	return ""
+}
+
+// handleTmdbTest checks the key in the admin page form, so it can be tried
+// before saving.
+func (s *Server) handleTmdbTest(w http.ResponseWriter, r *http.Request) {
+	var body struct{ Key string }
+	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
+	msg := "Enter a TMDB API key or v4 token."
+	if key := strings.TrimSpace(body.Key); key != "" {
+		msg = s.tmdb(r.Context(), key, "configuration", nil, &M{})
+	}
+	if msg == providerError("TMDB", http.StatusUnauthorized, nil) {
+		msg = "TMDB didn't accept that key."
+	}
+	writeJSON(w, http.StatusOK, M{"ok": msg == "", "error": msg})
 }
 
 // tmdbRoute runs one cached TMDB lookup and writes its answer. fetch returns

@@ -278,3 +278,30 @@ func TestProviderIDsCantChangeThePath(t *testing.T) {
 		t.Fatalf("a bad id reached the provider %d times", hits.Load())
 	}
 }
+
+func TestTmdbKeyTest(t *testing.T) {
+	s := newTestServer()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/3/configuration" && (r.URL.Query().Get("api_key") == "v3key" || r.Header.Get("Authorization") == "Bearer eyJtoken") {
+			_, _ = w.Write([]byte(`{"images":{}}`))
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+	s.ext.tmdbBase = srv.URL
+	for key, want := range map[string]string{
+		" v3key ":  "",
+		"eyJtoken": "",
+		"wrong":    "TMDB didn't accept that key.",
+		"":         "Enter a TMDB API key or v4 token.",
+	} {
+		_, got := call(t, s, adminMain, "POST", "/Moonfin/Tmdb/Test", `{"key":"`+key+`"}`, nil)
+		if got["ok"] != (want == "") || got["error"] != want {
+			t.Errorf("key %q = %v, want %v", key, got, want)
+		}
+	}
+	if code, _ := call(t, s, userMain, "POST", "/Moonfin/Tmdb/Test", `{"key":"v3key"}`, nil); code != 403 {
+		t.Errorf("a user without admin rights got %d", code)
+	}
+}

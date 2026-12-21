@@ -29,6 +29,10 @@ jobs:
     name: Draft the release
     if: github.event_name == 'push'
     runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     defaults:
       run:
         working-directory: Go
@@ -70,6 +74,15 @@ jobs:
 
       - name: Build the Plex image
         run: make plex-image VERSION="$VERSION"
+
+      # The catalog's index.json is a copy of this one, so it's covered too.
+      - name: Sign the files for the release watch
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            Go/dist/Moonbase.Silo-*
+            Go/dist/SHA256SUMS
+            Go/dist/index.json
 
       - uses: softprops/action-gh-release@v3
         with:

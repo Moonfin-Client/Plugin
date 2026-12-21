@@ -1,0 +1,122 @@
+{
+  "1.0.0": {
+    "Moonfin.Server-1.0.0.0.zip": "sha256:b3b9b9628b753f637bf851ecdb38252cbdd40698882a0771b6c54c2fe351c801"
+  },
+  "1.1.0": {
+    "Moonfin.Server-1.1.0.0.zip": "sha256:c580f610a8bc90e42c3337e32c96efce46919cad1805905f6b5c828f1ab0a00b"
+  },
+  "1.1.1": {
+    "Moonfin.Server-1.1.1.0.zip": "sha256:58fd50f551ca9f773eb8c9c1244755b6a32c992123658516f896185e2012577c"
+  },
+  "1.2.0": {
+    "Moonfin.Server-1.2.0.0.zip": "sha256:bb8a642674fc4efc1bae41102f555454624e1d632092b59a3c9303c23e9c6a08"
+  },
+  "1.3.0": {
+    "Moonfin.Server-1.3.0.0.zip": "sha256:44b2822f560f19fb53fe12403e93c2d2abe5b9e109bff2d3570e4ddc1b009ca1"
+  },
+  "1.3.1": {
+    "Moonfin.Server-1.3.1.0.zip": "sha256:3bed978ac03f86ae105bcec9c833ab1ee7343c949d752655594d23c337996600"
+  },
+  "1.4.0": {
+    "Moonfin.Server-1.4.0.0.zip": "sha256:679feeb77b9e9c89a2e82513a1272e61425677fa184018e4865d9355e0a0406f"
+  },
+  "1.5.0": {
+    "Moonfin.Server-1.5.0.0.zip": "sha256:e084c76e7ba521bf8c500eb6062e1a8111aeb8429babbad0cec4f451e970cc24"
+  },
+  "1.5.1": {
+    "Moonfin.Server-1.5.1.0.zip": "sha256:68fa3727e56e97c76ae004aeb3fcf866b3a1c60fc8b44ca08faa3812d1928a78"
+  },
+  "1.6.0": {
+    "Moonfin.Server-1.6.0.0.zip": "sha256:207ba384dc76c1e447a0638b141f3beda1dfa8d8afeb23044403239fa7600a9c"
+  },
+  "1.7.0": {
+    "Moonfin.Server-1.7.0.0.zip": "sha256:f98d3367c90adc863ce8edfcba1f3e2b61c9ade8ce5157cb5b23eb78e1b7ff27"
+  },
+  "1.7.1": {
+    "Moonfin.Server-1.7.1.0.zip": "sha256:af8c771c3a5941f03eef4c5e3ca1cbe872d06d39fa9dc6a4490e07086d07cbcf"
+  },
+  "1.8.0": {
+    "Moonfin.Server-1.8.0.0.zip": "sha256:c692b825b86c90dedfc95a58ecec0a2a77cb481cc9dfcfe7bf9a2bbfd07257ec"
+  },
+  "1.8.1": {
+    "Moonfin.Server-1.8.1.0.zip": "sha256:5e98cce6629d101b878da567d9bb2658b2312d6373d08dbb315e2a561f053a46"
+  },
+  "1.8.2": {
+    "Moonfin.Server-1.8.2.0.zip": "sha256:8356196c737eec109fa903a4c8a0af49332c74fb2d071e726582d9e25668aec1"
+  },
+  "1.9.0": {
+    "Moonfin.Server-1.9.0.0.zip": "sha256:e0a6124e1880b4e7032e4cfcd33751982511718b3af236bbdd8f9ae0006b1f9a"
+  },
+  "1.9.1": {
+    "Moonfin.Server-1.9.1.0.zip": "sha256:f6104585807e7fc962f38e9137ab3b1125a23794ba0fe919e5349bbb84ebdcce"
+  },
+  "2.0.0": {
+    "Moonfin.Emby-2.0.0.0.zip": "sha256:c225def2c08ebeeff86388bf0276e71e7aa2e8984fc3da7245b748bba2cd67b0",
+    "Moonfin.Server-2.0.0.0.zip": "sha256:a13fcecb1eca4fa00cf1409d25121db56509e13de6ddb2d5bcdc25ad7cfde697"
+  },
+  "2.0.1": {
+    "Moonfin.Emby-2.0.1.0.zip": "sha256:5e992410798320626252773144f92eaf1b5a31bea5cd17acfdfe1a360ca7047f",
+    "Moonfin.Server-2.0.1.0.zip": "sha256:4611832f83f596d2ee5b9ca24eab2c98dbdd905f5dce571159220d4f50128864"
+  },
+  "2.0.2": {
+    "Moonfin.Emby-2.0.2.0.zip": "sha256:999cbbfd2873052f9e9ef2ce0545cd804b518b8598f688279f376a6d71fb674b",
+    "Moonfin.Server-2.0.2.0.zip": "sha256:a8e4bc43452a84e5b91c621f3916525055bc7bbe90672352f80736007060ac37"
+  },
+  "2.0.3": {
+    "Moonfin.Emby-2.0.3.0.zip": "sha256:61421941cba740fc93a408167b3d4252ffe6a1553b3cc88b2231eadf0f1f9e04",
+    "Moonfin.Server-2.0.3.0.zip": "sha256:c78384ac34c087f65420efb51c67e6550af8d8e4ce61636d1ba5ce9d156c6815"
+  },
+  "2.1.0": {
+    "Moonfin.Emby-2.1.0.0.zip": "sha256:a98846e9bec2109718dcae155f94998dea5ab9decbdc5a553979ffabcfff26f1",
+    "Moonfin.Server-2.1.0.0.zip": "sha256:df0f8597a64322383e1ffc62b80654d38f2cd678637909c6227ca1ebbadf2f76"
+  },
+  "2.2.0": {
+    "Moonfin.Emby-2.2.0.0.zip": "sha256:44f926a6bfb8d52641d81c4a5e484cabb18fdde3729eab24f763080251444d0f",
+    "Moonfin.Server-2.2.0.0.zip": "sha256:00fbc1637a1d1f47b4fbdc6483ab68d2f7887b87b0496af6cac205ea6b1a48a1"
+  },
+  "2.3.0": {
+    "Moonfin.Emby-2.3.0.0.zip": "sha256:7b51133946e6d261446e88a10d97c81f57157c8984c2bdec1b3a0b5d1cf96932",
+    "Moonfin.Server-2.3.0.0.zip": "sha256:dba78bd59e8995cfee37388488482c45f304a8b2affaf23eb75e55ad06a91369"
+  },
+  "2.4.0": {
+    "Moonfin.Emby-2.4.0.0.zip": "sha256:374220372081c18788d0230eef7981ccb6108b2d55611c380e9c414e649fb898",
+    "Moonfin.Server-2.4.0.0.zip": "sha256:2dadff3d8f4f797e18b394bf9825173f9bc2f49022d6a0220ef5fb6eb4fbd35b"
+  },
+  "2.5.0": {
+    "Moonfin.Emby-2.5.0.0.zip": "sha256:d8efb76c6a9d31dc36ad01c479a4445215d9f7bb1050554f37a284e5c8cdb013",
+    "Moonfin.Server-2.5.0.0.zip": "sha256:37d3cbb9082331510d7cd21eaa0e879cf1e9afd0bf658127a4f918141cbd0797"
+  },
+  "3.0.0": {
+    "Moonfin.Emby-3.0.0.0.zip": "sha256:f41546c7a61c4e2b711709d61a52c4106b4f3f64a8ce4cf76b6dc459c396cb2d",
+    "Moonfin.Server-3.0.0.0.zip": "sha256:f7d60e69e4e2c77c90ccef08f987ef1014e19742910ba7f75456cc68f03bb343"
+  },
+  "3.1.0": {
+    "Moonfin.Emby-3.1.0.0.zip": "sha256:df20ab398fc32af8fb1f0a018fc8054615a0a165671f79995d8667d6d37f6bb5",
+    "Moonfin.Server-3.1.0.0.zip": "sha256:08b50fdc23b38be22eb3044a60d8c7def0a54d08d0bae157597b2ab5e363b5fd"
+  },
+  "3.1.1": {
+    "Moonfin.Emby-3.1.1.0.zip": "sha256:18c6387fe4bb3f15dd6a8ed98667e931ef5fc12c430d47b795325358b1651a86",
+    "Moonfin.Server-3.1.1.0.zip": "sha256:b1bef7a0bf806c13ae16e1d5777ccdccdb991f4eedbefbbb08612d8cd65df5b2"
+  },
+  "go-3.0.0": {
+    "Moonbase.Silo-3.0.0-linux-amd64": "sha256:30ed990003361d7cd6e74e0fb8a66a3bf510d79e2a8757ac3c58a4d4b736449d",
+    "Moonbase.Silo-3.0.0-linux-arm64": "sha256:da53d6031c804679c64cc0d5b3103be3b0fc96a0198402fbc2ca0255fe820943",
+    "SHA256SUMS": "sha256:4e55281e1762eea69fc6be4129a568877a80f71863acc51332484de5f04ddc42",
+    "index.json": "sha256:b35b14eed6b744233fb9121eef80ca6e99a0f99d243c73b9667c043f8dc802d6"
+  },
+  "go-3.1.0": {
+    "Moonbase.Silo-3.1.0-linux-amd64": "sha256:a72b2c454b03d733f5cdd712710cf1f4391e1a1bf79d4ad871c4d443c3f40299",
+    "Moonbase.Silo-3.1.0-linux-arm64": "sha256:93209ef35e3fa08e80d02450c896b44af317b9eaf5744ccbd9d2331977912457",
+    "SHA256SUMS": "sha256:7875aa8f1518fed2888391517ce5ca020868072bff0a5553c7d1825699ebf1b6",
+    "index.json": "sha256:845288433e8cbd3d0e346b01055d3b4b82120d0e12c61bbc039a2930ace41f3c"
+  },
+  "go-3.1.1": {
+    "Moonbase.Silo-3.1.1-linux-amd64": "sha256:16e003c41fa4439ebdae4e44e7548654a4b9d43e7d894067a6a96e9b787e2c96",
+    "Moonbase.Silo-3.1.1-linux-arm64": "sha256:36250f964dc180e8e2eeda10185c032ebf57f43de179879f758626d97ca9c0f6",
+    "SHA256SUMS": "sha256:7675233a456a58a3f96cdf9a3ac8cb28220f53c131c2533d12d8881777259084",
+    "index.json": "sha256:6517d9b4332d6c5008777325e64c1043af24282d63e9b3ae46261cb4c530d797"
+  },
+  "moonbase-silo-catalog": {
+    "index.json": "sha256:6517d9b4332d6c5008777325e64c1043af24282d63e9b3ae46261cb4c530d797"
+  }
+}

@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <!-- One place to bump, so the three can't drift apart. The release scripts still
          override all of them with -p: switches. -->
-    <MoonfinVersion>3.1.1</MoonfinVersion>
+    <MoonfinVersion>3.2.0</MoonfinVersion>
     <AssemblyVersion>$(MoonfinVersion).0</AssemblyVersion>
     <FileVersion>$(MoonfinVersion).0</FileVersion>
     <Version>$(MoonfinVersion)</Version>
@@ -56,6 +56,7 @@
        same files from the repo's shared folder. -->
   <ItemGroup>
     <Compile Include="../../shared/Calendar/*.cs" Link="Calendar/%(Filename)%(Extension)" />
+    <Compile Include="../../shared/Themes/*.cs" Link="Themes/%(Filename)%(Extension)" />
     <Compile Include="../../shared/LiveTv/*.cs" Link="LiveTv/%(Filename)%(Extension)" />
     <Compile Include="../../shared/Notifications/*.cs" Link="Notifications/%(Filename)%(Extension)" />
     <Compile Include="../../shared/MiniGames/*.cs" Link="MiniGames/%(Filename)%(Extension)" />

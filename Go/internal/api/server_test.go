@@ -2,7 +2,9 @@ package api
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -720,6 +722,61 @@ func theme(t *testing.T, id, name string) string {
 	return string(out)
 }
 
+func TestThemeAdminBytes(t *testing.T) {
+	s := NewServer("1.2.3", testHost(store.NewMemKV()))
+	const path = "/Moonfin/Admin/Themes"
+	var pretty bytes.Buffer
+	if err := json.Indent(&pretty, []byte(theme(t, "dusk", "Dusk")), "", "  "); err != nil {
+		t.Fatal(err)
+	}
+	for _, prefix := range []string{"", "\ufeff"} {
+		raw := prefix + " \t\r\n" + strings.ReplaceAll(pretty.String(), "\n", "\r\n") + "\r\n\n"
+		code, got := call(t, s, adminMain, "POST", path, raw, nil)
+		if code != 200 {
+			t.Fatalf("upload: %d %v", code, got)
+		}
+		item := got["item"].(map[string]any)
+		if item["sizeBytes"] != float64(len(raw)) || item["checksumSha256"] != fmt.Sprintf("%x", sha256.Sum256([]byte(raw))) {
+			t.Fatalf("metadata = %v", item)
+		}
+		if code, _ := call(t, s, adminMain, "POST", path, raw+strings.Repeat(" ", themes.MaxBytes), nil); code != 400 {
+			t.Fatalf("oversized padded upload: %d", code)
+		}
+		if got := readAll(t, serve(context.Background(), s, adminMain, "GET", path+"/dusk", "", nil)); string(got) != raw {
+			t.Fatal("admin bytes changed")
+		}
+		if _, synced := call(t, s, userMain, "GET", "/Moonfin/Themes/dusk", "", nil); synced["id"] != "dusk" {
+			t.Fatalf("synced theme = %v", synced)
+		}
+	}
+}
+
+func TestThemeLegacyStorage(t *testing.T) {
+	ctx := context.Background()
+	s := NewServer("1.2.3", testHost(store.NewMemKV()))
+	raw := theme(t, "dusk", "Dusk")
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	fmt.Fprintf(zw, `{"items":[{"id":"dusk","sizeBytes":1,"checksumSha256":"old"}],"themes":{"dusk":%s}}`, raw)
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.kv.Put(ctx, keyThemes, buf.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/Moonfin/Admin/Themes"
+	if code, _ := call(t, s, adminMain, "POST", path, theme(t, "dawn", "Dawn"), nil); code != 200 {
+		t.Fatalf("rewrite: %d", code)
+	}
+	if got := readAll(t, serve(ctx, s, adminMain, "GET", path+"/dusk", "", nil)); string(got) != raw {
+		t.Fatal("legacy bytes lost on rewrite")
+	}
+	set, err := s.loadThemes(ctx)
+	if err != nil || len(set.Items) != 2 || set.Items[0].SizeBytes != len(raw) || set.Items[0].ChecksumSha256 != fmt.Sprintf("%x", sha256.Sum256([]byte(raw))) {
+		t.Fatalf("legacy metadata = %v, %v", set.Items, err)
+	}
+}
+
 func TestThemes(t *testing.T) {
 	// Silo's store, where themes must stay out of the packed buckets.
 	s := NewServer("1.2.3", testHost(&store.Packed{KV: store.NewMemKV(), Pack: PerProfileKey}))
@@ -760,6 +817,12 @@ func TestThemes(t *testing.T) {
 	if items := admin["items"].([]any); len(items) != 5 || items[0].(map[string]any)["checksumSha256"] == "" {
 		t.Fatalf("admin list = %v", admin)
 	}
+	if code, got := call(t, s, adminMain, "GET", "/Moonfin/Admin/Themes/T3", "", nil); code != 200 || got["displayName"] != "Birch" {
+		t.Fatalf("an admin download = %d %v", code, got)
+	}
+	if code, _ := call(t, s, userMain, "GET", "/Moonfin/Admin/Themes/t3", "", nil); code != http.StatusForbidden {
+		t.Fatalf("only an admin may download, got %d", code)
+	}
 	raw, _, _ := s.kv.Get(context.Background(), keyThemes)
 	if len(raw) > 4<<10 {
 		t.Errorf("five themes take %d bytes stored, want them compressed", len(raw))
@@ -773,6 +836,9 @@ func TestThemes(t *testing.T) {
 	}
 	if code, _ := call(t, s, adminMain, "DELETE", "/Moonfin/Admin/Themes/t3", "", nil); code != 404 {
 		t.Fatal("deleting a missing theme must answer 404")
+	}
+	if code, _ := call(t, s, adminMain, "GET", "/Moonfin/Admin/Themes/t3", "", nil); code != 404 {
+		t.Fatal("downloading a missing theme must answer 404")
 	}
 }
 
@@ -839,6 +905,9 @@ func TestReservedThemeIDs(t *testing.T) {
 	}
 	if _, admin := call(t, s, adminMain, "GET", "/Moonfin/Admin/Themes", "", nil); len(admin["items"].([]any)) != 1 {
 		t.Fatalf("admins must still see it so they can delete it: %v", admin)
+	}
+	if code, got := call(t, s, adminMain, "GET", "/Moonfin/Admin/Themes/glass", "", nil); code != 200 || got["displayName"] != "Old Glass" {
+		t.Fatalf("admins must be able to download it before deleting it: %d %v", code, got)
 	}
 	if code, _ := call(t, s, adminMain, "DELETE", "/Moonfin/Admin/Themes/glass", "", nil); code != 200 {
 		t.Fatalf("an old upload under a reserved id must stay deletable, got %d", code)
@@ -1089,6 +1158,56 @@ func TestTailoredSettingsSurviveApplyDefaults(t *testing.T) {
 	if tv := resolved("tv"); tv["posterSize"] != "large" || tailored() != nil {
 		t.Errorf("a full reset must drop tailored settings: %v %v", tv["posterSize"], tailored())
 	}
+}
+
+// Open apps hear about each settings change of their own account, and a save
+// that changed nothing stays quiet, or an app would answer its own echo.
+func TestOpenAppsHearSettingsChanges(t *testing.T) {
+	s := newTestServer()
+	kids, elsewhere := make(chan []byte, 16), make(chan []byte, 16)
+	s.notify.streams = map[int]map[chan []byte]struct{}{userKids.user: {kids: {}}, 999: {elsewhere: {}}}
+	// The account of the user who makes the change, and one with no part in it.
+	heard := func(step string, mine, others int) {
+		t.Helper()
+		if len(kids) != mine || len(elsewhere) != others {
+			t.Errorf("%s: %d and %d events, want %d and %d", step, len(kids), len(elsewhere), mine, others)
+		}
+		for len(kids) > 0 {
+			if got := string(<-kids); got != `{"type":"settingsUpdated"}` {
+				t.Errorf("%s: event = %s", step, got)
+			}
+		}
+		for len(elsewhere) > 0 {
+			<-elsewhere
+		}
+	}
+	do := func(who caller, path, body string) {
+		t.Helper()
+		if code, got := call(t, s, who, "POST", path, body, nil); code != 200 {
+			t.Fatalf("%s %s = %d %v", path, body, code, got)
+		}
+	}
+
+	do(userKids, "/Moonfin/Settings/Profile/tv", `{"profile":{"posterSize":"small"}}`)
+	heard("a first save", 1, 0)
+	do(userKids, "/Moonfin/Settings/Profile/tv", `{"profile":{"posterSize":"small"}}`)
+	heard("the same again", 0, 0)
+	do(userKids, "/Moonfin/Settings", `{"settings":{"tv":{"posterSize":"large"}}}`)
+	heard("a whole file", 1, 0)
+
+	do(adminMain, "/Moonfin/Admin/UserSettings", `{"userId":"3~31","profile":"tv","set":{"posterSize":"small"}}`)
+	heard("an admin's change to this user", 1, 0)
+
+	do(other, "/Moonfin/Settings/Profile/tv", `{"profile":{"posterSize":"large"}}`)
+	heard("another account's save", 0, 0)
+	do(adminMain, "/Moonfin/Admin/CopySettings", `{"fromUserId":"4~40","toUserIds":["3~31"]}`)
+	heard("another user's settings copied over", 1, 0)
+
+	saveConfig(t, s, map[string]any{"DefaultUserSettings": map[string]any{"posterSize": "medium"}})
+	do(adminMain, "/Moonfin/Admin/ApplyDefaults", `{"userIds":["3~31"]}`)
+	heard("the defaults for this user", 1, 0)
+	do(adminMain, "/Moonfin/Admin/ApplyDefaults", `{}`)
+	heard("the defaults for everyone", 1, 1)
 }
 
 func TestTailoredMarksFollowTheValues(t *testing.T) {

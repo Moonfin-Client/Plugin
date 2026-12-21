@@ -73,6 +73,18 @@ func TestRejections(t *testing.T) {
 	}
 }
 
+func TestBrokenJSONSaysSo(t *testing.T) {
+	for raw, want := range map[string]string{
+		`{"id": "a",}`: "Invalid JSON body.",
+		`[1, 2]`:       "Theme payload must be a JSON object.",
+		`null`:         "Theme payload must be a JSON object.",
+	} {
+		if _, _, errs, _ := ValidateBytes([]byte(raw)); !slices.Equal(errs, []string{want}) {
+			t.Errorf("%s: want %q, got %v", raw, want, errs)
+		}
+	}
+}
+
 func TestPaddedIDRefused(t *testing.T) {
 	theme := Valid()
 	theme["id"] = " padded_id "

@@ -242,6 +242,20 @@ public class SeerrProxyController : ControllerBase
         });
     }
 
+    /// <summary>Checks the address in the admin page form, so it can be tried before saving.</summary>
+    [HttpPost("Test")]
+    [Authorize(Policy = "RequiresElevation")]
+    [Consumes(MediaTypeNames.Application.Json)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> TestConnection(
+        [FromBody] SeerrTestRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var (version, error) = await SeerrConnectionTest.RunAsync(
+            PluginConfiguration.NormalizeSeerrUrl(request?.Url), cancellationToken);
+        return Ok(new { ok = error == null, version, error });
+    }
+
     /// <summary>
     /// Validate the current session is still active with Seerr.
     /// </summary>
@@ -590,4 +604,13 @@ public class SeerrLoginRequest
     /// password-less bridge. Determines which Seerr auth endpoint is used.
     /// </summary>
     public string? AuthType { get; set; }
+}
+
+/// <summary>
+/// Request body for the Seerr connection test.
+/// </summary>
+public class SeerrTestRequest
+{
+    /// <summary>The address to try, as typed on the admin page.</summary>
+    public string? Url { get; set; }
 }

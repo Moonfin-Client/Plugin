@@ -259,7 +259,7 @@ var formFields = []formField{
 	{Entry: "defaultsPlayback", Field: "nextUpTimeout", Key: "nextUpTimeout", Defaults: true, Kind: kindIntChoice},
 	{Entry: "defaultsPlayback", Field: "replaceSkipOutroWithNextUp", Key: "replaceSkipOutroWithNextUp", Defaults: true, Kind: kindTribool},
 	{Entry: "defaultsPlayback", Field: "stillWatchingBehavior", Key: "stillWatchingBehavior", Defaults: true, Kind: kindString},
-	{Entry: "defaultsIntegrations", Field: "seerrBlockNsfw", Key: "seerrBlockNsfw", Defaults: true, Kind: kindTribool},
+	{Entry: "defaultsIntegrations", Field: "seerrBlockNsfw", Key: "seerrHideNsfw", Defaults: true, Kind: kindTribool},
 	{Entry: "defaultsIntegrations", Field: "seerrShowMissingCollectionItems", Key: "seerrShowMissingCollectionItems", Defaults: true, Kind: kindTribool},
 	{Entry: "defaultsIntegrations", Field: "showSeerrAvailabilityBadges", Key: "showSeerrAvailabilityBadges", Defaults: true, Kind: kindTribool},
 	{Entry: "defaultsIntegrations", Field: "seerrBadgeStyle", Key: "seerrBadgeStyle", Defaults: true, Kind: kindString},

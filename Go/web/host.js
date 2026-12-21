@@ -36,18 +36,30 @@
                 'Notification Wording'
             ],
             hiddenFields: ['DefaultKidsModeShowIds', 'DefaultKidsModeMovieIds', 'DefaultKidsModeGameIds', 'DefaultKidsModeGrownUps', 'DefaultWatchPartyService', 'DefaultShowFriendsButton', 'DefaultWatchPartyChatOverlay', 'DefaultWatchPartyAlerts', 'DefaultShowLiveTvButton', 'DefaultLiveTvChannelSortBy', 'DefaultLiveTvCategoryDisplay', 'DefaultEpgMobileView', 'DefaultSeerrOffNote',
-                'DefaultShowCalendarButton', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll'],
+                'DefaultShowCalendarButton', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll',
+                'DefaultMergeRadarrSonarrCalendars', 'DefaultRadarrCalendarShowCinema', 'DefaultRadarrCalendarShowDigital', 'DefaultRadarrCalendarShowPhysical', 'DefaultRadarrCalendarShowDate', 'DefaultRadarrCalendarHideDownloaded', 'DefaultSonarrCalendarShowDate', 'DefaultSonarrCalendarShowEpisodeInfo', 'DefaultSonarrCalendarHideDownloaded',
+                'DefaultHiddenLibraryPicker', 'DefaultHiddenFromLatestLibraryPicker', 'DefaultShowPosterLabels',
+                'DefaultExternalSourcesNote', 'DefaultImdbRowsSortBy', 'DefaultImdbRowsSortOrder', 'DefaultTmdbRowsSortBy', 'DefaultTmdbRowsSortOrder',
+                'DefaultSeasonalRowCountry', 'DefaultSeasonalRowHolidays', 'DefaultSeasonalRowAllYear',
+                'DefaultDisplayAudioRows', 'DefaultAudioRowsSortBy', 'DefaultAudioRowsSortOrder', 'DefaultDisplayPlaylistsRows', 'DefaultPlaylistsRowSortBy', 'DefaultPlaylistsRowSortOrder', 'DefaultPlaylistsRowShowEpisodes',
+                'DefaultMusicLibraryStyle', 'DefaultPlaylistPosterSize', 'DefaultDisplayAudioLatest', 'DefaultDisplayAudioLastPlayed', 'DefaultDisplayAudioFavorites', 'DefaultDisplayAudioPlaylists', 'DefaultDisplayAudioAlbumArtists', 'DefaultDisplayAudioArtists', 'DefaultDisplayAudioAlbums', 'DefaultAudioSortOption',
+                'DefaultPlaylistsGroupByType', 'DefaultLiveTvDirectPlayEnabled', 'DefaultReportDownloadsAsActivity',
+                'DefaultSyncPlayEnableSyncCorrection', 'DefaultSyncPlayUseSpeedToSync', 'DefaultSyncPlayUseSkipToSync'],
+            // These aren't offered as Home rows, but a saved layout that has one keeps it.
+            hiddenRows: ['livetv', 'onnow', 'activerecordings', 'seasonal', 'radarr_calendar', 'sonarr_calendar',
+                'resumeaudio', 'audioartists', 'audioalbums', 'audioplaylists', 'playlists', 'favoriteartists', 'favoritealbums', 'favoritesongs', 'favoritemusicvideos', 'favoritepeople'],
+            // Silo has no playlists, and can't match outside titles to its library.
+            hiddenRowTabs: ['playlists', 'external', 'custom'],
             unsupported: {
-                'IMDb Charts': 'Not supported on Silo yet. These settings do nothing on Silo for now.',
                 'Anime Filler & Recap Markers': 'Not supported on Silo yet. These settings do nothing on Silo for now.',
                 'Retro Games (EmulatorJS)': 'Not supported on Silo yet. These settings do nothing on Silo for now.',
                 'MDBList Integration': 'Ratings work on Silo. The official MDBList lists aren’t supported on Silo yet.',
                 'Uploaded Themes': 'Moonbase on Silo keeps up to 5 themes. Apps pick up a new or changed theme the next time they sign in.',
                 'Smart Search': 'Not supported on Silo yet. These settings do nothing on Silo for now.',
-                'Default look': 'Poster labels aren’t supported on Silo yet. The settings on this tab do nothing on Silo for now.'
+                'Default look': 'Poster labels aren’t supported on Silo yet. The settings on this tab do nothing on Silo for now.',
+                'Broadcast Message': 'Silo can’t pass a message on while an app is open, so each app shows it the next time it checks for messages.'
             },
             liveTv: false,
-            customRows: false,
             ownRequests: true,
             serverRows: true
         },
@@ -60,28 +72,33 @@
             signInUrl: 'admin/signin',
             hidden: ['Active Downloads', 'Live TV Recordings', 'Studio Logos', 'Stuck downloads'],
             hiddenFields: ['DefaultKidsModeShowIds', 'DefaultKidsModeMovieIds', 'DefaultWatchPartyService', 'DefaultShowFriendsButton', 'EnableSocketRelay', 'FcmServiceAccountJson', 'FcmServiceAccountPath', 'DefaultDetailsBackdropShuffle', 'DefaultDetailsBackdropIntervalMs', 'ArrInclude4kServers', 'SmartSearchEpisodes',
-                'DefaultNotifyOnRecordings'],
+                'DefaultNotifyOnRecordings', 'DefaultHiddenLibraryPicker', 'DefaultHiddenFromLatestLibraryPicker',
+                'DefaultDefaultDownloadQuality', 'DefaultReportDownloadsAsActivity',
+                'DefaultSyncPlayEnableSyncCorrection', 'DefaultSyncPlayUseSpeedToSync', 'DefaultSyncPlayUseSkipToSync'],
+            // Plex can only favorite media.
+            hiddenRows: ['favoritepeople'],
+            hiddenRowTabs: [],
             unsupported: {
                 'Connecting to this server': 'Moonbase for Plex serves Moonfin Web at /Moonfin/Web/ on its own port, 32500 by default. With Default Server URL empty, the app offers the Plex address Moonbase uses.',
                 'Seerr Integration': 'Moonfin apps sign each person in to Seerr with their own Plex account, so Seerr has to use Plex sign-in and know them as a user of this server.',
-                'IMDb Charts': 'Moonbase for Plex fetches a chart the first time an app asks for it and keeps it for a day, so the nightly sync switch does nothing here.',
                 'Anime Filler & Recap Markers': 'Moonbase for Plex runs the anime markers sync every night at 4:00. Fetch now gets one series right away.',
                 'Retro Games (EmulatorJS)': 'Plex has no game library type, so add a Plex library for your games, such as Other Videos pointed at the ROM folder, and pick it under Game libraries. Moonbase reads the ROMs itself, so mount that folder into the Moonbase container at the path Plex uses, or add a path mapping below the picker. For RomM, an empty Plex library is enough. Only people the Plex library is shared with see its games. Game details from the libretro and LaunchBox databases, arcade core picks and RomM accounts aren’t available on Plex.',
                 'Uploaded Themes': 'Moonbase for Plex keeps up to 5 themes. Apps pick up a new or changed theme the next time they sign in.',
                 'Web Plugin Status': 'Plex Web can’t load Moonfin add-ons, so this doesn’t apply on Plex.',
                 'Smart Search': 'The index rebuilds a minute after Moonbase starts and every night at 3:00.',
                 'Defaults for Users': 'Moonbase for Plex doesn’t send Live TV recording notifications, so that switch is left out.',
-                'Calendar': 'Moonbase for Plex reads the calendar straight from Sonarr and Radarr, so set their addresses and API keys below. A reminder goes off within a few minutes of its episode or movie arriving in a library.'
+                'Calendar': 'Moonbase for Plex reads the calendar straight from Sonarr and Radarr, so set their addresses and API keys below. A reminder goes off within a few minutes of its episode or movie arriving in a library.',
+                'Broadcast Message': 'Phones with notifications on get it right away. Other apps show it the next time they check for messages.'
             },
             // Replaces the page's description of a switch, by the switch's id.
             fieldNotes: {
+                MdblistOfficialListsEnabled: 'Lets apps show MDBList’s official charts (e.g. IMDb Top 250) as home rows without their own key. Moonbase for Plex fetches a list the first time an app asks for it and keeps it for a day.',
                 PublicServerUrl: 'The address Seerr reaches Moonbase at to send request and issue notifications, such as http://192.168.1.20:32500. Leave it empty and Moonbase registers the address you opened this page at.',
                 RecommendationsProviderEnabled: 'Ranks the similar titles Moonfin apps show, using each person’s own Plex libraries. Plex Web and other Plex apps keep Plex’s own similar titles. With this off, Moonfin apps work out similar titles on their own.'
             },
             arr: true,
             gameFolders: true,
             liveTv: true,
-            customRows: true,
             ownRequests: false,
             serverRows: false
         }
@@ -178,30 +195,22 @@
                 // Saving reads the configuration first. Once the launch cookie
                 // has run out, carry on from the copy already loaded so the
                 // save fails on its own request and keeps the changes.
-                var status = error && error.status;
-                if (status === 401 && lastConfig) return clone(lastConfig);
-                // The page has no failure handler of its own, so its loading
-                // overlay would stay up over the settings.
-                Dashboard.hideLoadingMsg();
-                if (status !== 401) toast(hostName + ' didn’t load the settings' + (status ? ' (status ' + status + ').' : '.'));
+                if (error && error.status === 401 && lastConfig) return clone(lastConfig);
                 throw error;
             });
         },
-        updatePluginConfiguration: function (id, config) {
+        // The page reads its own fields and calls this for the ones added here.
+        readHostFields: function (config) {
             readArrFields(config);
             readGamePaths(config);
             readLogUploadField(config);
+        },
+        updatePluginConfiguration: function (id, config) {
             return send('POST', getUrl('Moonfin/Admin/Configuration'), JSON.stringify(config), 'application/json').then(function () {
                 clearDraft();
             }, function (error) {
-                Dashboard.hideLoadingMsg();
-                var status = error && error.status;
-                if (status === 401) {
-                    saveDraft(config);
-                } else {
-                    toast(hostName + ' didn’t save the settings' + (status ? ' (status ' + status + ').' : '.'));
-                }
-                throw new Error('Saving the Moonbase settings failed' + (status ? ' with status ' + status : ''));
+                if (error && error.status === 401) saveDraft(config);
+                throw error;
             });
         },
         // Neither host lets Moonbase list its accounts, so this lists the ones
@@ -307,6 +316,7 @@
             loadingCount = Math.max(0, loadingCount - 1);
             if (!loadingCount) loadingEl().classList.remove('is-visible');
         },
+        alert: toast,
         processPluginConfigurationUpdateResult: function () {
             loadingCount = 0;
             loadingEl().classList.remove('is-visible');
@@ -405,11 +415,12 @@
             var el = document.getElementById(id);
             if (el) (el.closest('.inputContainer, .checkboxContainer') || el).classList.add('moonbaseHidden');
         });
-        if (!host.liveTv) {
-            var liveTvHeading = document.getElementById('DefaultLiveTvChannelSortBy');
-            liveTvHeading = liveTvHeading && liveTvHeading.closest('.inputContainer').previousElementSibling;
-            if (liveTvHeading && liveTvHeading.tagName === 'H4') liveTvHeading.classList.add('moonbaseHidden');
-        }
+        // A heading with nothing left under it goes too.
+        root.querySelectorAll('.defaultsSubtabPanel > h4').forEach(function (heading) {
+            var el = heading.nextElementSibling;
+            while (el && el.classList.contains('moonbaseHidden')) el = el.nextElementSibling;
+            if (!el || el.tagName === 'H4') heading.classList.add('moonbaseHidden');
+        });
 
         root.querySelectorAll('.moonfinTabPanel').forEach(function (panel) {
             if (panel.querySelector('.verticalSection:not(.moonbaseHidden)')) return;
@@ -482,23 +493,17 @@
     // The page's row catalog and helpers are globals of its script, so the
     // Home rows builder is adjusted through them.
     function adaptHomeRows() {
-        if (!host.liveTv) {
-            // Left out of the rows on offer only: a saved layout that has
-            // one still loads and saves it.
-            var liveTv = { livetv: true, onnow: true, activerecordings: true };
-            var initAvailable = window.initializeHomeLayoutAvailableRows;
-            window.initializeHomeLayoutAvailableRows = function () {
-                initAvailable();
-                HOME_LAYOUT_STATE.available.builtin = HOME_LAYOUT_STATE.available.builtin.filter(function (c) {
-                    return !liveTv[c.section.type];
+        var initAvailable = window.initializeHomeLayoutAvailableRows;
+        window.initializeHomeLayoutAvailableRows = function () {
+            initAvailable();
+            ['builtin', 'seerr'].forEach(function (tab) {
+                HOME_LAYOUT_STATE.available[tab] = HOME_LAYOUT_STATE.available[tab].filter(function (c) {
+                    return host.hiddenRows.indexOf(c.section.type) < 0;
                 });
-            };
-        }
-        if (!host.customRows) {
-            // Silo can't match outside titles to its library, so it serves no chart or custom list rows.
-            for (var t = HOME_LAYOUT_TABS.length - 1; t >= 0; t--) {
-                if (HOME_LAYOUT_TABS[t].id === 'external' || HOME_LAYOUT_TABS[t].id === 'custom') HOME_LAYOUT_TABS.splice(t, 1);
-            }
+            });
+        };
+        for (var t = HOME_LAYOUT_TABS.length - 1; t >= 0; t--) {
+            if (host.hiddenRowTabs.indexOf(HOME_LAYOUT_TABS[t].id) >= 0) HOME_LAYOUT_TABS.splice(t, 1);
         }
         HOME_SECTION_DEFINITIONS.forEach(function (row) {
             if (!host.ownRequests) return;

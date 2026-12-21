@@ -40,8 +40,18 @@ type themeEntry struct {
 }
 
 type themeSet struct {
-	Items  []themeEntry               `json:"items"`
-	Themes map[string]json.RawMessage `json:"themes"`
+	Items  []themeEntry      `json:"items"`
+	Themes map[string][]byte `json:"files"`
+}
+
+func (e *themeEntry) measure(raw []byte) {
+	sum := sha256.Sum256(raw)
+	e.SizeBytes = len(raw)
+	e.ChecksumSha256 = hex.EncodeToString(sum[:])
+}
+
+func pathThemeID(r *http.Request) string {
+	return strings.ToLower(strings.TrimSpace(r.PathValue("themeId")))
 }
 
 func (s *Server) themeRoutes() {
@@ -49,12 +59,13 @@ func (s *Server) themeRoutes() {
 	m.HandleFunc("GET /Moonfin/Themes", s.sync(s.handleListThemes))
 	m.HandleFunc("GET /Moonfin/Themes/{themeId}", s.sync(s.handleGetTheme))
 	m.HandleFunc("GET /Moonfin/Admin/Themes", s.admin(s.handleAdminThemes))
+	m.HandleFunc("GET /Moonfin/Admin/Themes/{themeId}", s.admin(s.handleDownloadTheme))
 	m.HandleFunc("POST /Moonfin/Admin/Themes", s.admin(s.handleUploadTheme))
 	m.HandleFunc("DELETE /Moonfin/Admin/Themes/{themeId}", s.admin(s.handleDeleteTheme))
 }
 
 func (s *Server) loadThemes(ctx context.Context) (themeSet, error) {
-	set := themeSet{Themes: map[string]json.RawMessage{}}
+	set := themeSet{Themes: map[string][]byte{}}
 	raw, found, err := s.kv.Get(ctx, keyThemes)
 	if err != nil || !found || len(raw) == 0 {
 		return set, err
@@ -63,11 +74,26 @@ func (s *Server) loadThemes(ctx context.Context) (themeSet, error) {
 	if err != nil {
 		return set, fmt.Errorf("read %s: %w", keyThemes, err)
 	}
-	if err := json.NewDecoder(zr).Decode(&set); err != nil {
+	defer zr.Close()
+	// Older versions stripped a theme's formatting on save and kept it under
+	// "themes". Only that copy is left, so its size and checksum are reported.
+	stored := struct {
+		*themeSet
+		Legacy map[string]json.RawMessage `json:"themes"`
+	}{themeSet: &set}
+	if err := json.NewDecoder(zr).Decode(&stored); err != nil {
 		return set, fmt.Errorf("decode %s: %w", keyThemes, err)
 	}
 	if set.Themes == nil {
-		set.Themes = map[string]json.RawMessage{}
+		set.Themes = map[string][]byte{}
+	}
+	for id, raw := range stored.Legacy {
+		set.Themes[id] = raw
+	}
+	for i, e := range set.Items {
+		if raw, ok := stored.Legacy[e.ID]; ok {
+			set.Items[i].measure(raw)
+		}
 	}
 	return set, nil
 }
@@ -106,6 +132,7 @@ func sortedThemes(items []themeEntry) []themeEntry {
 // servedTheme is a theme as an app gets it. Apps that read version 2 ask with
 // schemaVersion=2, and everyone else gets the version 1 copy.
 func servedTheme(r *http.Request, t json.RawMessage) json.RawMessage {
+	t = themes.JSONBody(t)
 	if queryInt(r, "schemaVersion") >= 2 {
 		return t
 	}
@@ -135,7 +162,7 @@ func (s *Server) handleGetTheme(w http.ResponseWriter, r *http.Request) {
 		storageFailed(w, r, err)
 		return
 	}
-	id := strings.ToLower(strings.TrimSpace(r.PathValue("themeId")))
+	id := pathThemeID(r)
 	t, ok := set.Themes[id]
 	if !ok || themes.IsReserved(id) {
 		writeJSON(w, http.StatusNotFound, M{"error": "Theme not found"})
@@ -153,6 +180,23 @@ func (s *Server) handleAdminThemes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, M{"items": sortedThemes(set.Items)})
 }
 
+// handleDownloadTheme is the admin page's Download button. It finds an upload
+// under a since-reserved id too, so an admin can keep it before deleting it.
+func (s *Server) handleDownloadTheme(w http.ResponseWriter, r *http.Request) {
+	set, err := s.loadThemes(r.Context())
+	if err != nil {
+		storageFailed(w, r, err)
+		return
+	}
+	t, ok := set.Themes[pathThemeID(r)]
+	if !ok {
+		writeJSON(w, http.StatusNotFound, M{"error": "Theme not found"})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_, _ = w.Write(t)
+}
+
 func themeRejected(w http.ResponseWriter, errs ...string) {
 	writeJSON(w, http.StatusBadRequest, M{"error": "Theme validation failed.", "errors": errs})
 }
@@ -163,7 +207,6 @@ func (s *Server) handleUploadTheme(w http.ResponseWriter, r *http.Request) {
 		themeRejected(w, "The theme couldn't be read.")
 		return
 	}
-	raw = bytes.TrimSpace(raw)
 	id, name, errs, warns := themes.ValidateBytes(raw)
 	if len(errs) > 0 {
 		themeRejected(w, errs...)
@@ -183,9 +226,8 @@ func (s *Server) handleUploadTheme(w http.ResponseWriter, r *http.Request) {
 		themeRejected(w, fmt.Sprintf("Moonbase on %s keeps up to %d themes. Delete one first.", s.name, maxThemes))
 		return
 	}
-	sum := sha256.Sum256(raw)
-	entry := themeEntry{ID: id, DisplayName: name, FileName: id + ".json", SizeBytes: len(raw),
-		UploadedAtUtc: time.Now().UTC(), ChecksumSha256: hex.EncodeToString(sum[:])}
+	entry := themeEntry{ID: id, DisplayName: name, FileName: id + ".json", UploadedAtUtc: time.Now().UTC()}
+	entry.measure(raw)
 	if uid := callerOf(r).UserID; uid > 0 {
 		entry.UploadedByUserID = strconv.Itoa(uid)
 	}
@@ -194,7 +236,7 @@ func (s *Server) handleUploadTheme(w http.ResponseWriter, r *http.Request) {
 	} else {
 		set.Items[at] = entry
 	}
-	set.Themes[id] = json.RawMessage(raw)
+	set.Themes[id] = raw
 	switch err := s.saveThemes(ctx, set); {
 	case err == errThemesTooBig:
 		themeRejected(w, "The themes together are too big for Moonbase's storage on Silo, even compressed. Delete a theme or make this one smaller.")
@@ -208,7 +250,7 @@ func (s *Server) handleUploadTheme(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteTheme(w http.ResponseWriter, r *http.Request) {
-	id := strings.ToLower(strings.TrimSpace(r.PathValue("themeId")))
+	id := pathThemeID(r)
 	ctx := r.Context()
 	s.mu.Lock()
 	defer s.mu.Unlock()

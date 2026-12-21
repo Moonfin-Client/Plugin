@@ -68,7 +68,9 @@ Does this need matching changes in a client repo (Core, Smart-TV, Roku)?
 ## Testing
 Describe how this change was tested.
 
-- [ ] Built Moonbase and installed it on a server (which one:)
+Servers tested on (Jellyfin, Emby, Plex or Silo, with versions):
+
+- [ ] Built Moonbase and installed it on a server
 - [ ] Verified against a live client (which one:)
 - [ ] Manual testing completed
 - [ ] Not tested (explain why):

@@ -70,6 +70,13 @@ namespace Emby.Plugins.Moonfin.Api
             return new { success = true, seerrUserId = result.SeerrUserId, displayName = result.DisplayName, avatar = result.Avatar, permissions = result.Permissions };
         }
 
+        public async Task<object?> Post(TestSeerrRequest request)
+        {
+            var (version, error) = await SeerrConnectionTest.RunAsync(
+                PluginConfiguration.NormalizeSeerrUrl(request.Url), Request.CancellationToken).ConfigureAwait(false);
+            return new { ok = error == null, version, error };
+        }
+
         public async Task<object?> Get(GetSeerrStatusRequest request)
         {
             var config = Plugin.Instance?.Configuration;

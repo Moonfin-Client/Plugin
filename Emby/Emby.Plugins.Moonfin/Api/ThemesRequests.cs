@@ -25,6 +25,13 @@ namespace Emby.Plugins.Moonfin.Api
     [Authenticated(Roles = "Admin")]
     public class GetAdminThemesRequest : IReturn<object> { }
 
+    [Route("/Moonfin/Admin/Themes/{ThemeId}", "GET")]
+    [Authenticated(Roles = "Admin")]
+    public class DownloadThemeRequest : IReturn<object>
+    {
+        public string? ThemeId { get; set; }
+    }
+
     [Route("/Moonfin/Admin/Themes", "POST")]
     [Authenticated(Roles = "Admin")]
     public class UploadThemeRequest : IReturn<object>, IRequiresRequestStream
