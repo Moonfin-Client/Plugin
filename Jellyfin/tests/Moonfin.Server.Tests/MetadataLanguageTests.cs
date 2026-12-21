@@ -18,7 +18,8 @@ public sealed class MetadataLanguageTests
     [InlineData("zh-Hant", "zh-TW", "TW")]
     [InlineData("zh-Hans", "zh-CN", "CN")]
     [InlineData("zh-Hant-HK", "zh-HK", "HK")]
-    [InlineData("es-419", "es", null)]
+    [InlineData("es-419", "es-419", null)]
+    [InlineData("pt-076", "pt", null)]
     public void ParsesLanguageCodes(string code, string language, string? country)
     {
         var parsed = MetadataLanguage.Parse(code);
@@ -43,8 +44,51 @@ public sealed class MetadataLanguageTests
     [InlineData("en", null, false)]
     [InlineData("en", "en-US", true)]
     [InlineData("pt-BR", "pt-br", true)]
+    [InlineData("es-419", "es-419", true)]
+    [InlineData("es-419", "es", false)]
+    [InlineData("es", "es-419", false)]
     public void KnowsTheLibraryLanguage(string wanted, string? library, bool expected) =>
-        Assert.Equal(expected, MetadataLanguage.IsLibraryLanguage(wanted, library));
+        Assert.Equal(expected, MetadataLanguage.IsLibraryLanguage(wanted, library, null));
+
+    [Theory]
+    [InlineData("es-MX", "MX", true)]
+    [InlineData("es-MX", null, true)]
+    [InlineData("es-AR", "AR", true)]
+    [InlineData("es-MX", "AR", false)]
+    [InlineData("es-AR", "MX", false)]
+    public void LatinAmericanLibraryShowsItsCountrysSpanish(string wanted, string? country, bool expected) =>
+        Assert.Equal(expected, MetadataLanguage.IsLibraryLanguage(wanted, "es-419", country));
+
+    [Theory]
+    [InlineData("es-MX", "MX", true)]
+    [InlineData("es-AR", "AR", true)]
+    [InlineData("es-AR", "MX", false)]
+    [InlineData("es-ES", "ES", false)]
+    [InlineData("es", "MX", false)]
+    public void RegionalSpanishLibraryShowsLatinAmericanSpanish(string library, string? country, bool expected) =>
+        Assert.Equal(expected, MetadataLanguage.IsLibraryLanguage("es-419", library, country));
+
+    [Theory]
+    [InlineData("es-419", "TheMovieDb", "MX", "es-MX")]
+    [InlineData("es-419", "TheMovieDb", null, "es-MX")]
+    [InlineData("es-419", "TheMovieDb", "AR", "es-AR")]
+    [InlineData("es-419", "TheTVDB", "MX", "es")]
+    [InlineData("es-419", "The Open Movie Database", null, "es")]
+    [InlineData("pt-BR", "TheMovieDb", "BR", "pt-BR")]
+    [InlineData("en", "TheTVDB", null, "en")]
+    [InlineData("es-MX", "TheMovieDb", "MX", "es-MX")]
+    [InlineData("es-MX", "TheTVDB", "MX", "es")]
+    [InlineData("es-AR", "TheTVDB", "AR", "es")]
+    public void GivesEachProviderItsLanguage(string language, string provider, string? country, string expected) =>
+        Assert.Equal(expected, MetadataLanguage.ProviderLanguage(language, provider, country));
+
+    [Theory]
+    [InlineData("Episodio 5", true)]
+    [InlineData("episodio 12", true)]
+    [InlineData("Episodio 5: El regreso", false)]
+    [InlineData("El regreso", false)]
+    public void KnowsEpisodePlaceholders(string name, bool expected) =>
+        Assert.Equal(expected, MetadataLanguage.IsEpisodePlaceholder(name));
 
     [Theory]
     [InlineData("The Empress (2022)", 2022, "L'Impératrice", "The Empress")]

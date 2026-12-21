@@ -66,14 +66,15 @@ public sealed class MetadataTranslationService
     /// </summary>
     public async Task<MetadataTranslation?> GetTextAsync(BaseItem item, string language, string? country, CancellationToken cancellationToken)
     {
-        if (!Supports(item) || MetadataLanguage.IsLibraryLanguage(language, item.GetPreferredMetadataLanguage()))
+        if (!Supports(item) || MetadataLanguage.IsLibraryLanguage(language, item.GetPreferredMetadataLanguage(), item.GetPreferredMetadataCountryCode()))
         {
             return null;
         }
 
-        // The country reaches the providers, so it is part of the key. A metadata refresh changes
-        // DateLastRefreshed, which starts a new cache entry.
-        var key = $"{item.Id:N}:{language}:{country}:{item.DateLastRefreshed.Ticks}";
+        // The country reaches the providers (the library's when none is given), so it is part of
+        // the key. A metadata refresh changes DateLastRefreshed, which starts a new cache entry.
+        var effectiveCountry = string.IsNullOrEmpty(country) ? item.GetPreferredMetadataCountryCode() : country;
+        var key = $"{item.Id:N}:{language}:{effectiveCountry}:{item.DateLastRefreshed.Ticks}";
         if (_texts.TryGetValue(key, out var cached) && DateTimeOffset.UtcNow < cached.Expires)
         {
             return cached.Value;
@@ -160,15 +161,20 @@ public sealed class MetadataTranslationService
             {
                 try
                 {
-                    var result = await provider.GetMetadata(info, CancellationToken.None).ConfigureAwait(false);
-                    if (result?.HasMetadata != true || result.Item == null)
+                    var providerLanguage = MetadataLanguage.ProviderLanguage(language, provider.Name, info.MetadataCountryCode);
+                    info.MetadataLanguage = providerLanguage;
+                    var found = Fields(await provider.GetMetadata(info, CancellationToken.None).ConfigureAwait(false));
+                    // TheMovieDb's regional Spanish can hold only a placeholder title ("Episodio 5")
+                    // where plain Spanish has the real text (jellyfin/jellyfin#12666).
+                    if (found.Overview == null && MetadataLanguage.ProviderFallback(providerLanguage) is { } fallback)
                     {
-                        continue;
+                        found = await WithFallbackAsync(provider, info, fallback, found, item).ConfigureAwait(false);
+                        failed |= found.Failed;
                     }
 
-                    name ??= Clean(result.Item.Name);
-                    overview ??= Clean(result.Item.Overview);
-                    tagline ??= Clean(result.Item.Tagline);
+                    name ??= found.Name;
+                    overview ??= found.Overview;
+                    tagline ??= found.Tagline;
 
                     if (name != null && overview != null && (tagline != null || !wantsTagline))
                     {
@@ -197,6 +203,47 @@ public sealed class MetadataTranslationService
             ? null
             : new MetadataTranslation(name, overview, tagline);
         return (value, failed);
+    }
+
+    private static (string? Name, string? Overview, string? Tagline, bool Failed) Fields<TItem>(MetadataResult<TItem>? result)
+        where TItem : BaseItem
+        => result?.HasMetadata == true && result.Item != null
+            ? (Clean(result.Item.Name), Clean(result.Item.Overview), Clean(result.Item.Tagline), false)
+            : default;
+
+    private static bool KeepsRegionalTitle(string? name, BaseItem item) =>
+        name != null
+        && !string.Equals(name, item.Name, StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(name, item.OriginalTitle, StringComparison.OrdinalIgnoreCase)
+        && !MetadataLanguage.IsEpisodePlaceholder(name);
+
+    /// <summary>
+    /// Asks <paramref name="provider"/> again in <paramref name="fallback"/> when the regional answer
+    /// has no overview, and fills each field the regional answer lacks. The regional title stays
+    /// unless it is missing, untranslated (the item's own title) or a placeholder ("Episodio 5").
+    /// When the second call fails, the regional answer is kept and marked failed.
+    /// </summary>
+    private async Task<(string? Name, string? Overview, string? Tagline, bool Failed)> WithFallbackAsync<TItem, TInfo>(
+        IRemoteMetadataProvider<TItem, TInfo> provider,
+        TInfo info,
+        string fallback,
+        (string? Name, string? Overview, string? Tagline, bool Failed) regional,
+        BaseItem item)
+        where TItem : BaseItem, IHasLookupInfo<TInfo>, new()
+        where TInfo : ItemLookupInfo, new()
+    {
+        info.MetadataLanguage = fallback;
+        try
+        {
+            var plain = Fields(await provider.GetMetadata(info, CancellationToken.None).ConfigureAwait(false));
+            var name = KeepsRegionalTitle(regional.Name, item) ? regional.Name : plain.Name ?? regional.Name;
+            return (name, regional.Overview ?? plain.Overview, regional.Tagline ?? plain.Tagline, false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Metadata language: {Provider} failed in {Language}", provider.Name, fallback);
+            return regional with { Failed = true };
+        }
     }
 
     /// <summary>

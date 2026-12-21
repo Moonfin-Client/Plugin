@@ -15,9 +15,9 @@ public static partial class MetadataLanguage
     /// <summary>
     /// Splits a code like "en", "en-US" or "pt_BR" into the language Jellyfin's providers take
     /// ("en", "pt-BR": they keep the region only where it picks a different language) and a
-    /// country code. A script picks the Chinese variant ("zh-Hant" is "zh-TW"), and a numeric
-    /// region ("es-419") keeps only the language. Null for anything else, so a client can't send
-    /// free text to the providers.
+    /// country code. A script picks the Chinese variant ("zh-Hant" is "zh-TW"). Latin American
+    /// Spanish stays "es-419", a language of its own in Jellyfin; other numeric regions keep only
+    /// the language. Null for anything else, so a client can't send free text to the providers.
     /// </summary>
     public static (string Language, string? Country)? Parse(string? code)
     {
@@ -36,6 +36,11 @@ public static partial class MetadataLanguage
         var region = match.Groups["region"].Success ? match.Groups["region"].Value.ToUpperInvariant() : null;
         if (region != null && char.IsDigit(region[0]))
         {
+            if (lang == "es" && region == "419")
+            {
+                return (LatinAmericanSpanish, null);
+            }
+
             region = null;
         }
 
@@ -56,14 +61,65 @@ public static partial class MetadataLanguage
         return (dash < 0 ? code : code[..dash]).ToLowerInvariant();
     }
 
+    private const string LatinAmericanSpanish = "es-419";
+
+    /// <summary>
+    /// The code Jellyfin 10.11 sends TheMovieDb for Latin American Spanish: Argentine for an
+    /// Argentine library, Mexican otherwise.
+    /// </summary>
+    private static string TmdbLatinAmericanSpanish(string? country) =>
+        string.Equals(country, "AR", StringComparison.OrdinalIgnoreCase) ? "es-AR" : "es-MX";
+
+    /// <summary>
+    /// The language to give <paramref name="providerName"/>. Latin American Spanish goes to
+    /// TheMovieDb as a regional code, as Jellyfin 10.11 does, and to the others as "es", which
+    /// TheTVDB matches. Mexican and Argentine Spanish go to the others as "es" too.
+    /// </summary>
+    public static string ProviderLanguage(string language, string providerName, string? country)
+    {
+        if (providerName == "TheMovieDb")
+        {
+            return language == LatinAmericanSpanish ? TmdbLatinAmericanSpanish(country) : language;
+        }
+
+        return language == LatinAmericanSpanish ? "es" : ProviderFallback(language) ?? language;
+    }
+
+    /// <summary>
+    /// The plain language to ask again when a regional code given by
+    /// <see cref="ProviderLanguage"/> has no text, or null when there is none.
+    /// </summary>
+    public static string? ProviderFallback(string providerLanguage) =>
+        providerLanguage is "es-MX" or "es-AR" ? "es" : null;
+
+    /// <summary>
+    /// True for the title TheMovieDb gives an episode it has no Spanish title for ("Episodio 5").
+    /// </summary>
+    public static bool IsEpisodePlaceholder(string name) => EpisodePlaceholder().IsMatch(name);
+
+    [GeneratedRegex(@"^Episodio \d+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex EpisodePlaceholder();
+
     /// <summary>
     /// True when <paramref name="wanted"/> is the language the library already shows, so there is
     /// nothing to fetch. The library's code goes through <see cref="Parse"/> too, so "en" matches
-    /// an "en-US" library; a regional variant ("pt-BR" on a "pt" library) still gets fetched.
+    /// an "en-US" library; a regional variant ("pt-BR" on a "pt" library) still gets fetched. A
+    /// Latin American Spanish library also shows the regional code its country gives
+    /// (<paramref name="libraryCountry"/>), and the other way round: a library in that code
+    /// already shows what Latin American Spanish would fetch.
     /// </summary>
-    public static bool IsLibraryLanguage(string wanted, string? libraryLanguage) =>
-        Parse(libraryLanguage) is { } library
-        && string.Equals(wanted, library.Language, StringComparison.OrdinalIgnoreCase);
+    public static bool IsLibraryLanguage(string wanted, string? libraryLanguage, string? libraryCountry)
+    {
+        if (Parse(libraryLanguage) is not { } library)
+        {
+            return false;
+        }
+
+        var regional = TmdbLatinAmericanSpanish(libraryCountry);
+        return string.Equals(wanted, library.Language, StringComparison.OrdinalIgnoreCase)
+            || (library.Language == LatinAmericanSpanish && string.Equals(wanted, regional, StringComparison.OrdinalIgnoreCase))
+            || (wanted == LatinAmericanSpanish && string.Equals(library.Language, regional, StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>
     /// <paramref name="name"/> without a trailing " (year)" that only repeats the item's
