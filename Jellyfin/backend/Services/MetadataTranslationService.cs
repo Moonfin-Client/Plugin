@@ -175,11 +175,19 @@ public sealed class MetadataTranslationService
                     var found = Fields(await provider.GetMetadata(info, CancellationToken.None).ConfigureAwait(false), provider.Name);
                     // TheMovieDb's regional Spanish can hold only a placeholder title ("Episodio 5")
                     // where plain Spanish has the real text (jellyfin/jellyfin#12666).
-                    if (found.Overview == null && MetadataLanguage.ProviderFallback(providerLanguage) is { } fallback
-                        && !MetadataLanguage.IsLibraryLanguage(fallback, libraryLanguage, libraryCountry))
+                    if (found.Overview == null && MetadataLanguage.ProviderFallback(providerLanguage) is { } fallback)
                     {
-                        found = await WithFallbackAsync(provider, info, fallback, found, item).ConfigureAwait(false);
-                        failed |= found.Failed;
+                        if (MetadataLanguage.IsLibraryLanguage(fallback, libraryLanguage, libraryCountry))
+                        {
+                            // The library already shows plain Spanish: keep its title over an
+                            // untranslated one.
+                            found = found with { Name = KeepsRegionalTitle(found.Name, item) ? found.Name : null };
+                        }
+                        else
+                        {
+                            found = await WithFallbackAsync(provider, info, fallback, found, item).ConfigureAwait(false);
+                            failed |= found.Failed;
+                        }
                     }
 
                     name ??= found.Name;
