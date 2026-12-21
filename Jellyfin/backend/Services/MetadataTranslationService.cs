@@ -151,6 +151,8 @@ public sealed class MetadataTranslationService
         // the lookup going: most episodes have none, and asking every provider for one would
         // double their calls.
         var wantsTagline = !string.IsNullOrWhiteSpace(item.Tagline);
+        var libraryLanguage = item.GetPreferredMetadataLanguage();
+        var libraryCountry = item.GetPreferredMetadataCountryCode();
 
         await _providerSlots.WaitAsync().ConfigureAwait(false);
         try
@@ -162,11 +164,19 @@ public sealed class MetadataTranslationService
                 try
                 {
                     var providerLanguage = MetadataLanguage.ProviderLanguage(language, provider.Name, info.MetadataCountryCode);
+                    // A provider asked in the library's own language ("es-DO" sent as "es" to an
+                    // "es" library) would only replace the library's text, edits included.
+                    if (MetadataLanguage.IsLibraryLanguage(providerLanguage, libraryLanguage, libraryCountry))
+                    {
+                        continue;
+                    }
+
                     info.MetadataLanguage = providerLanguage;
-                    var found = Fields(await provider.GetMetadata(info, CancellationToken.None).ConfigureAwait(false));
+                    var found = Fields(await provider.GetMetadata(info, CancellationToken.None).ConfigureAwait(false), provider.Name);
                     // TheMovieDb's regional Spanish can hold only a placeholder title ("Episodio 5")
                     // where plain Spanish has the real text (jellyfin/jellyfin#12666).
-                    if (found.Overview == null && MetadataLanguage.ProviderFallback(providerLanguage) is { } fallback)
+                    if (found.Overview == null && MetadataLanguage.ProviderFallback(providerLanguage) is { } fallback
+                        && !MetadataLanguage.IsLibraryLanguage(fallback, libraryLanguage, libraryCountry))
                     {
                         found = await WithFallbackAsync(provider, info, fallback, found, item).ConfigureAwait(false);
                         failed |= found.Failed;
@@ -205,17 +215,18 @@ public sealed class MetadataTranslationService
         return (value, failed);
     }
 
-    private static (string? Name, string? Overview, string? Tagline, bool Failed) Fields<TItem>(MetadataResult<TItem>? result)
+    private static (string? Name, string? Overview, string? Tagline, bool Failed) Fields<TItem>(MetadataResult<TItem>? result, string providerName)
         where TItem : BaseItem
         => result?.HasMetadata == true && result.Item != null
-            ? (TitleOrNull(result.Item.Name), Clean(result.Item.Overview), Clean(result.Item.Tagline), false)
+            ? (TitleOrNull(result.Item.Name, providerName), Clean(result.Item.Overview), Clean(result.Item.Tagline), false)
             : default;
 
     /// <summary>
-    /// A placeholder ("Episodio 5") is no title: it would block a later provider's real one.
+    /// TheMovieDb's placeholder ("Episodio 5") is no title: it would block a later provider's
+    /// real one. Other providers' titles are kept: some episodes really are called that.
     /// </summary>
-    private static string? TitleOrNull(string? name) =>
-        Clean(name) is { } title && !MetadataLanguage.IsEpisodePlaceholder(title) ? title : null;
+    private static string? TitleOrNull(string? name, string providerName) =>
+        Clean(name) is { } title && !(providerName == "TheMovieDb" && MetadataLanguage.IsEpisodePlaceholder(title)) ? title : null;
 
     private static bool KeepsRegionalTitle(string? name, BaseItem item) =>
         name != null
@@ -240,7 +251,7 @@ public sealed class MetadataTranslationService
         info.MetadataLanguage = fallback;
         try
         {
-            var plain = Fields(await provider.GetMetadata(info, CancellationToken.None).ConfigureAwait(false));
+            var plain = Fields(await provider.GetMetadata(info, CancellationToken.None).ConfigureAwait(false), provider.Name);
             var name = KeepsRegionalTitle(regional.Name, item) ? regional.Name : plain.Name ?? regional.Name;
             return (name, regional.Overview ?? plain.Overview, regional.Tagline ?? plain.Tagline, false);
         }
