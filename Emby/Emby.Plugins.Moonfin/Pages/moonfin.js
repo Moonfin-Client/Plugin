@@ -3584,6 +3584,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         bindNullableRangeInput(view, '#DefaultNavbarOpacity', '%');
         setNullableRangeInput(view, '#DefaultNavbarOpacity', defaults.navbarOpacity, '%');
         setNullableBoolSelect(view, '#DefaultNavbarAlwaysExpanded', defaults.navbarAlwaysExpanded);
+        setNullableBoolSelect(view, '#DefaultKeepNavbarInLibraries', defaults.keepNavbarInLibraries);
         setSelectValue(view, '#DefaultBottomNavbarStyle', defaults.bottomNavbarStyle, 'Configured style');
         setSelectValue(view, '#DefaultTopNavbarStyle', defaults.topNavbarStyle, 'Configured style');
         setSelectValue(view, '#DefaultSidebarStyle', defaults.sidebarStyle, 'Configured style');
@@ -4054,6 +4055,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.navbarColor = view.querySelector('#DefaultNavbarColor').value || null;
         d.navbarOpacity = getNullableRangeInput(view, '#DefaultNavbarOpacity');
         d.navbarAlwaysExpanded = getNullableBoolSelect(view, '#DefaultNavbarAlwaysExpanded');
+        d.keepNavbarInLibraries = getNullableBoolSelect(view, '#DefaultKeepNavbarInLibraries');
         d.bottomNavbarStyle = view.querySelector('#DefaultBottomNavbarStyle').value || null;
         d.topNavbarStyle = view.querySelector('#DefaultTopNavbarStyle').value || null;
         d.sidebarStyle = view.querySelector('#DefaultSidebarStyle').value || null;

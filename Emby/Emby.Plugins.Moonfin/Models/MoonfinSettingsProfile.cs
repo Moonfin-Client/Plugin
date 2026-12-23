@@ -138,6 +138,7 @@ namespace Emby.Plugins.Moonfin.Models
         [JsonPropertyName("genresRowSortOrder")] public string? GenresRowSortOrder { get; set; }
         [JsonPropertyName("genresRowItemFilter")] public string? GenresRowItemFilter { get; set; }
         [JsonPropertyName("navbarAlwaysExpanded")] public bool? NavbarAlwaysExpanded { get; set; }
+        [JsonPropertyName("keepNavbarInLibraries")] public bool? KeepNavbarInLibraries { get; set; }
         [JsonPropertyName("bottomNavbarStyle")] public string? BottomNavbarStyle { get; set; }
         [JsonPropertyName("topNavbarStyle")] public string? TopNavbarStyle { get; set; }
         [JsonPropertyName("sidebarStyle")] public string? SidebarStyle { get; set; }
