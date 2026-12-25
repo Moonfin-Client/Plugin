@@ -50,6 +50,9 @@ public sealed class LeavingSoonTracker
     private readonly SemaphoreSlim _scanGate = new SemaphoreSlim(1, 1);
 
     private volatile Loaded? _loaded;
+
+    // The saved scan is there but couldn't be read, so _loaded is empty for now.
+    private volatile bool _snapshotUnread;
     private volatile ConcurrentDictionary<string, DateTime>? _keeps;
 
     // When the Keeps file was last found but couldn't be read, in ticks; 0 once it was read.
@@ -317,6 +320,17 @@ public sealed class LeavingSoonTracker
             var titles = _scan(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
 
+            // The first-seen days live in the saved scan, so one that couldn't be read gets another
+            // try before it is written over.
+            Saved();
+            if (_snapshotUnread)
+            {
+                lock (_loadGate)
+                {
+                    _loaded = LoadSnapshot();
+                }
+            }
+
             var previous = Saved().Titles;
             if (titles.Count == 0 && previous.Count > 0)
             {
@@ -342,6 +356,7 @@ public sealed class LeavingSoonTracker
             Directory.CreateDirectory(_folder);
             _files.Write(Path.Combine(_folder, SnapshotFileName), JsonSerializer.Serialize(snapshot));
             _loaded = loaded;
+            _snapshotUnread = false;
 
             // Keeps of titles that are gone mean nothing any more. An empty scan keeps them all, as
             // it is more likely a library that isn't ready. Losing them is harmless, so a write that
@@ -409,23 +424,43 @@ public sealed class LeavingSoonTracker
             loaded = _loaded;
             if (loaded == null)
             {
-                LeavingSoonSnapshot? snapshot = null;
-                try
-                {
-                    snapshot = _files.Read(Path.Combine(_folder, SnapshotFileName), text => JsonSerializer.Deserialize<LeavingSoonSnapshot>(text));
-                }
-                catch (Exception ex)
-                {
-                    _warn("the saved scan could not be read, so the row stays empty until the next scan: " + ex.Message);
-                }
-
-                loaded = new Loaded(snapshot ?? new LeavingSoonSnapshot());
+                loaded = LoadSnapshot();
                 _loaded = loaded;
             }
 
             return loaded;
         }
     }
+
+    private Loaded LoadSnapshot()
+    {
+        var path = Path.Combine(_folder, SnapshotFileName);
+        LeavingSoonSnapshot? snapshot = null;
+        string? error = null;
+        try
+        {
+            snapshot = _files.Read(path, text => JsonSerializer.Deserialize<LeavingSoonSnapshot>(text));
+            if (snapshot == null && IsThere(path))
+            {
+                error = "the file is there but can't be read";
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+
+        if (error != null)
+        {
+            _warn("the saved scan could not be read, so the row stays empty until the next scan: " + error);
+        }
+
+        _snapshotUnread = error != null;
+        return new Loaded(snapshot ?? new LeavingSoonSnapshot());
+    }
+
+    /// <summary>Tells a missing file from an unreadable one: the server's reader answers null for both.</summary>
+    private static bool IsThere(string path) => File.Exists(path) || File.Exists(path + ".bak");
 
     /// <summary>
     /// The Keeps, read from their file the first time. A file that is there but can't be read
@@ -460,15 +495,11 @@ public sealed class LeavingSoonTracker
     /// </summary>
     private ConcurrentDictionary<string, DateTime> WritableKeeps()
     {
-        var keeps = Keeps();
-        if (Interlocked.Read(ref _keepsUnreadSince) == 0)
-        {
-            return keeps;
-        }
-
+        // Under the lock, so a reload on another thread can't be seen half done: its Keeps read,
+        // but the empty ones still in use.
         lock (_loadGate)
         {
-            if (Interlocked.Read(ref _keepsUnreadSince) != 0)
+            if (_keeps == null || Interlocked.Read(ref _keepsUnreadSince) != 0)
             {
                 _keeps = LoadKeeps();
                 if (Interlocked.Read(ref _keepsUnreadSince) != 0)
@@ -490,8 +521,7 @@ public sealed class LeavingSoonTracker
         {
             saved = _files.Read(path, text => JsonSerializer.Deserialize<Dictionary<string, DateTime>>(text));
 
-            // The server's reader answers null both for a file that is missing and for one it can't read.
-            if (saved == null && (File.Exists(path) || File.Exists(path + ".bak")))
+            if (saved == null && IsThere(path))
             {
                 error = "the file is there but can't be read";
             }
