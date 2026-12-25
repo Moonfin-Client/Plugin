@@ -646,6 +646,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         { parent: 'SeerrEnabled', off: ['true'], fields: ['DefaultSeerrOffNote'] },
         { parent: 'SeerrEnabled', fields: ['CalendarAdminsOnly', 'CalendarDaysBack', 'CalendarDaysAhead', 'CalendarCacheMinutes', 'ArrInclude4kServers', 'StuckDownloadNotify', 'StuckDownloadStalledHours', 'DefaultShowCalendarButton', 'DefaultCalendarHeading', 'DefaultCalendarStyle', 'DefaultCalendarWeekStart', 'DefaultCalendarScope', 'DefaultCalendarShowEpisodes', 'DefaultCalendarShowMovies', 'DefaultCalendarLibraryPicker', 'DefaultCalendarIncludeUnmonitored', 'DefaultCalendarShowSpecials', 'DefaultCalendarShowBadges', 'DefaultCalendarColorBy', 'DefaultCalendarImageType', 'DefaultCalendarSpoilerSafe', 'DefaultCalendarSelectAction', 'DefaultCalendarRequestButton', 'DefaultCalendarReminders', 'DefaultCalendarRowSeeAll', 'DefaultShowNextAirDate'] },
         { parent: 'StuckDownloadNotify', fields: ['StuckDownloadStalledHours'] },
+        { parent: 'LeavingSoonEnabled', fields: ['LeavingSoonInactiveDays', 'LeavingSoonGraceDays', 'LeavingSoonKeepAdminsOnly', 'LeavingSoonLibraryPicker', 'LeavingSoonRequestsEnabled', 'LeavingSoonDeleteEnabled', 'LeavingSoonDeleteDryRun'] },
         { parent: 'LiveTvDetectIncompleteRecordings', fields: ['LiveTvAutoRecordCompleteShowing', 'LiveTvDeleteIncompleteCopies', 'LiveTvIncompleteThresholdPercent'] },
         { parent: 'MdblistOfficialListsEnabled', fields: ['MdblistOfficialListsMaxItems'] },
         { parent: 'SmartSearchEnabled', fields: ['SmartSearchModel', 'SmartSearchEpisodes'] },
@@ -894,11 +895,126 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         });
     }
 
-    function loadLibraryPicker(view, pickerSelector, checkboxClass, selectedIds) {
+    // The Leaving Soon deletion requests queue. root is where the page's elements are looked up.
+    function leavingSoonCall(type, path, body) {
+        return ApiClient.ajax({
+            type: type,
+            url: ApiClient.getUrl('Moonfin/LeavingSoon/' + path),
+            data: body ? JSON.stringify(body) : undefined,
+            contentType: 'application/json',
+            dataType: 'json'
+        });
+    }
+
+    // What a failed call said, from the JSON error every route answers with.
+    function leavingSoonErrorText(err) {
+        if (err && typeof err.json === 'function') {
+            return err.json().then(function (body) { return (body && body.error) || 'The request failed.'; }, function () { return 'The request failed.'; });
+        }
+        return Promise.resolve('The request failed.');
+    }
+
+    function leavingSoonLocalInput(date) {
+        function pad(n) { return (n < 10 ? '0' : '') + n; }
+        return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+    }
+
+    function leavingSoonElement(tag, text, style) {
+        var el = document.createElement(tag);
+        if (text) { el.textContent = text; }
+        if (style) { el.setAttribute('style', style); }
+        return el;
+    }
+
+    function leavingSoonButton(label, onClick, danger) {
+        var button = leavingSoonElement('button', label, 'margin:4px 8px 4px 0;padding:6px 14px;cursor:pointer;border-radius:4px;border:1px solid ' + (danger ? '#d32f2f' : 'rgba(128,128,128,0.6)') + ';background:transparent;color:' + (danger ? '#ff5252' : 'inherit') + ';');
+        button.type = 'button';
+        button.addEventListener('click', onClick);
+        return button;
+    }
+
+    function loadLeavingSoonRequests(root) {
+        var list = root.querySelector('#LeavingSoonRequestsList');
+        var message = root.querySelector('#LeavingSoonRequestsMessage');
+        var filter = root.querySelector('#LeavingSoonRequestFilter');
+        if (!list || !filter) { return Promise.resolve(); }
+        // The queue sits inside the settings form, where Enter in a date or note would save the settings.
+        list.onkeydown = function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); } };
+        message.textContent = '';
+
+        return leavingSoonCall('GET', 'Requests' + (filter.value ? '?status=' + encodeURIComponent(filter.value) : '')).then(function (data) {
+            var requests = (data && data.requests) || [];
+            list.textContent = '';
+            if (requests.length === 0) {
+                list.appendChild(leavingSoonElement('div', 'No requests here.', 'padding:8px;opacity:0.7;'));
+                return;
+            }
+            requests.forEach(function (request) { list.appendChild(renderLeavingSoonRequest(root, request)); });
+        }, function (err) {
+            return leavingSoonErrorText(err).then(function (text) { message.textContent = text; });
+        });
+    }
+
+    function renderLeavingSoonRequest(root, request) {
+        var card = leavingSoonElement('div', null, 'border:1px solid rgba(128,128,128,0.3);border-radius:6px;padding:12px;margin-bottom:10px;');
+        var title = request.itemName + (request.year ? ' (' + request.year + ')' : '') + ' - ' + request.type;
+        card.appendChild(leavingSoonElement('div', title, 'font-weight:600;'));
+        card.appendChild(leavingSoonElement('div', 'Requested by ' + request.userName + ' on ' + new Date(request.createdAt).toLocaleString() + ' - ' + request.status, 'opacity:0.8;font-size:0.9em;'));
+        card.appendChild(leavingSoonElement('div', request.reason, 'margin:6px 0;white-space:pre-wrap;word-break:break-word;'));
+
+        var message = root.querySelector('#LeavingSoonRequestsMessage');
+        function act(path, body) {
+            message.textContent = '';
+            return leavingSoonCall('POST', 'Requests/' + encodeURIComponent(request.id) + '/' + path, body || {}).then(function () {
+                return loadLeavingSoonRequests(root);
+            }, function (err) {
+                return leavingSoonErrorText(err).then(function (text) { message.textContent = text; });
+            });
+        }
+
+        if (request.status === 'pending') {
+            var graceInput = root.querySelector('#LeavingSoonGraceDays');
+            var grace = parseInt(graceInput && graceInput.value, 10) || 14;
+            var date = document.createElement('input');
+            date.type = 'datetime-local';
+            date.value = leavingSoonLocalInput(new Date(Date.now() + grace * 86400000));
+            date.setAttribute('style', 'margin-right:8px;');
+            var note = document.createElement('input');
+            note.type = 'text';
+            note.maxLength = 1000;
+            note.placeholder = 'Note for the user (optional)';
+            note.setAttribute('style', 'margin-right:8px;');
+            card.appendChild(leavingSoonElement('div', 'Delete on (your local time):', 'font-size:0.9em;margin-top:6px;'));
+            card.appendChild(date);
+            card.appendChild(leavingSoonButton('Approve', function () {
+                var when = date.value ? new Date(date.value) : null;
+                act('Approve', { deleteAt: when && !isNaN(when.getTime()) ? when.toISOString() : null });
+            }, false));
+            card.appendChild(note);
+            card.appendChild(leavingSoonButton('Reject', function () { act('Reject', { note: note.value }); }, true));
+        } else if (request.status === 'scheduled') {
+            card.appendChild(leavingSoonElement('div', 'Deletes on ' + new Date(request.deleteAt).toLocaleString(), 'margin:6px 0;'));
+            card.appendChild(leavingSoonButton('Cancel schedule', function () { act('Cancel'); }, true));
+        } else {
+            if (request.adminNote) { card.appendChild(leavingSoonElement('div', 'Note: ' + request.adminNote, 'opacity:0.8;')); }
+            if (request.result) { card.appendChild(leavingSoonElement('div', request.result, 'opacity:0.8;')); }
+            if (request.error) { card.appendChild(leavingSoonElement('div', request.error, 'color:#ff5252;')); }
+        }
+
+        if (request.status === 'scheduled' && request.result) {
+            card.appendChild(leavingSoonElement('div', request.result, 'opacity:0.8;'));
+        }
+        return card;
+    }
+
+    // collectionTypes, when given, leaves out libraries of other kinds; one already ticked stays so saving never drops it.
+    function loadLibraryPicker(view, pickerSelector, checkboxClass, selectedIds, collectionTypes) {
         var picker = startPicker(view, pickerSelector);
         if (!picker) return;
         loadLibraries().then(function (libraries) {
-            var items = withSavedLibraries(libraries, libraries, selectedIds);
+            var items = withSavedLibraries(libraries.filter(function (item) {
+                return !collectionTypes || collectionTypes.indexOf(item.CollectionType || 'mixed') !== -1;
+            }), libraries, selectedIds);
             if (items.length === 0) {
                 picker.innerHTML = '<div style="padding:8px;color:rgba(128,128,128,0.5);font-size:0.9em;">No libraries found.</div>';
                 return;
@@ -3437,6 +3553,17 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             view.querySelector('#RecommendationsProviderEnabled').checked = config.RecommendationsProviderEnabled !== false;
             view.querySelector('#StudioLogosEnabled').checked = config.StudioLogosEnabled !== false;
             view.querySelector('#StudioLogosMaxAgeDays').value = config.StudioLogosMaxAgeDays || 30;
+            view.querySelector('#LeavingSoonEnabled').checked = config.LeavingSoonEnabled === true;
+            view.querySelector('#LeavingSoonInactiveDays').value = config.LeavingSoonInactiveDays != null ? config.LeavingSoonInactiveDays : 90;
+            view.querySelector('#LeavingSoonGraceDays').value = config.LeavingSoonGraceDays != null ? config.LeavingSoonGraceDays : 14;
+            view.querySelector('#LeavingSoonKeepAdminsOnly').checked = config.LeavingSoonKeepAdminsOnly === true;
+            loadLibraryPicker(view, '#LeavingSoonLibraryPicker', 'leavingSoonLibraryCb', config.LeavingSoonLibraryIds || [], ['movies', 'tvshows', 'mixed']);
+            view.querySelector('#LeavingSoonRequestsEnabled').checked = config.LeavingSoonRequestsEnabled === true;
+            view.querySelector('#LeavingSoonDeleteEnabled').checked = config.LeavingSoonDeleteEnabled === true;
+            view.querySelector('#LeavingSoonDeleteDryRun').checked = config.LeavingSoonDeleteDryRun !== false;
+            view.querySelector('#LeavingSoonRequestFilter').onchange = function () { loadLeavingSoonRequests(view); };
+            view.querySelector('#LeavingSoonRequestsRefresh').onclick = function () { loadLeavingSoonRequests(view); };
+            loadLeavingSoonRequests(view);
             view.querySelector('#AnimeMarkersEnabled').checked = config.AnimeMarkersEnabled === true;
             view.querySelector('#AnimeMarkerRecapLookup').checked = config.AnimeMarkerRecapLookup !== false;
             view.querySelector('#AnimeAudioMarkersEnabled').checked = config.AnimeAudioMarkersEnabled === true;
@@ -3884,6 +4011,14 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         config.RecommendationsProviderEnabled = view.querySelector('#RecommendationsProviderEnabled').checked;
         config.StudioLogosEnabled = view.querySelector('#StudioLogosEnabled').checked;
         config.StudioLogosMaxAgeDays = parseInt(view.querySelector('#StudioLogosMaxAgeDays').value, 10) || 30;
+        config.LeavingSoonEnabled = view.querySelector('#LeavingSoonEnabled').checked;
+        config.LeavingSoonInactiveDays = wholeNumberIn(view.querySelector('#LeavingSoonInactiveDays').value, 1, 3650, 90);
+        config.LeavingSoonGraceDays = wholeNumberIn(view.querySelector('#LeavingSoonGraceDays').value, 1, 365, 14);
+        config.LeavingSoonKeepAdminsOnly = view.querySelector('#LeavingSoonKeepAdminsOnly').checked;
+        config.LeavingSoonRequestsEnabled = view.querySelector('#LeavingSoonRequestsEnabled').checked;
+        config.LeavingSoonDeleteEnabled = view.querySelector('#LeavingSoonDeleteEnabled').checked;
+        config.LeavingSoonDeleteDryRun = view.querySelector('#LeavingSoonDeleteDryRun').checked;
+        config.LeavingSoonLibraryIds = pickedIn(view, '#LeavingSoonLibraryPicker', saved.LeavingSoonLibraryIds);
         config.AnimeMarkersEnabled = view.querySelector('#AnimeMarkersEnabled').checked;
         config.AnimeMarkerRecapLookup = view.querySelector('#AnimeMarkerRecapLookup').checked;
         config.AnimeAudioMarkersEnabled = view.querySelector('#AnimeAudioMarkersEnabled').checked;
