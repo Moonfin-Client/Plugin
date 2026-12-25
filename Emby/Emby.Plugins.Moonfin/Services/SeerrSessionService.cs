@@ -235,9 +235,11 @@ namespace Emby.Plugins.Moonfin.Services
 
                 var isLocal = string.Equals(authType, "local", StringComparison.OrdinalIgnoreCase);
                 var authEndpoint = isLocal ? $"{seerrUrl}/api/v1/auth/local" : $"{seerrUrl}/api/v1/auth/jellyfin";
+                // Seerr saves email on a user's first sign-in and it has to be unique, so send the username
+                // like its own login page does. Without it only one new user can ever be created.
                 object authPayload = isLocal
                     ? (object)new { email = username, password = password }
-                    : new { username = username, password = password ?? string.Empty };
+                    : new { username = username, password = password ?? string.Empty, email = username };
 
                 var content = new StringContent(JsonSerializer.Serialize(authPayload), Encoding.UTF8, "application/json");
                 var csrfToken = await FetchCsrfTokenAsync(client, seerrUrl, cookieContainer).ConfigureAwait(false);
