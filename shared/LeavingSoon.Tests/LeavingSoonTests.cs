@@ -92,6 +92,27 @@ public sealed class LeavingSoonTests : IDisposable
     }
 
     [Fact]
+    public void ASavedScanThatCouldNotBeReadIsReadAgainBeforeItIsReplaced()
+    {
+        _library = new List<LeavingSoonTitle> { Unseen("a", Now.AddDays(-400)) };
+        var tracker = Tracker();
+        tracker.Refresh(CancellationToken.None);
+        var firstSeen = SavedTitles().Single().Seen;
+
+        // After a restart the scan is there on disk, but the first read of it fails.
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(Path.Combine(_folder, LeavingSoonTracker.SnapshotFileName), "unreadable");
+        _files.FailReadsOf = LeavingSoonTracker.SnapshotFileName;
+        var restarted = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => Now.AddDays(30));
+        Assert.Empty(restarted.Row(Settings(), Viewer()).Items);
+
+        _files.FailReadsOf = null;
+        _library = new List<LeavingSoonTitle> { Unseen("a", Now.AddDays(-400)) };
+        restarted.Refresh(CancellationToken.None);
+        Assert.Equal(firstSeen, SavedTitles().Single().Seen);
+    }
+
+    [Fact]
     public void ATitleThatLeftTheLibraryForgetsWhenItWasSeen()
     {
         _library = new List<LeavingSoonTitle> { Unseen("gone", Now.AddDays(-2000)), Unseen("stays", Now.AddDays(-2000)) };

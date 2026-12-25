@@ -32,6 +32,7 @@ public class LeavingSoonController : ControllerBase
     /// <summary>The Leaving Soon Home row for the calling user, soonest first. Empty when the admin hasn't turned it on.</summary>
     [HttpGet("Row")]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     public ActionResult<LeavingSoonRowResponse> GetRow()
     {
         var userId = this.GetUserIdFromClaims();
@@ -52,8 +53,9 @@ public class LeavingSoonController : ControllerBase
         }
         catch (Exception ex)
         {
+            // Not an empty row, which would take the titles an app already shows off its Home.
             _logger.LogError(ex, "Failed to build the leaving soon row for user {UserId}", userId);
-            return Ok(new LeavingSoonRowResponse());
+            return StatusCode(StatusCodes.Status500InternalServerError, new LeavingSoonRowResponse { Success = false });
         }
     }
 

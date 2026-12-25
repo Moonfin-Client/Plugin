@@ -56,8 +56,9 @@ namespace Emby.Plugins.Moonfin.Api
             }
             catch (Exception ex)
             {
+                // Not an empty row, which would take the titles an app already shows off its Home.
                 _logger.ErrorException("Failed to build the leaving soon row", ex);
-                return Json(new LeavingSoonRowResponse());
+                return Json(500, new LeavingSoonRowResponse { Success = false });
             }
         }
 
