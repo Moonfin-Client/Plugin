@@ -65,22 +65,25 @@ internal sealed class RecordingHostTestContext : IDisposable
 public class RecordingHostProxy : DispatchProxy
 {
     private Func<MethodInfo, object?[]?, object?>? _handler;
+    private bool _dispatchEvents;
 
-    public static T Create<T>(Func<MethodInfo, object?[]?, object?>? handler = null) where T : class
+    public static T Create<T>(Func<MethodInfo, object?[]?, object?>? handler = null, bool dispatchEvents = false) where T : class
     {
         var proxy = Create<T, RecordingHostProxy>();
-        ((RecordingHostProxy)(object)proxy)._handler = handler;
+        var recorder = (RecordingHostProxy)(object)proxy;
+        recorder._handler = handler;
+        recorder._dispatchEvents = dispatchEvents;
         return proxy;
     }
 
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
-        if (method!.Name.StartsWith("add_", StringComparison.Ordinal) || method.Name.StartsWith("remove_", StringComparison.Ordinal))
+        if (!_dispatchEvents && (method!.Name.StartsWith("add_", StringComparison.Ordinal) || method.Name.StartsWith("remove_", StringComparison.Ordinal)))
         {
             return null;
         }
 
-        return _handler != null ? _handler(method, args) : throw new NotSupportedException(method.Name);
+        return _handler != null ? _handler(method!, args) : throw new NotSupportedException(method!.Name);
     }
 }
 
