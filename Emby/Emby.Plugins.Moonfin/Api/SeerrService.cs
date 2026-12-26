@@ -211,6 +211,9 @@ namespace Emby.Plugins.Moonfin.Api
             var userId = (user != null && user.Id != Guid.Empty) ? user.Id : (Guid?)null;
             if (userId == null) { Request.Response.StatusCode = 401; return new { error = "User not authenticated" }; }
 
+            if (!SeerrParentalFilter.IsPlainPath(path))
+            { Request.Response.StatusCode = 400; return new { error = "Invalid Seerr path" }; }
+
             byte[]? body = null;
             string? contentType = null;
             if (bodyStream != null && (method == HttpMethod.Post || method == HttpMethod.Put))

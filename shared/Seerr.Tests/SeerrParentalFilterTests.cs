@@ -174,6 +174,32 @@ public sealed class SeerrParentalFilterTests
         Assert.Equal(judged, SeerrParentalFilter.IsJudged(method, path));
     }
 
+    [Theory]
+    [InlineData("movie/0x226")]
+    [InlineData("tv/5.5e2")]
+    [InlineData("movie/0x226/similar")]
+    [InlineData("collection/0xA")]
+    public void AnIdSeerrWouldStillReadIsJudged(string path)
+    {
+        Assert.True(SeerrParentalFilter.IsJudged("GET", path));
+    }
+
+    [Theory]
+    [InlineData("request", true)]
+    [InlineData("/discover/movies/studio/2", true)]
+    [InlineData("", true)]
+    [InlineData("request#x", false)]
+    [InlineData("movie\\550", false)]
+    [InlineData("x/../request", false)]
+    [InlineData("./request", false)]
+    [InlineData("movie//550", false)]
+    [InlineData("reques%74", false)]
+    [InlineData("request\t", false)]
+    public void APathSeerrWouldRewriteIsNotPlain(string path, bool plain)
+    {
+        Assert.Equal(plain, SeerrParentalFilter.IsPlainPath(path));
+    }
+
     [Fact]
     public async Task CreditsAndCollectionsAreFilteredInTheirOwnArrays()
     {

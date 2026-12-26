@@ -517,6 +517,11 @@ public class SeerrProxyController : ControllerBase
             return Unauthorized(new { error = "User not authenticated" });
         }
 
+        if (!SeerrParentalFilter.IsPlainPath(path))
+        {
+            return BadRequest(new { error = "Invalid Seerr path" });
+        }
+
         byte[]? body = null;
         string? contentType = null;
 

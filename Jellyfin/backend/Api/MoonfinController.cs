@@ -1248,6 +1248,7 @@ public class MoonfinController : ControllerBase
     [HttpGet("Items/{id}/Similar")]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> GetSimilarItems(
         [FromRoute] Guid id,
@@ -1270,7 +1271,16 @@ public class MoonfinController : ControllerBase
             return NotFound();
         }
 
-        var effectiveUserId = (userId.HasValue && userId.Value != Guid.Empty) ? userId : this.GetUserIdFromClaims();
+        var callerId = this.GetUserIdFromClaims();
+        var effectiveUserId = (userId.HasValue && userId.Value != Guid.Empty) ? userId : callerId;
+
+        // The user decides the parental filter and the watch state on each card, so only an
+        // admin gets to ask as somebody else.
+        if (effectiveUserId != callerId && !this.IsAdminFromClaims())
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
         var queryUser = (effectiveUserId.HasValue && effectiveUserId.Value != Guid.Empty) ? ResolveQueryUser(effectiveUserId.Value) : null;
 
         // Without a resolved user we can't tell which libraries this caller is allowed to see, so

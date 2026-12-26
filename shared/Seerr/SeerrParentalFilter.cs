@@ -25,15 +25,19 @@ public static class SeerrParentalFilter
     // Answers that carry a list of titles. Every discover page answers with results, the studio
     // and network pages included; a discover answer that is no object, like the genre sliders,
     // is left alone further down.
+    // Seerr reads an id with Number(), which takes 0x226 and 5.5e2 as well as 550, so an id here
+    // is whatever sits in the segment.
     private static readonly Regex ListPath = new Regex(
-        @"^(discover/.+|search|media|(movie|tv)/\d+/(similar|recommendations)|person/\d+/combined_credits|collection/\d+)$",
+        @"^(discover/.+|search|media|(movie|tv)/[^/]+/(similar|recommendations)|person/[^/]+/combined_credits|collection/[^/]+)$",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-    private static readonly Regex DetailsPath = new Regex(@"^(movie|tv)/(tvdb/)?\d+$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex DetailsPath = new Regex(@"^(movie|tv)/(tvdb/)?[^/]+$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     // A collection's parts are movies by contract, and Seerr does not promise the mediaType
     // field on each of them.
-    private static readonly Regex CollectionPath = new Regex(@"^collection/\d+$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex CollectionPath = new Regex(@"^collection/[^/]+$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static readonly char[] Rewritten = { '\\', '#', '%' };
 
     private static readonly string[] TitleArrays = { "results", "parts", "cast", "crew" };
 
@@ -48,6 +52,23 @@ public static class SeerrParentalFilter
         }
 
         return p.TrimEnd('/');
+    }
+
+    /// <summary>
+    /// Whether the path reaches Seerr as it reads here. The proxy pastes it into the Seerr
+    /// address, where a backslash, a fragment, an escape or a dot segment gets rewritten, so
+    /// one of those could name a limited call without looking like it.
+    /// </summary>
+    public static bool IsPlainPath(string? path)
+    {
+        var raw = path ?? string.Empty;
+        if (raw.IndexOfAny(Rewritten) >= 0 || raw.Any(char.IsControl))
+        {
+            return false;
+        }
+
+        var p = Normalize(raw);
+        return p.Length == 0 || p.Split('/').All(segment => segment.Length > 0 && segment != "." && segment != "..");
     }
 
     /// <summary>Whether a GET on this path answers with a list of titles.</summary>
