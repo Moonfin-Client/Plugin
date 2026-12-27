@@ -2,6 +2,8 @@ using System.Collections;
 using System.Reflection;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Model.Dto;
+using MediaBrowser.Model.Users;
+using MediaBrowser.Model.Dto;
 
 namespace Moonfin.Server.Helpers;
 
@@ -62,6 +64,33 @@ internal static class UserReflection
         var args = new object?[GetUserDtoMethod.GetParameters().Length];
         args[0] = user;
         return GetUserDtoMethod.Invoke(userManager, args) as UserDto;
+    }
+
+    private static readonly MethodInfo? GetUserDto = UserManagerType?
+        .GetMethods()
+        .Where(m => m.Name == "GetUserDto" && typeof(UserDto).IsAssignableFrom(m.ReturnType))
+        .OrderBy(m => m.GetParameters().Length)
+        .FirstOrDefault();
+
+    /// <summary>What the server lets the user do, or null when it can't be read.</summary>
+    public static UserPolicy? PolicyOf(IServiceProvider services, object user)
+    {
+        var userManager = UserManager(services);
+        if (userManager == null || GetUserDto == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var args = new object?[GetUserDto.GetParameters().Length];
+            args[0] = user;
+            return (GetUserDto.Invoke(userManager, args) as UserDto)?.Policy;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public static object? UserManager(IServiceProvider services) =>

@@ -160,6 +160,7 @@ public class MoonfinController : ControllerBase
             PushSupported = config?.PushEnabled ?? false,
             NotificationCenter = true,
             AvatarsSupported = true,
+            AudioOffsetSupported = true,
             DefaultSettings = _settingsService.AdminDefaultsFor(profile)
         });
     }
@@ -1983,6 +1984,12 @@ public class MoonfinPingResponse
     /// </summary>
     [JsonPropertyName("incompleteRecordingsSupported")]
     public bool? IncompleteRecordingsSupported { get; set; }
+
+    /// <summary>
+    /// Whether the plugin streams a title with its audio moved earlier or later.
+    /// </summary>
+    [JsonPropertyName("audioOffsetSupported")]
+    public bool? AudioOffsetSupported { get; set; }
 
     [JsonPropertyName("recordingOwnersSupported")]
     public bool? RecordingOwnersSupported { get; set; }

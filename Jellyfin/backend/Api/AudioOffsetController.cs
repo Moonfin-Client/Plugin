@@ -76,6 +76,7 @@ public sealed class AudioOffsetController : ControllerBase
     [Produces(MediaTypeNames.Application.Json)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<AudioOffsetStartResponse>> Start([FromBody] AudioOffsetStartRequest request, CancellationToken cancellationToken)
@@ -93,9 +94,17 @@ public sealed class AudioOffsetController : ControllerBase
 
         var user = HttpContext.RequestServices is { } services ? UserReflection.ResolveUser(services, userId.Value) : null;
         var item = _libraryManager.GetItemById(itemId);
-        if (item == null || user == null || !UserReflection.IsVisibleTo(item, user))
+        // This serves the title itself, so the user has to have its library as well as its rating
+        if (item == null || user == null || !UserReflection.IsVisibleStandaloneTo(item, user))
         {
             return NotFound(new { error = "Item not found" });
+        }
+
+        // Jellyfin's own streams check these, and this one goes around them
+        var policy = UserReflection.PolicyOf(HttpContext.RequestServices, user);
+        if (policy is not { EnableMediaPlayback: true, EnablePlaybackRemuxing: true })
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "This user may not play this title remuxed" });
         }
 
         // A title's other versions are items of their own, and a media source's id is that item's id.
@@ -105,7 +114,7 @@ public sealed class AudioOffsetController : ControllerBase
         if (Guid.TryParse(request.MediaSourceId, out var sourceId) && sourceId != item.Id)
         {
             sourceItem = _libraryManager.GetItemById(sourceId);
-            if (sourceItem == null || !UserReflection.IsVisibleTo(sourceItem, user))
+            if (sourceItem == null || !UserReflection.IsVisibleStandaloneTo(sourceItem, user))
             {
                 return NotFound(new { error = "Media source not found" });
             }
@@ -124,11 +133,23 @@ public sealed class AudioOffsetController : ControllerBase
             return UnprocessableEntity(new { error = "This video's codec can't be copied into the stream" });
         }
 
+        // An audio track in a file of its own isn't in the one read here, and another track would play in its place
+        if (request.AudioStreamIndex != null && streams.Any(s => s.Type == "Audio" && s.IsExternal && s.Index == request.AudioStreamIndex))
+        {
+            return UnprocessableEntity(new { error = "This audio track is in a file of its own" });
+        }
+
         var audio = streams.FirstOrDefault(s => s.Type == "Audio" && !s.IsExternal && (request.AudioStreamIndex == null || s.Index == request.AudioStreamIndex))
             ?? streams.FirstOrDefault(s => s.Type == "Audio" && !s.IsExternal);
         if (audio == null)
         {
             return UnprocessableEntity(new { error = "This title has no audio track in its file" });
+        }
+
+        // The playlist lists the whole title before it's made
+        if (sourceItem.RunTimeTicks is not > 0)
+        {
+            return UnprocessableEntity(new { error = "This title's length isn't known" });
         }
 
         var deviceKey = userId.Value.ToString("N") + ":" + (this.GetDeviceIdFromClaims() ?? string.Empty);
@@ -141,7 +162,9 @@ public sealed class AudioOffsetController : ControllerBase
             audio.Index,
             audio.Codec,
             audio.Channels,
+            policy.EnableAudioPlaybackTranscoding,
             startSeconds,
+            sourceItem.RunTimeTicks.Value / (double)TimeSpan.TicksPerSecond,
             AudioOffsetPlan.ClampOffset(request.OffsetMs),
             cancellationToken).ConfigureAwait(false);
         if (job == null)
@@ -164,7 +187,7 @@ public sealed class AudioOffsetController : ControllerBase
     [HttpGet("{jobId}/{file}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public ActionResult GetFile([FromRoute] string jobId, [FromRoute] string file)
+    public async Task<ActionResult> GetFile([FromRoute] string jobId, [FromRoute] string file, CancellationToken cancellationToken)
     {
         var userId = this.GetUserIdFromClaims();
         if (userId == null || !AudioOffsetPlan.IsServedFile(file))
@@ -173,19 +196,43 @@ public sealed class AudioOffsetController : ControllerBase
         }
 
         var job = _streams.Get(jobId, userId.Value);
-        var path = job == null ? null : Path.Combine(job.Directory, file);
-        if (path == null || !System.IO.File.Exists(path))
+        if (job == null)
         {
             return NotFound();
         }
 
         Response.Headers.CacheControl = "no-cache";
+        if (AudioOffsetPlan.MediaPlaylists.Contains(file))
+        {
+            return Content(AudioOffsetPlan.FullPlaylist(file, job.TotalSeconds), AudioOffsetPlan.ContentType(file));
+        }
+
+        if (AudioOffsetPlan.SegmentOf(file) is { } segment)
+        {
+            var state = await _streams.WaitForSegmentAsync(job, file, cancellationToken).ConfigureAwait(false);
+            if (state == AudioOffsetSegment.PastTheEnd)
+            {
+                return File(AudioOffsetPlan.EmptySegment(segment.Index), AudioOffsetPlan.ContentType(file));
+            }
+
+            if (state == AudioOffsetSegment.None)
+            {
+                return NotFound();
+            }
+        }
+
+        var path = Path.Combine(job.Directory, file);
+        if (!System.IO.File.Exists(path))
+        {
+            return NotFound();
+        }
+
         if (file == AudioOffsetPlan.PlaylistName)
         {
             return Content(AudioOffsetPlan.PointMasterAtShiftedAudio(System.IO.File.ReadAllText(path)), AudioOffsetPlan.ContentType(file));
         }
 
-        // ffmpeg is still writing beside these, and replaces the playlists as they grow
+        // ffmpeg is still writing beside these
         var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         return File(stream, AudioOffsetPlan.ContentType(file));
     }

@@ -19,12 +19,15 @@ public sealed class AudioOffsetStreamService : IDisposable
     // session.
     private static readonly TimeSpan IdleLimit = TimeSpan.FromHours(3);
     private static readonly TimeSpan FirstSegmentWait = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan SegmentWait = TimeSpan.FromSeconds(20);
 
     private readonly ILogger<AudioOffsetStreamService> _logger;
     private readonly IMediaEncoder _mediaEncoder;
     private readonly IConfigurationManager _config;
     private readonly ConcurrentDictionary<string, AudioOffsetJob> _jobs = new();
+    private readonly object _registering = new();
     private readonly Timer _sweep;
+    private bool _disposed;
 
     public AudioOffsetStreamService(
         ILogger<AudioOffsetStreamService> logger,
@@ -80,61 +83,134 @@ public sealed class AudioOffsetStreamService : IDisposable
         int audioStreamIndex,
         string? audioCodec,
         int? audioChannels,
+        bool mayEncodeAudio,
         double startSeconds,
+        double runtimeSeconds,
         int offsetMs,
         CancellationToken cancellationToken)
     {
-        foreach (var old in _jobs.Values.Where(j => j.DeviceKey == deviceKey).ToList())
-        {
-            Stop(old.Id);
-        }
-
-        var videoStart = await FindKeyframeAsync(inputPath, videoStreamIndex, startSeconds, cancellationToken).ConfigureAwait(false);
         var id = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
         var dir = Path.Combine(Root, id);
-        Directory.CreateDirectory(dir);
+        var job = new AudioOffsetJob(id, userId, deviceKey, dir);
 
-        // The picture and the shifted sound are made apart, since one ffmpeg reading the file twice
-        // started the second input's audio seconds late
-        var job = new AudioOffsetJob(id, userId, deviceKey, dir, videoStart);
-        var started =
-            StartFfmpeg(job, AudioOffsetPlan.VideoArguments(inputPath, videoStreamIndex, audioStreamIndex, audioCodec, audioChannels, videoStart, dir))
-            && StartFfmpeg(job, AudioOffsetPlan.AudioArguments(inputPath, audioStreamIndex, audioCodec, audioChannels, videoStart, offsetMs, dir));
-        if (!started)
+        // Listed before anything runs, so whatever stops it from here on (a newer start from the same
+        // device, a stop, the server closing) finds it, and the newest start is the one that's kept
+        if (!Register(job))
         {
-            job.Kill();
-            TryDelete(dir);
-            return (null, "ffmpeg did not start");
+            return (null, "The server is shutting down");
         }
 
-        _jobs[id] = job;
-        _logger.LogInformation(
-            "Audio offset {Offset} ms for {Device}: remuxing {Path} from {Start:0.###}s",
-            offsetMs,
-            deviceKey,
-            inputPath,
-            videoStart);
-
-        var waited = Stopwatch.StartNew();
-        while (waited.Elapsed < FirstSegmentWait)
+        var ready = false;
+        try
         {
-            if (await ReadyAsync(dir, cancellationToken).ConfigureAwait(false))
+            var first = await FindFirstFrameAsync(job, inputPath, videoStreamIndex, startSeconds, cancellationToken).ConfigureAwait(false);
+            if (first is not { } cut)
+            {
+                return (null, job.IsKilled ? "Replaced by a newer stream" : "Couldn't tell where the picture would start");
+            }
+
+            if (!mayEncodeAudio && AudioOffsetPlan.EncodesAudio(audioCodec, cut.Start, offsetMs))
+            {
+                return (null, "This user may not have audio converted");
+            }
+
+            job.StartSeconds = cut.Start;
+            job.TotalSeconds = runtimeSeconds - cut.Start;
+            if (job.TotalSeconds <= 0)
+            {
+                return (null, "The start is past the end of the title");
+            }
+
+            Directory.CreateDirectory(dir);
+
+            // The picture and the shifted sound are made apart, since one ffmpeg reading the file twice
+            // started the second input's audio seconds late
+            var started =
+                StartFfmpeg(job, AudioOffsetPlan.VideoArguments(inputPath, videoStreamIndex, audioStreamIndex, audioCodec, audioChannels, cut.Seek, cut.Start, offsetMs, dir))
+                && StartFfmpeg(job, AudioOffsetPlan.AudioArguments(inputPath, audioStreamIndex, audioCodec, audioChannels, cut.Start, offsetMs, dir));
+            if (!started)
+            {
+                return (null, job.IsKilled ? "Replaced by a newer stream" : "ffmpeg did not start");
+            }
+
+            _logger.LogInformation(
+                "Audio offset {Offset} ms for {Device}: remuxing {Path} from {Start:0.###}s",
+                offsetMs,
+                deviceKey,
+                inputPath,
+                cut.Start);
+
+            var waited = Stopwatch.StartNew();
+            while (waited.Elapsed < FirstSegmentWait && !job.IsKilled)
+            {
+                // A remux that failed can still leave a playlist behind, with next to nothing in it
+                if (job.AnyFailed)
+                {
+                    break;
+                }
+
+                // Read before the files are, so a remux that finishes in between still counts as ready
+                var over = job.AllExited;
+                if (await ReadyAsync(dir, cancellationToken).ConfigureAwait(false))
+                {
+                    ready = !job.IsKilled;
+                    break;
+                }
+
+                if (over)
+                {
+                    break;
+                }
+
+                await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (ready)
             {
                 return (job, null);
             }
 
-            if (job.AnyFailed)
+            if (job.IsKilled)
             {
-                break;
+                return (null, "Replaced by a newer stream");
             }
 
-            await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+            _logger.LogWarning("Audio offset remux of {Path} made nothing to play: {Error}", inputPath, job.ErrorText());
+            return (null, "The remux made nothing to play");
+        }
+        finally
+        {
+            // Nobody has the id of a stream that didn't start, a canceled request's included
+            if (!ready)
+            {
+                Stop(id);
+                job.Kill();
+                TryDelete(dir);
+            }
+        }
+    }
+
+    // One stream per device: the device's older ones stop as the new one is listed
+    private bool Register(AudioOffsetJob job)
+    {
+        List<AudioOffsetJob> replaced;
+        lock (_registering)
+        {
+            if (_disposed)
+            {
+                return false;
+            }
+
+            replaced = _jobs.Values.Where(j => j.DeviceKey == job.DeviceKey).ToList();
+            _jobs[job.Id] = job;
         }
 
-        var error = job.ErrorText();
-        _logger.LogWarning("Audio offset remux of {Path} made nothing to play: {Error}", inputPath, error);
-        Stop(id);
-        return (null, string.IsNullOrEmpty(error) ? "The remux made no segments in time" : error);
+        foreach (var old in replaced)
+        {
+            Stop(old.Id);
+        }
+
+        return true;
     }
 
     private bool StartFfmpeg(AudioOffsetJob job, List<string> arguments)
@@ -151,17 +227,31 @@ public sealed class AudioOffsetStreamService : IDisposable
             psi.ArgumentList.Add(arg);
         }
 
-        var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        var process = new Process { StartInfo = psi };
         process.ErrorDataReceived += (_, e) => job.AddError(e.Data);
-        if (!process.Start())
+        return Launch(job, process, process.BeginErrorReadLine);
+    }
+
+    // Starts a process as one of the job's. A job stopped in the meantime takes no more, and the process
+    // goes with it
+    private static bool Launch(AudioOffsetJob job, Process process, Action started)
+    {
+        try
+        {
+            if (!process.Start())
+            {
+                process.Dispose();
+                return false;
+            }
+        }
+        catch
         {
             process.Dispose();
-            return false;
+            throw;
         }
 
-        process.BeginErrorReadLine();
-        job.Add(process);
-        return true;
+        started();
+        return job.Add(process);
     }
 
     public bool Stop(string jobId)
@@ -178,6 +268,11 @@ public sealed class AudioOffsetStreamService : IDisposable
 
     public void Dispose()
     {
+        lock (_registering)
+        {
+            _disposed = true;
+        }
+
         _sweep.Dispose();
         foreach (var id in _jobs.Keys.ToList())
         {
@@ -185,44 +280,79 @@ public sealed class AudioOffsetStreamService : IDisposable
         }
     }
 
-    private async Task<double> FindKeyframeAsync(string inputPath, int videoStreamIndex, double target, CancellationToken cancellationToken)
+    /// <summary>
+    /// Where to seek so the copied picture starts at or before <paramref name="target"/>, and where in the
+    /// title that puts its first frame. Null when neither could be told, since a guess would put the sound,
+    /// the subtitles and the client's clock out by as much as it's wrong.
+    /// </summary>
+    private async Task<(double Seek, double Start)?> FindFirstFrameAsync(AudioOffsetJob job, string inputPath, int videoStreamIndex, double target, CancellationToken cancellationToken)
     {
         if (target <= 0)
         {
-            return 0;
+            return (0, 0);
         }
 
-        var psi = new ProcessStartInfo(_mediaEncoder.ProbePath)
+        foreach (var seek in AudioOffsetPlan.SeekTries(target))
+        {
+            if (seek <= 0)
+            {
+                return (0, 0);
+            }
+
+            var start = await ReadFirstFrameAsync(job, AudioOffsetPlan.FirstFrameArguments(inputPath, videoStreamIndex, seek), cancellationToken).ConfigureAwait(false);
+            if (job.IsKilled)
+            {
+                return null;
+            }
+
+            if (start <= target + 0.05)
+            {
+                return (seek, start.Value);
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<double?> ReadFirstFrameAsync(AudioOffsetJob job, List<string> arguments, CancellationToken cancellationToken)
+    {
+        var psi = new ProcessStartInfo(_mediaEncoder.EncoderPath)
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
-        foreach (var arg in AudioOffsetPlan.KeyframeProbeArguments(inputPath, videoStreamIndex, target))
+        foreach (var arg in arguments)
         {
             psi.ArgumentList.Add(arg);
         }
 
+        // One of the job's processes, so it ends with the job when the request is canceled or replaced
+        var process = new Process { StartInfo = psi };
+        process.ErrorDataReceived += (_, _) => { };
+        Task<string>? output = null;
+        if (!Launch(job, process, () =>
+        {
+            process.BeginErrorReadLine();
+            output = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        }))
+        {
+            return null;
+        }
+
         try
         {
-            using var probe = Process.Start(psi);
-            if (probe == null)
-            {
-                return target;
-            }
-
-            var output = await probe.StandardOutput.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-            await probe.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            var keyframes = AudioOffsetPlan.ParseKeyframes(output);
-            return keyframes.Count == 0 ? target : AudioOffsetPlan.ChooseKeyframe(keyframes, target);
+            return AudioOffsetPlan.ParseFirstFrame(await output!.ConfigureAwait(false));
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (job.IsKilled && ex is not OperationCanceledException)
         {
-            // Without keyframe times the cut lands on whichever one ffmpeg finds, which only costs
-            // the client a slightly wrong clock.
-            _logger.LogWarning(ex, "Could not read keyframes of {Path}", inputPath);
-            return target;
+            // Stopped while it was being read
+            return null;
+        }
+        finally
+        {
+            job.Finish(process);
         }
     }
 
@@ -264,10 +394,48 @@ public sealed class AudioOffsetStreamService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Waits until a listed segment is whole and answers what to do with it. The playlist lists the whole
+    /// stream from the start, so a player can ask for one that's still being made.
+    /// </summary>
+    public async Task<AudioOffsetSegment> WaitForSegmentAsync(AudioOffsetJob job, string name, CancellationToken cancellationToken)
+    {
+        if (AudioOffsetPlan.SegmentOf(name) is not { } segment || segment.Index >= AudioOffsetPlan.SegmentCount(job.TotalSeconds))
+        {
+            return AudioOffsetSegment.None;
+        }
+
+        var waited = Stopwatch.StartNew();
+        while (!job.IsKilled)
+        {
+            // ffmpeg lists a segment once it's written, and closes its list when it's done
+            var made = await ReadShared(Path.Combine(job.Directory, segment.Playlist), cancellationToken).ConfigureAwait(false);
+            if (made.Contains(name, StringComparison.Ordinal))
+            {
+                return AudioOffsetSegment.Made;
+            }
+
+            if (job.AnyFailed || waited.Elapsed > SegmentWait)
+            {
+                return AudioOffsetSegment.None;
+            }
+
+            if (made.Contains("#EXT-X-ENDLIST", StringComparison.Ordinal))
+            {
+                return AudioOffsetPlan.MayBeMissing(segment.Index, job.TotalSeconds) ? AudioOffsetSegment.PastTheEnd : AudioOffsetSegment.None;
+            }
+
+            await Task.Delay(200, cancellationToken).ConfigureAwait(false);
+        }
+
+        return AudioOffsetSegment.None;
+    }
+
     // The master playlist exists, and the video and the audio each have a segment to play
     private static async Task<bool> ReadyAsync(string dir, CancellationToken cancellationToken)
     {
-        if (!File.Exists(Path.Combine(dir, AudioOffsetPlan.PlaylistName)))
+        var master = Path.Combine(dir, AudioOffsetPlan.PlaylistName);
+        if (!File.Exists(master) || !AudioOffsetPlan.ListsVideo(await ReadShared(master, cancellationToken).ConfigureAwait(false)))
         {
             return false;
         }
@@ -299,19 +467,26 @@ public sealed class AudioOffsetStreamService : IDisposable
     }
 }
 
+public enum AudioOffsetSegment
+{
+    None,
+    Made,
+    PastTheEnd,
+}
+
 public sealed class AudioOffsetJob
 {
     private readonly List<Process> _processes = new();
     private readonly Queue<string> _errors = new();
+    private bool _killed;
     private long _lastTouch = Environment.TickCount64;
 
-    public AudioOffsetJob(string id, Guid userId, string deviceKey, string directory, double startSeconds)
+    public AudioOffsetJob(string id, Guid userId, string deviceKey, string directory)
     {
         Id = id;
         UserId = userId;
         DeviceKey = deviceKey;
         Directory = directory;
-        StartSeconds = startSeconds;
     }
 
     public string Id { get; }
@@ -323,7 +498,10 @@ public sealed class AudioOffsetJob
     public string Directory { get; }
 
     /// <summary>Where in the title the stream's first frame is, in seconds from the start of the file.</summary>
-    public double StartSeconds { get; }
+    public double StartSeconds { get; set; }
+
+    /// <summary>How long the stream is, from its first frame to the end of the title.</summary>
+    public double TotalSeconds { get; set; }
 
     /// <summary>True when one of the job's ffmpeg runs gave up, so the stream can't be played.</summary>
     public bool AnyFailed
@@ -337,12 +515,58 @@ public sealed class AudioOffsetJob
         }
     }
 
-    public void Add(Process process)
+    /// <summary>True when every ffmpeg run is over, so nothing more will be made.</summary>
+    public bool AllExited
+    {
+        get
+        {
+            lock (_processes)
+            {
+                return _processes.Count > 0 && _processes.All(p => p.HasExited);
+            }
+        }
+    }
+
+    /// <summary>True once the job was stopped, by its client, a newer stream or the server.</summary>
+    public bool IsKilled
+    {
+        get
+        {
+            lock (_processes)
+            {
+                return _killed;
+            }
+        }
+    }
+
+    /// <summary>Takes on a running process, or ends it and answers false when the job was already stopped.</summary>
+    public bool Add(Process process)
     {
         lock (_processes)
         {
-            _processes.Add(process);
+            if (!_killed)
+            {
+                _processes.Add(process);
+                return true;
+            }
         }
+
+        End(process);
+        return false;
+    }
+
+    /// <summary>Lets go of a process the job is done with, ending it if it still runs.</summary>
+    public void Finish(Process process)
+    {
+        lock (_processes)
+        {
+            if (!_processes.Remove(process))
+            {
+                return;
+            }
+        }
+
+        End(process);
     }
 
     public TimeSpan IdleFor => TimeSpan.FromMilliseconds(Environment.TickCount64 - Interlocked.Read(ref _lastTouch));
@@ -379,28 +603,34 @@ public sealed class AudioOffsetJob
         List<Process> processes;
         lock (_processes)
         {
+            _killed = true;
             processes = _processes.ToList();
             _processes.Clear();
         }
 
         foreach (var process in processes)
         {
-            try
+            End(process);
+        }
+    }
+
+    private static void End(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
             {
-                if (!process.HasExited)
-                {
-                    process.Kill(entireProcessTree: true);
-                    process.WaitForExit(5000);
-                }
+                process.Kill(entireProcessTree: true);
+                process.WaitForExit(5000);
             }
-            catch (InvalidOperationException)
-            {
-                // Already gone
-            }
-            finally
-            {
-                process.Dispose();
-            }
+        }
+        catch (InvalidOperationException)
+        {
+            // Already gone
+        }
+        finally
+        {
+            process.Dispose();
         }
     }
 }
