@@ -5970,6 +5970,15 @@
                                 </select>
                             </div>
                             <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultOnEpisodeCompletion">On Episode Completion</label>
+                                <select id="DefaultOnEpisodeCompletion" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="episodeDetails">Episode Details</option>
+                                    <option value="nextEpisode">Next Episode</option>
+                                </select>
+                                <div class="fieldDescription">Choose whether to return to the current episode's details page or navigate to the next episode when playback finishes (applies when Autoplay Next Episode is off).</div>
+                            </div>
+                            <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultNextUpTimeout">Next Up Timeout</label>
                                 <select id="DefaultNextUpTimeout" is="emby-select">
                                     <option value="">Not set (user decides)</option>

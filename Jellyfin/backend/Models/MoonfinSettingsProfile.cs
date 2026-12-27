@@ -867,6 +867,9 @@ public class MoonfinSettingsProfile
     [JsonPropertyName("autoplayNextEpisode")]
     public bool? AutoplayNextEpisode { get; set; }
 
+    [JsonPropertyName("onEpisodeCompletion")]
+    public string? OnEpisodeCompletion { get; set; }
+
     [JsonPropertyName("nextUpBehavior")]
     public string? NextUpBehavior { get; set; }
 

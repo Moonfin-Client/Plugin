@@ -208,7 +208,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
             'playerZoomMode', 'maxBitrate', 'maxVideoResolution', 'playbackTimeAboveLeft', 'playbackTimeAboveCenter',
             'playbackTimeAboveRight', 'playbackTimeBelowLeft', 'playbackTimeBelowCenter', 'playbackTimeBelowRight',
             'musicPlaybackTimeDisplay', 'subtitlesFont', 'subtitlesTextColor', 'subtitleTextStrokeColor',
-            'subtitlesBackgroundColor', 'nextUpBehavior', 'defaultDownloadQuality'
+            'subtitlesBackgroundColor', 'onEpisodeCompletion', 'nextUpBehavior', 'defaultDownloadQuality'
         ],
         bool: [
             'screensaverEnabled', 'screensaverDuringAudio', 'screensaverRequireRating', 'playlistsGroupByType',
