@@ -44,9 +44,6 @@ public sealed class LeavingSoonTracker
     private readonly SemaphoreSlim _scanGate = new SemaphoreSlim(1, 1);
 
     private volatile Loaded? _loaded;
-
-    // The saved scan is there but couldn't be read, so _loaded is empty for now.
-    private volatile bool _snapshotUnread;
     private volatile ConcurrentDictionary<string, DateTime>? _keeps;
 
     // When the Keeps file was last found but couldn't be read, in ticks; 0 once it was read.
@@ -84,7 +81,7 @@ public sealed class LeavingSoonTracker
         // already shows off its Home.
         var openable = Openable(viewer) ?? throw new IOException("the user's libraries can't be read");
         var loaded = Saved();
-        if (_snapshotUnread)
+        if (loaded.Unread)
         {
             throw new IOException("the saved scan can't be read");
         }
@@ -246,8 +243,7 @@ public sealed class LeavingSoonTracker
 
             // The first-seen days live in the saved scan, so one that couldn't be read gets another
             // try before it is written over.
-            Saved();
-            if (_snapshotUnread)
+            if (Saved().Unread)
             {
                 lock (_loadGate)
                 {
@@ -280,7 +276,6 @@ public sealed class LeavingSoonTracker
             Directory.CreateDirectory(_folder);
             _files.Write(Path.Combine(_folder, SnapshotFileName), JsonSerializer.Serialize(snapshot));
             _loaded = loaded;
-            _snapshotUnread = false;
 
             // Keeps of titles that are gone mean nothing any more. An empty scan keeps them all, as
             // it is more likely a library that isn't ready. Losing them is harmless, so a write that
@@ -373,8 +368,7 @@ public sealed class LeavingSoonTracker
             _warn("the saved scan could not be read, so the row can't be shown until the next scan: " + error);
         }
 
-        _snapshotUnread = error != null;
-        return new Loaded(snapshot ?? new LeavingSoonSnapshot());
+        return new Loaded(snapshot ?? new LeavingSoonSnapshot(), unread: error != null);
     }
 
     /// <summary>Tells a missing file from an unreadable one: the server's reader answers null for both.</summary>
@@ -519,8 +513,9 @@ public sealed class LeavingSoonTracker
     /// <summary>A scan with its titles by key, swapped whole so readers never see half of one.</summary>
     private sealed class Loaded
     {
-        public Loaded(LeavingSoonSnapshot snapshot)
+        public Loaded(LeavingSoonSnapshot snapshot, bool unread = false)
         {
+            Unread = unread;
             Titles = new Dictionary<string, LeavingSoonTitle>(StringComparer.Ordinal);
             foreach (var title in snapshot.Titles ?? new List<LeavingSoonTitle>())
             {
@@ -532,5 +527,8 @@ public sealed class LeavingSoonTracker
         }
 
         public Dictionary<string, LeavingSoonTitle> Titles { get; }
+
+        /// <summary>The saved scan is there but couldn't be read, so this one is empty for now.</summary>
+        public bool Unread { get; }
     }
 }
