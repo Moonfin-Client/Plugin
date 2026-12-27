@@ -104,12 +104,13 @@ public sealed class LeavingSoonTests : IDisposable
         File.WriteAllText(Path.Combine(_folder, LeavingSoonTracker.SnapshotFileName), "unreadable");
         _files.FailReadsOf = LeavingSoonTracker.SnapshotFileName;
         var restarted = new LeavingSoonTracker(_folder, _files, Scan, _warnings.Add, () => Now.AddDays(30));
-        Assert.Empty(restarted.Row(Settings(), Viewer()).Items);
+        Assert.Throws<IOException>(() => restarted.Row(Settings(), Viewer()));
 
         _files.FailReadsOf = null;
         _library = new List<LeavingSoonTitle> { Unseen("a", Now.AddDays(-400)) };
         restarted.Refresh(CancellationToken.None);
         Assert.Equal(firstSeen, SavedTitles().Single().Seen);
+        restarted.Row(Settings(), Viewer());
     }
 
     [Fact]
@@ -534,7 +535,7 @@ public sealed class LeavingSoonTests : IDisposable
     }
 
     [Fact]
-    public void AViewerWhoseLibrariesCannotBeReadSeesAndKeepsNothing()
+    public void AViewerWhoseLibrariesCannotBeReadGetsNoRowAndKeepsNothing()
     {
         _library = new List<LeavingSoonTitle> { Title("a", added: Now.AddDays(-100)) };
         var tracker = Tracker();
@@ -546,7 +547,7 @@ public sealed class LeavingSoonTests : IDisposable
             new LeavingSoonViewer(true, keys => Visible(keys), () => throw new InvalidOperationException("libraries")),
         })
         {
-            Assert.Empty(tracker.Row(Settings(), viewer).Items);
+            Assert.Throws<IOException>(() => tracker.Row(Settings(), viewer));
             Assert.False(tracker.Item(Settings(), viewer, "a").Leaving);
             Assert.Equal((404, "Item not found"), Refusal(tracker.Keep(Settings(), viewer, "a")));
         }
