@@ -56,9 +56,11 @@ public sealed class RommAccounts
 {
     // Leaves out me.write, which would let a stored token change the user's RomM password. The
     // cost is that the plugin can't revoke its own token, so unlinking only forgets it.
+    // Collections carry the user's RomM favorites, so reading and editing them are requested too.
     private static readonly string[] Scopes =
     {
         "roms.read", "platforms.read", "firmware.read", "assets.read", "assets.write", "me.read",
+        "collections.read", "collections.write",
     };
 
     private readonly Func<RommSettings?> _settings;
@@ -76,6 +78,14 @@ public sealed class RommAccounts
 
     /// <summary>The user's token for the RomM server configured now, or null.</summary>
     public string? TokenFor(Guid userId) => LinkedAccount(userId, _settings())?.Token;
+
+    /// <summary>
+    /// The user's link for the RomM server configured now, as one pair: the server it was made on
+    /// and its token. A caller that reads them together can't send one server's token to another
+    /// when the admin changes servers mid-request.
+    /// </summary>
+    public (string BaseUrl, string Token)? LinkFor(Guid userId) =>
+        LinkedAccount(userId, _settings()) is { } account ? (account.BaseUrl, account.Token) : null;
 
     /// <summary>The user's link, after asking RomM whether a pending one was approved.</summary>
     public async Task<RommAccountStatus> StatusAsync(Guid userId, CancellationToken cancellationToken)

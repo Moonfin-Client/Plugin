@@ -31,6 +31,14 @@ namespace Emby.Plugins.Moonfin.Api
         public int? Limit { get; set; }
     }
 
+    [Route("/Moonfin/Games/{LibraryId}/Favorites", "GET")]
+    [Authenticated]
+    public class GetFavoriteGamesRequest : IReturn<object>
+    {
+        public string LibraryId { get; set; } = string.Empty;
+        public int? Limit { get; set; }
+    }
+
     [Route("/Moonfin/Games/{LibraryId}/Games/{GameId}", "GET")]
     [Authenticated]
     public class GetGameDetailRequest : IReturn<object>
@@ -218,6 +226,15 @@ namespace Emby.Plugins.Moonfin.Api
     [Route("/Moonfin/Games/{LibraryId}/Games/{GameId}/Core", "PUT")]
     [Authenticated]
     public class PutGameCoreRequest : IReturn<object>, IRequiresRequestStream
+    {
+        public string LibraryId { get; set; } = string.Empty;
+        public string GameId { get; set; } = string.Empty;
+        public System.IO.Stream RequestStream { get; set; } = null!;
+    }
+
+    [Route("/Moonfin/Games/{LibraryId}/Games/{GameId}/Favorite", "PUT")]
+    [Authenticated]
+    public class PutGameFavoriteRequest : IReturn<object>, IRequiresRequestStream
     {
         public string LibraryId { get; set; } = string.Empty;
         public string GameId { get; set; } = string.Empty;

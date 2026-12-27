@@ -271,6 +271,31 @@ public static class RommParser
             ? assets.EnumerateArray().Select(ParseAsset).OfType<RommAsset>().ToList()
             : new List<RommAsset>();
 
+    /// <summary>
+    /// The ids in a listing's <c>rom_id_index</c>, in RomM's order, or null when the server didn't
+    /// send one (an older RomM that only pages the full listing).
+    /// </summary>
+    public static List<int>? ParseRomIdIndex(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("rom_id_index", out var index) ||
+            index.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var ids = new List<int>();
+        foreach (var item in index.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.Number && item.TryGetInt32(out var id))
+            {
+                ids.Add(id);
+            }
+        }
+
+        return ids;
+    }
+
     /// <summary>A save or state, or null without an id or a readable update time.</summary>
     public static RommAsset? ParseAsset(JsonElement asset)
     {
@@ -289,6 +314,39 @@ public static class RommParser
             UpdatedUtc = updatedUtc,
         };
     }
+
+    /// <summary>The collections RomM lists for the caller, favorites included.</summary>
+    public static List<RommCollection> ParseCollections(JsonElement root) =>
+        root.ValueKind == JsonValueKind.Array
+            ? root.EnumerateArray().Select(ParseCollection).OfType<RommCollection>().ToList()
+            : new List<RommCollection>();
+
+    public static RommCollection? ParseCollection(JsonElement value)
+    {
+        var id = Int(value, "id");
+        if (id == null)
+        {
+            return null;
+        }
+
+        return new RommCollection
+        {
+            Id = id.Value,
+            Name = Text(value, "name") ?? string.Empty,
+            IsFavorite = Bool(value, "is_favorite"),
+            RomIds = value.ValueKind == JsonValueKind.Object &&
+                value.TryGetProperty("rom_ids", out var romIds) &&
+                romIds.ValueKind == JsonValueKind.Array
+                    ? IntValues(romIds)
+                    : new List<int>(),
+        };
+    }
+
+    private static List<int> IntValues(JsonElement values) =>
+        values.EnumerateArray()
+            .Where(value => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _))
+            .Select(value => value.GetInt32())
+            .ToList();
 
     private static int? MostPlayers(string? playerCount)
     {

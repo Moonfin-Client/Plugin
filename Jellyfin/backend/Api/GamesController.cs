@@ -368,6 +368,81 @@ public class GamesController : ControllerBase
         return Ok(games);
     }
 
+    /// <summary>A library's games the current user favorited in RomM, for the home screen.</summary>
+    [HttpGet("{libraryId}/Favorites")]
+    [Authorize]
+    [Produces(MediaTypeNames.Application.Json)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IEnumerable<RecentGame>>> GetFavoriteGames(
+        [FromRoute] string libraryId,
+        [FromQuery] int? limit,
+        CancellationToken cancellationToken)
+    {
+        if (!GamesEnabled())
+        {
+            return Ok(Array.Empty<RecentGame>());
+        }
+
+        var games = await _gamesService
+            .GetFavoriteGamesAsync(libraryId, this.GetUserIdFromClaims(), Math.Clamp(limit ?? 20, 1, 100), cancellationToken)
+            .ConfigureAwait(false);
+        var artwork = await _artwork
+            .GetSystemArtworkBatchAsync(libraryId, games.Select(game => game.System).Distinct(StringComparer.Ordinal), cancellationToken)
+            .ConfigureAwait(false);
+        GameArtworkApi.AttachBoxart(libraryId, games, artwork);
+        return Ok(games);
+    }
+
+    /// <summary>Sets or clears the current user's RomM favorite for a game.</summary>
+    [HttpPut("{libraryId}/Games/{gameId}/Favorite")]
+    [Authorize]
+    [Consumes(MediaTypeNames.Application.Json)]
+    [Produces(MediaTypeNames.Application.Json)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<object>> PutFavorite(
+        [FromRoute] string libraryId,
+        [FromRoute] string gameId,
+        [FromBody] GameFavoriteRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!GamesEnabled())
+        {
+            return NotFound();
+        }
+
+        var userId = this.GetUserIdFromClaims();
+        if (userId == null)
+        {
+            return Unauthorized();
+        }
+
+        // A body without the field is a broken request, not a request to clear the favorite.
+        if (request?.Favorite is not { } wanted)
+        {
+            return BadRequest(new { error = "The body needs a favorite of true or false." });
+        }
+
+        try
+        {
+            var favorite = await _gamesService
+                .SetFavoriteAsync(libraryId, gameId, userId, wanted, cancellationToken)
+                .ConfigureAwait(false);
+            return Ok(new { favorite });
+        }
+        catch (RommFavoriteException e)
+        {
+            return StatusCode(e.StatusCode, new { error = e.Error });
+        }
+        catch (ArgumentException)
+        {
+            return BadRequest(new { error = "Favorites are only available for RomM games." });
+        }
+    }
+
     /// <summary>Resolves a single game's full detail (ROM, core, BIOS files).</summary>
     [HttpGet("{libraryId}/Games/{gameId}")]
     [Authorize]
@@ -1144,4 +1219,10 @@ public sealed class GameCoreOverrideRequest
 public sealed class GameBackendOverrideRequest
 {
     public string? Backend { get; set; }
+}
+
+/// <summary>Request body for setting or clearing a user's RomM favorite.</summary>
+public sealed class GameFavoriteRequest
+{
+    public bool? Favorite { get; set; }
 }
