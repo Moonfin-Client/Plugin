@@ -146,6 +146,7 @@ namespace Emby.Plugins.Moonfin.Models
         [JsonPropertyName("detailScreenStyle")] public string? DetailScreenStyle { get; set; }
         [JsonPropertyName("detailOriginalTitleMode")] public string? DetailOriginalTitleMode { get; set; }
         [JsonPropertyName("libraryOriginalTitleMode")] public string? LibraryOriginalTitleMode { get; set; }
+        [JsonPropertyName("metadataLanguage")] public string? MetadataLanguage { get; set; }
         [JsonPropertyName("libraryStyle")] public string? LibraryStyle { get; set; }
         [JsonPropertyName("bookLibraryStyle")] public string? BookLibraryStyle { get; set; }
         [JsonPropertyName("musicLibraryStyle")] public string? MusicLibraryStyle { get; set; }

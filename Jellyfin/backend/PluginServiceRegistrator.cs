@@ -59,6 +59,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<TmdbRatingCacheService>();
         serviceCollection.AddSingleton<TmdbRatingService>();
         serviceCollection.AddSingleton<TmdbThumbService>();
+        serviceCollection.AddSingleton<MetadataTranslationService>();
         serviceCollection.AddSingleton<ServerRatingLimitService>();
         serviceCollection.AddSingleton<ItemCardDtoMapper>();
         serviceCollection.AddSingleton<SeasonalKeywordStoreService>();
