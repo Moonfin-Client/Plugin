@@ -125,7 +125,7 @@ public class LeavingSoonService
 
     /// <summary>
     /// The libraries this user can open, GUIDs without dashes, or null when they can't be read,
-    /// which leaves every title to the item query.
+    /// which fails the row.
     /// </summary>
     internal IReadOnlyCollection<string>? OpenableLibraries(object user)
     {

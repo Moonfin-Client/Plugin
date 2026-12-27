@@ -106,7 +106,7 @@ namespace Emby.Plugins.Moonfin.Services
 
         /// <summary>
         /// The libraries this user can open, by item number, or null when they can't be read,
-        /// which leaves every title to the item query.
+        /// which fails the row.
         /// </summary>
         internal IReadOnlyCollection<string>? OpenableLibraries(User user, ILibraryManager? libraryManager)
         {

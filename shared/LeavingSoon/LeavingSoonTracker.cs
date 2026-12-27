@@ -80,7 +80,7 @@ public sealed class LeavingSoonTracker
         _schedule = schedule;
     }
 
-    /// <summary>The row for one user. Empty when the feature is off, the user is unknown or no scan has finished yet.</summary>
+    /// <summary>The row for one user. Empty when the feature is off, the user is unknown or no scan has finished yet. Throws when the user's libraries or the saved scan can't be read.</summary>
     public LeavingSoonRowResponse Row(LeavingSoonSettings? settings, LeavingSoonViewer? viewer)
     {
         var response = new LeavingSoonRowResponse();
@@ -89,14 +89,15 @@ public sealed class LeavingSoonTracker
             return response;
         }
 
-        // A viewer whose libraries can't be read sees nothing, rather than everything.
-        var openable = Openable(viewer);
-        if (openable == null)
+        // Fails rather than answering with an empty row, which would take the titles an app
+        // already shows off its Home.
+        var openable = Openable(viewer) ?? throw new IOException("the user's libraries can't be read");
+        var loaded = Saved();
+        if (_snapshotUnread)
         {
-            return response;
+            throw new IOException("the saved scan can't be read");
         }
 
-        var loaded = Saved();
         var now = _utcNow();
         var scheduled = _schedule?.Scheduled() ?? EmptySchedule;
         var leaving = new List<(string Key, DateTime LeavingAt, bool Scheduled)>();
@@ -452,7 +453,7 @@ public sealed class LeavingSoonTracker
 
         if (error != null)
         {
-            _warn("the saved scan could not be read, so the row stays empty until the next scan: " + error);
+            _warn("the saved scan could not be read, so the row can't be shown until the next scan: " + error);
         }
 
         _snapshotUnread = error != null;
