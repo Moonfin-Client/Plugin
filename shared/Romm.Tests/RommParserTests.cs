@@ -39,6 +39,29 @@ public class RommParserTests
     }
 
     [Fact]
+    public void ReadsTheFavoriteIdIndexAndCollections()
+    {
+        using var favorites = JsonDocument.Parse("""
+            { "items": [], "total": 3, "rom_id_index": [3, 1, 2] }
+            """);
+        Assert.Equal(new[] { 3, 1, 2 }, RommParser.ParseRomIdIndex(favorites.RootElement));
+
+        // A RomM without the index sends none, and the reader pages instead.
+        using var unpaged = JsonDocument.Parse("""{ "items": [] }""");
+        Assert.Null(RommParser.ParseRomIdIndex(unpaged.RootElement));
+
+        using var collections = JsonDocument.Parse("""
+            [ { "id": 1, "name": "Favorites", "is_favorite": true, "rom_ids": [3, 1] },
+              { "id": 2, "name": "Other", "rom_ids": [] } ]
+            """);
+        var parsed = RommParser.ParseCollections(collections.RootElement);
+        Assert.Equal(2, parsed.Count);
+        Assert.True(parsed[0].IsFavorite);
+        Assert.Equal(new[] { 3, 1 }, parsed[0].RomIds);
+        Assert.False(parsed[1].IsFavorite);
+    }
+
+    [Fact]
     public void GivesEachSystemAShortIdWithNoSlash()
     {
         using var document = JsonDocument.Parse("""
