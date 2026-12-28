@@ -72,6 +72,10 @@ public sealed class IncompleteRecordingService : IDisposable
     private volatile bool _timersStale = true;
     private bool _searchAll;
 
+    // Whether tags removed before this process started were looked for. Until then a missing tag
+    // can't be put down to a refresh.
+    private bool _removedTagsChecked;
+
     // Written under the lock and read without it, so the watcher never enumerates the store.
     private long _nextRunTicks;
 
@@ -208,6 +212,7 @@ public sealed class IncompleteRecordingService : IDisposable
         try
         {
             HandOverPendingOwners();
+            DismissTagsRemovedWhileStopped();
             if (!_settings().Enabled)
             {
                 // Checked again at the safety-net interval, so turning detection back on is picked up.
@@ -296,7 +301,8 @@ public sealed class IncompleteRecordingService : IDisposable
     }
 
     /// <summary>
-    /// A tag gone from an item, for any reason, dismisses its record. The tag is never put back.
+    /// A tag someone removed from an item dismisses its record. One the server wiped itself, as
+    /// Identify does when it replaces an item's details, is put back.
     /// The event carries the tags from when it was raised, which can predate the tag this service
     /// added since, so the item's current tags decide.
     /// </summary>
@@ -317,26 +323,76 @@ public sealed class IncompleteRecordingService : IDisposable
                 return;
             }
 
-            var now = Now;
-            var changed = false;
+            if (item.RefreshedByServer && _removedTagsChecked)
+            {
+                if (await SetTagSafeAsync(item.Id, true, cancellationToken).ConfigureAwait(false))
+                {
+                    _logger.Info(
+                        "The incomplete tag was missing from {ItemId} ({Recording}) after the server refreshed it, so it was put back",
+                        item.Id, Describe(records[0]));
+                }
+
+                return;
+            }
+
             foreach (var record in records)
             {
-                record.Dismissed = true;
-                record.DismissedAt = now;
-                changed = true;
-                _logger.Info(
-                    "The incomplete tag was removed from {ItemId} ({Recording}) outside Moonfin; it is treated as complete and won't be deleted",
-                    item.Id, Describe(record));
+                DismissForRemovedTag(record, item.Id);
+            }
+
+            Save(data);
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
+    private void DismissForRemovedTag(IncompleteRecord record, Guid itemId)
+    {
+        record.Dismissed = true;
+        record.DismissedAt = Now;
+        _logger.Info(
+            "The incomplete tag was removed from {ItemId} ({Recording}) outside Moonfin; it is treated as complete and won't be deleted",
+            itemId, Describe(record));
+    }
+
+    // A removal made while the plugin wasn't running raised no event here. Dismissing it now keeps
+    // a later refresh from putting the tag back on a copy someone chose to keep.
+    private void DismissTagsRemovedWhileStopped()
+    {
+        if (_removedTagsChecked)
+        {
+            return;
+        }
+
+        try
+        {
+            var data = Load();
+            var changed = false;
+            foreach (var record in data.Records.Where(r => !r.Dismissed))
+            {
+                foreach (var itemId in record.TaggedItemIds)
+                {
+                    if (_host.GetTags(itemId) is { } tags && !HasIncompleteTag(tags))
+                    {
+                        DismissForRemovedTag(record, itemId);
+                        changed = true;
+                        break;
+                    }
+                }
             }
 
             if (changed)
             {
                 Save(data);
             }
+
+            _removedTagsChecked = true;
         }
-        finally
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _lock.Release();
+            _logger.Warn(ex, "Could not check for incomplete tags removed while the plugin wasn't running; trying again on the next run");
         }
     }
 

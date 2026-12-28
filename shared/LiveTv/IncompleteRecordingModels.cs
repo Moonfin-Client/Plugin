@@ -289,7 +289,7 @@ public sealed class IncompleteRecord
     /// <summary>When the recording was judged. Renamed files attach up to a day after this.</summary>
     public DateTime JudgedAt { get; set; }
 
-    /// <summary>Items the tag was added to. A tag missing from one of these means the user dismissed it.</summary>
+    /// <summary>Items the tag was added to. A tag someone removes from one of these dismisses the record.</summary>
     public List<Guid> TaggedItemIds { get; set; } = new();
 
     public string? RequestId { get; set; }
@@ -542,6 +542,12 @@ public sealed class LibraryItem
     public DateTime DateCreated { get; set; }
 
     public IReadOnlyList<string> Tags { get; set; } = Array.Empty<string>();
+
+    /// <summary>
+    /// Set on an update the server made itself, such as Identify or a metadata refresh, rather
+    /// than one from someone editing the item.
+    /// </summary>
+    public bool RefreshedByServer { get; set; }
 }
 
 public sealed class CompleteShowingOptions

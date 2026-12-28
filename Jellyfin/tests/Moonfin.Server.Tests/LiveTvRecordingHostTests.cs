@@ -27,12 +27,14 @@ internal sealed class RecordingHostTestContext : IDisposable
 
     public ILiveTvManager LiveTv { get; }
 
+    public ILibraryManager Library { get; }
+
     public JellyfinLiveTvRecordingHost Host { get; }
 
     public RecordingHostTestContext(Func<MethodInfo, object?[]?, object?>? liveTvHandler = null)
     {
         LiveTv = RecordingHostProxy.Create<ILiveTvManager>(liveTvHandler);
-        var library = RecordingHostProxy.Create<ILibraryManager>((method, args) =>
+        Library = RecordingHostProxy.Create<ILibraryManager>((method, args) =>
         {
             if (method.Name == "GetItemById") return Items.GetValueOrDefault((Guid)args![0]!);
             if (method.Name == "FindByPath") return FoldersByPath.GetValueOrDefault((string)args![0]!);
@@ -48,7 +50,7 @@ internal sealed class RecordingHostTestContext : IDisposable
         var services = RecordingHostProxy.Create<IServiceProvider>((_, args) =>
             (Type)args![0]! == typeof(IUserManager) ? users : null);
         Host = new JellyfinLiveTvRecordingHost(
-            LiveTv, RecordingHostProxy.Create<IRecordingsManager>(RecordingsHandler), library,
+            LiveTv, RecordingHostProxy.Create<IRecordingsManager>(RecordingsHandler), Library,
             RecordingHostProxy.Create<ITaskManager>(), services, new NoOpLogger<JellyfinLiveTvRecordingHost>());
     }
 
@@ -66,6 +68,9 @@ public class RecordingHostProxy : DispatchProxy
 {
     private Func<MethodInfo, object?[]?, object?>? _handler;
 
+    /// <summary>The handlers added to each event, by event name.</summary>
+    public Dictionary<string, Delegate> EventHandlers { get; } = new();
+
     public static T Create<T>(Func<MethodInfo, object?[]?, object?>? handler = null) where T : class
     {
         var proxy = Create<T, RecordingHostProxy>();
@@ -75,7 +80,12 @@ public class RecordingHostProxy : DispatchProxy
 
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
-        if (method!.Name.StartsWith("add_", StringComparison.Ordinal) || method.Name.StartsWith("remove_", StringComparison.Ordinal))
+        if (method!.Name.StartsWith("add_", StringComparison.Ordinal))
+        {
+            EventHandlers[method.Name[4..]] = (Delegate)args![0]!;
+        }
+
+        if (method.Name.StartsWith("add_", StringComparison.Ordinal) || method.Name.StartsWith("remove_", StringComparison.Ordinal))
         {
             return null;
         }
@@ -308,6 +318,23 @@ public sealed class LiveTvRecordingHostTests : IDisposable
     public void IsUnderLocationNeedsAWholeFolderName(string path, string location, bool expected)
     {
         Assert.Equal(expected, JellyfinLiveTvRecordingHost.IsUnderLocation(path, location));
+    }
+
+    [Theory]
+    [InlineData(ItemUpdateType.MetadataEdit, false)]
+    [InlineData(ItemUpdateType.MetadataEdit | ItemUpdateType.ImageUpdate, false)]
+    [InlineData(ItemUpdateType.MetadataImport | ItemUpdateType.MetadataDownload, true)]
+    public void OnlyAnUpdateWithoutAnEditIsAServerRefresh(ItemUpdateType reason, bool expected)
+    {
+        using var context = new RecordingHostTestContext();
+        var video = AddVideo(context, "/rec/a.ts");
+        LibraryItem? raised = null;
+        context.Host.ItemUpdated += (_, item) => raised = item;
+
+        ((RecordingHostProxy)(object)context.Library).EventHandlers["ItemUpdated"]
+            .DynamicInvoke(context.Library, new ItemChangeEventArgs { Item = video, UpdateReason = reason });
+
+        Assert.Equal(expected, raised?.RefreshedByServer);
     }
 
     private static Video AddVideo(RecordingHostTestContext context, string path)
