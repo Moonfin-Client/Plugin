@@ -107,6 +107,8 @@ namespace Emby.Plugins.Moonfin.Api
                 pinSupported = true,
                 smartSearchEnabled = config?.SmartSearchEnabled ?? false,
                 recommendationsSupported = config?.RecommendationsProviderEnabled ?? true,
+                // The admin turned Leaving Soon on, so apps show the row and call /Moonfin/LeavingSoon.
+                leavingSoonSupported = config?.LeavingSoonEnabled ?? false,
                 incompleteRecordingsSupported = config?.LiveTvDetectIncompleteRecordings ?? true,
                 recordingOwnersSupported = RecordingOwnersSupported(config, PluginServices.RecordingOwners != null),
                 extendedCompleteShowingsSupported = config?.LiveTvDetectIncompleteRecordings ?? true,

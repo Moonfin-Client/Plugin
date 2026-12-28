@@ -28,6 +28,21 @@ namespace Emby.Plugins.Moonfin
         /// <summary>Optional public base URL of this server (scheme + host, no trailing slash) used to build the webhook URL Seerr calls. Falls back to the server's own address when empty. Example: https://emby.example.com</summary>
         public string? PublicServerUrl { get; set; }
 
+        /// <summary>Shows a Leaving Soon row to every user with the movies and series nobody added to, played or kept for a while, with a countdown and a Keep button. It only warns: Moonfin never deletes anything.</summary>
+        public bool LeavingSoonEnabled { get; set; }
+
+        /// <summary>Days a title goes without an add, a play or a Keep before its countdown starts, from 1 to 3650.</summary>
+        public int LeavingSoonInactiveDays { get; set; } = 90;
+
+        /// <summary>How many days the countdown runs, from 1 to 365.</summary>
+        public int LeavingSoonGraceDays { get; set; } = 14;
+
+        /// <summary>Keeps the Keep button to server admins. Everyone still sees the row.</summary>
+        public bool LeavingSoonKeepAdminsOnly { get; set; }
+
+        /// <summary>Emby library ids the row covers. Empty means every movie and show library.</summary>
+        public List<string> LeavingSoonLibraryIds { get; set; } = new List<string>();
+
         /// <summary>Keeps the Sonarr and Radarr calendar to server admins.</summary>
         public bool CalendarAdminsOnly { get; set; }
 
