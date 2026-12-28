@@ -181,5 +181,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 
         // Sweeps idle websocket relays and closes them all on shutdown.
         serviceCollection.AddHostedService<SocketRelaySweepService>();
+        serviceCollection.AddSingleton<PreparedDownloadService>();
+        serviceCollection.AddHostedService(provider => provider.GetRequiredService<PreparedDownloadService>());
+        serviceCollection.AddSingleton<PreparedDownloadVideo>();
     }
 }

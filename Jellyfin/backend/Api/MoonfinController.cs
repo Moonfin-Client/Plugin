@@ -160,6 +160,7 @@ public class MoonfinController : ControllerBase
             PushSupported = config?.PushEnabled ?? false,
             NotificationCenter = true,
             AvatarsSupported = true,
+            PreparedDownloadsSupported = config?.PreparedDownloadsEnabled ?? true,
             DefaultSettings = _settingsService.AdminDefaultsFor(profile)
         });
     }
@@ -2048,6 +2049,13 @@ public class MoonfinPingResponse
     /// </summary>
     [JsonPropertyName("avatarsSupported")]
     public bool? AvatarsSupported { get; set; }
+
+    /// <summary>
+    /// True when this plugin prepares one-file downloads at /Moonfin/Downloads and the admin
+    /// left them on. Older plugins leave it out, so the app uses the server's plain download.
+    /// </summary>
+    [JsonPropertyName("preparedDownloadsSupported")]
+    public bool? PreparedDownloadsSupported { get; set; }
 
     [JsonPropertyName("defaultSettings")]
     public MoonfinSettingsProfile? DefaultSettings { get; set; }
