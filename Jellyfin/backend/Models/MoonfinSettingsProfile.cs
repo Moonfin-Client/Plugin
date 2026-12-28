@@ -109,6 +109,9 @@ public class MoonfinSettingsProfile
     [JsonPropertyName("navbarAlwaysExpanded")]
     public bool? NavbarAlwaysExpanded { get; set; }
 
+    [JsonPropertyName("keepNavbarInLibraries")]
+    public bool? KeepNavbarInLibraries { get; set; }
+
     [JsonPropertyName("bottomNavbarStyle")]
     public string? BottomNavbarStyle { get; set; }
 

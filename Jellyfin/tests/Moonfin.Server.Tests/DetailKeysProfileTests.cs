@@ -17,7 +17,7 @@ public sealed class DetailKeysProfileTests
             "\"hideDetailsMediaDescriptionMovie\":true,\"hideDetailsMediaDescriptionShow\":false," +
             "\"hideDetailsMediaDescriptionSeason\":true,\"hideDetailsMediaDescriptionEpisode\":false," +
             "\"hideDetailsMediaDescriptionBoxSet\":true,\"minimalistEpisodeDetails\":true," +
-            "\"detailOriginalTitleMode\":\"subtitle\"," +
+            "\"keepNavbarInLibraries\":true,\"detailOriginalTitleMode\":\"subtitle\"," +
             "\"libraryOriginalTitleMode\":\"parentheses\",\"mediaBarSortOrder\":\"releaseDateDesc\"}";
 
         var json = JsonSerializer.Serialize(JsonSerializer.Deserialize<MoonfinSettingsProfile>(sent));
