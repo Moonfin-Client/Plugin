@@ -692,7 +692,9 @@ namespace Emby.Plugins.Moonfin.Services
         {
             if (e.Item is { IsVirtualItem: false } && e.Item is not Folder)
             {
-                ItemUpdated?.Invoke(this, ToLibraryItem(e.Item));
+                var item = ToLibraryItem(e.Item);
+                item.RefreshedByServer = (e.UpdateReason & ItemUpdateType.MetadataEdit) == 0;
+                ItemUpdated?.Invoke(this, item);
             }
         }
 

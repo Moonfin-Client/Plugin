@@ -1463,6 +1463,46 @@ public sealed class IncompleteRecordingTests : IDisposable
     }
 
     [Fact]
+    public async Task ATagRemovedWhileThePluginWasNotRunningIsNotPutBackByARefresh()
+    {
+        var item = _host.AddItem("/rec/a.ts");
+        await RecordShow(writtenMinutes: 10);
+        item.Tags = Array.Empty<string>();
+
+        var restarted = NewService();
+        await restarted.RunAsync(CancellationToken.None);
+        await restarted.OnItemUpdatedAsync(new LibraryItem { Id = item.Id, RefreshedByServer = true }, CancellationToken.None);
+
+        Assert.Empty(item.Tags);
+        Assert.Empty(await restarted.GetStatesAsync(new[] { item.Id }, User, CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ATagWipedByARefreshIsPutBackUnlessKeptAsComplete(bool detectionOn)
+    {
+        var item = _host.AddItem("/rec/a.ts");
+        var service = await RecordShow(writtenMinutes: 10);
+        _settings.Enabled = detectionOn;
+
+        async Task RefreshAsync()
+        {
+            item.Tags = Array.Empty<string>();
+            await service.OnItemUpdatedAsync(new LibraryItem { Id = item.Id, RefreshedByServer = true }, CancellationToken.None);
+        }
+
+        await RefreshAsync();
+        Assert.Contains(IncompleteRecordingRules.Tag, item.Tags);
+        Assert.Single(await service.GetStatesAsync(new[] { item.Id }, User, CancellationToken.None));
+
+        Assert.True(await service.DismissAsync(item.Id, User, CancellationToken.None));
+        await RefreshAsync();
+        Assert.Empty(item.Tags);
+        Assert.Empty(await service.GetStatesAsync(new[] { item.Id }, User, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task KeepAsCompleteRemovesTheTag()
     {
         var item = _host.AddItem("/rec/a.ts");

@@ -674,7 +674,9 @@ public sealed class JellyfinLiveTvRecordingHost : ILiveTvRecordingHost, IDisposa
     {
         if (e.Item is { IsVirtualItem: false, IsFolder: false })
         {
-            ItemUpdated?.Invoke(this, ToLibraryItem(e.Item));
+            var item = ToLibraryItem(e.Item);
+            item.RefreshedByServer = (e.UpdateReason & ItemUpdateType.MetadataEdit) == 0;
+            ItemUpdated?.Invoke(this, item);
         }
     }
 
