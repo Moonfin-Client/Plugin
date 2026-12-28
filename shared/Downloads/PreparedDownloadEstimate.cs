@@ -1,0 +1,50 @@
+using System;
+using System.Linq;
+
+namespace Moonfin.Downloads;
+
+/// <summary>What a free-space check found.</summary>
+public readonly record struct SpaceCheck(bool Enough, long NeededBytes, long? FreeBytes);
+
+/// <summary>How big a prepared file will be, and whether the disk has room for it.</summary>
+public static class PreparedDownloadEstimate
+{
+    /// <summary>Space every check leaves free on the disk, so a download never fills it.</summary>
+    public const long ReserveBytes = 1L << 30;
+
+    public static long Bytes(DownloadSource source, DownloadPreset preset)
+    {
+        var plan = PreparedDownloadArguments.Plan(source);
+        var files = plan.Tracks.Where(t => t.Source.IsExternal).Sum(t => t.Source.FileSizeBytes ?? 0);
+
+        // Without a runtime or a video bitrate to count from, the film's own size is the bound.
+        if (preset.IsOriginal
+            || source.RunTimeTicks is not > 0
+            || PreparedDownloadArguments.VideoBitrate(source, preset) is not { } videoBitrate)
+        {
+            return (source.SizeBytes ?? 0) + files;
+        }
+
+        var audioTracks = plan.Tracks.Count(t => t.Source.Kind == DownloadTrackKind.Audio);
+        var bitsPerSecond = videoBitrate
+            + ((double)audioTracks * (preset.AudioBitrate ?? PreparedDownloadArguments.DefaultAudioBitrate));
+        var seconds = source.RunTimeTicks.Value / (double)TimeSpan.TicksPerSecond;
+
+        return (long)Math.Round(seconds * bitsPerSecond / 8) + files;
+    }
+
+    /// <param name="estimateBytes">What the new download will write.</param>
+    /// <param name="freeBytes">Free space on the disk, or null when it cannot be measured.</param>
+    /// <param name="pendingBytes">What downloads already being prepared will still write.</param>
+    public static SpaceCheck CheckSpace(long estimateBytes, long? freeBytes, long pendingBytes)
+    {
+        var needed = estimateBytes + ReserveBytes;
+        if (freeBytes is not { } free)
+        {
+            return new SpaceCheck(true, needed, null);
+        }
+
+        var available = Math.Max(0, free - pendingBytes);
+        return new SpaceCheck(available >= needed, needed, available);
+    }
+}

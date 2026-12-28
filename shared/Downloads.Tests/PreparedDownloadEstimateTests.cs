@@ -1,0 +1,79 @@
+using Xunit;
+
+namespace Moonfin.Downloads.Tests;
+
+public class PreparedDownloadEstimateTests
+{
+    [Fact]
+    public void OriginalIsTheFilmPlusTheSubtitleFilesBesideIt()
+    {
+        Assert.Equal(4_500_006_200, PreparedDownloadEstimate.Bytes(TestFilm.Source(), TestFilm.Original));
+    }
+
+    // Two hours at Medium: 2 Mbit/s of video plus two audio tracks at 128 kbit/s each is
+    // 7200 s x 2,256,000 bit/s / 8 = 2,030,400,000 bytes, plus the 6,200-byte subtitle file.
+    [Fact]
+    public void ConvertedIsTheRuntimeAtThePresetsBitratesForEveryAudioTrack()
+    {
+        Assert.Equal(2_030_406_200, PreparedDownloadEstimate.Bytes(TestFilm.Source(), TestFilm.Medium));
+    }
+
+    // Jellyfin copies a video that already fits the preset, so a 1 Mbit/s source stays 1 Mbit/s.
+    [Fact]
+    public void ConvertedNeverCountsMoreVideoThanTheSourceHas()
+    {
+        var lowBitrate = new DownloadSource
+        {
+            Path = TestFilm.FilmPath,
+            RunTimeTicks = TestFilm.TwoHoursTicks,
+            Tracks = new[] { new DownloadTrack { Kind = DownloadTrackKind.Video, BitRate = 1_000_000 }, TestFilm.FrenchAudio },
+        };
+
+        // 7200 s x (1,000,000 + 128,000) bit/s / 8.
+        Assert.Equal(1_015_200_000, PreparedDownloadEstimate.Bytes(lowBitrate, TestFilm.Medium));
+    }
+
+    // Some files carry no runtime; a conversion is never bigger than the film it comes from.
+    [Fact]
+    public void WithoutARuntimeTheFilmsOwnSizeIsTheBound()
+    {
+        var noRuntime = new DownloadSource { Path = TestFilm.FilmPath, SizeBytes = 4_500_000_000, Tracks = TestFilm.Source().Tracks };
+
+        Assert.Equal(4_500_006_200, PreparedDownloadEstimate.Bytes(noRuntime, TestFilm.Medium));
+    }
+
+    [Fact]
+    public void RefusesWhenTheFileWouldLeaveLessThanTheReserve()
+    {
+        const long free = 3_000_000_000;
+
+        var check = PreparedDownloadEstimate.CheckSpace(2_030_406_200, free, pendingBytes: 0);
+
+        Assert.False(check.Enough);
+        Assert.Equal(2_030_406_200 + PreparedDownloadEstimate.ReserveBytes, check.NeededBytes);
+        Assert.Equal(free, check.FreeBytes);
+    }
+
+    [Fact]
+    public void AcceptsWhenTheReserveStaysFree()
+    {
+        Assert.True(PreparedDownloadEstimate.CheckSpace(2_030_406_200, 3_200_000_000, pendingBytes: 0).Enough);
+    }
+
+    // Files still being written take space that the disk does not show as used yet.
+    [Fact]
+    public void CountsWhatDownloadsBeingPreparedWillStillWrite()
+    {
+        var check = PreparedDownloadEstimate.CheckSpace(2_030_406_200, 6_000_000_000, pendingBytes: 3_000_000_000);
+
+        Assert.False(check.Enough);
+        Assert.Equal(3_000_000_000, check.FreeBytes);
+    }
+
+    // A disk the server cannot measure (some network shares) never blocks a download.
+    [Fact]
+    public void UnknownFreeSpaceAllowsTheDownload()
+    {
+        Assert.True(PreparedDownloadEstimate.CheckSpace(2_030_406_200, null, pendingBytes: 0).Enough);
+    }
+}
