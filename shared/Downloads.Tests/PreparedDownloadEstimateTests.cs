@@ -7,21 +7,21 @@ public class PreparedDownloadEstimateTests
     [Fact]
     public void OriginalIsTheFilmPlusTheSubtitleFilesBesideIt()
     {
-        Assert.Equal(4_500_006_200, PreparedDownloadEstimate.Bytes(TestFilm.Source(), TestFilm.Original));
+        Assert.Equal(4_500_006_200, PreparedDownloadEstimate.Bytes(TestFilm.Source(), TestFilm.Original, videoBitrate: null));
     }
 
-    // Two hours at Medium: 2 Mbit/s of video plus two audio tracks at 128 kbit/s each is
-    // 7200 s x 2,256,000 bit/s / 8 = 2,030,400,000 bytes, plus the 6,200-byte subtitle file.
+    // Two hours at Medium, encoded at its 2 Mbit/s: video plus two audio tracks at 128 kbit/s
+    // each is 7200 s x 2,256,000 bit/s / 8 = 2,030,400,000 bytes, plus the 6,200-byte subtitle file.
     [Fact]
-    public void ConvertedIsTheRuntimeAtThePresetsBitratesForEveryAudioTrack()
+    public void ConvertedIsTheRuntimeAtTheVideoBitrateAndThePresetsAudioBitrateForEveryTrack()
     {
-        Assert.Equal(2_030_406_200, PreparedDownloadEstimate.Bytes(TestFilm.Source(), TestFilm.Medium));
+        Assert.Equal(2_030_406_200, PreparedDownloadEstimate.Bytes(TestFilm.Source(), TestFilm.Medium, videoBitrate: 2_000_000));
     }
 
-    // From the review of this change: Jellyfin's GetVideoBitrateParamValue raises a 1 Mbit/s
-    // film to 2.5 Mbit/s before capping it at the preset, so it is encoded at 2 Mbit/s.
+    // From the review of this change: a 1 Mbit/s film that fits the preset has its video
+    // copied, so it was counted at the preset's 2 Mbit/s and refused on a disk with room for it.
     [Fact]
-    public void AConvertedFilmBelowThePresetIsCountedAtThePreset()
+    public void ACopiedVideoIsCountedAtItsOwnBitrate()
     {
         var lowBitrate = new DownloadSource
         {
@@ -30,8 +30,16 @@ public class PreparedDownloadEstimateTests
             Tracks = new[] { new DownloadTrack { Kind = DownloadTrackKind.Video, BitRate = 1_000_000 }, TestFilm.FrenchAudio },
         };
 
-        // 7200 s x (2,000,000 + 128,000) bit/s / 8.
-        Assert.Equal(1_915_200_000, PreparedDownloadEstimate.Bytes(lowBitrate, TestFilm.Medium));
+        // 7200 s x (1,000,000 + 128,000) bit/s / 8.
+        Assert.Equal(1_015_200_000, PreparedDownloadEstimate.Bytes(lowBitrate, TestFilm.Medium, videoBitrate: 1_000_000));
+    }
+
+    // A copied video whose bitrate the server does not know; a conversion is never bigger than
+    // the film it comes from.
+    [Fact]
+    public void WithoutAVideoBitrateTheFilmsOwnSizeIsTheBound()
+    {
+        Assert.Equal(4_500_006_200, PreparedDownloadEstimate.Bytes(TestFilm.Source(), TestFilm.Medium, videoBitrate: null));
     }
 
     // Some files carry no runtime; a conversion is never bigger than the film it comes from.
@@ -40,7 +48,7 @@ public class PreparedDownloadEstimateTests
     {
         var noRuntime = new DownloadSource { Path = TestFilm.FilmPath, SizeBytes = 4_500_000_000, Tracks = TestFilm.Source().Tracks };
 
-        Assert.Equal(4_500_006_200, PreparedDownloadEstimate.Bytes(noRuntime, TestFilm.Medium));
+        Assert.Equal(4_500_006_200, PreparedDownloadEstimate.Bytes(noRuntime, TestFilm.Medium, videoBitrate: 2_000_000));
     }
 
     [Fact]

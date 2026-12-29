@@ -12,23 +12,27 @@ public static class PreparedDownloadEstimate
     /// <summary>Space every check leaves free on the disk, so a download never fills it.</summary>
     public const long ReserveBytes = 1L << 30;
 
-    public static long Bytes(DownloadSource source, DownloadPreset preset)
+    /// <param name="source">The film and the tracks the download carries.</param>
+    /// <param name="preset">The size asked for.</param>
+    /// <param name="videoBitrate">
+    /// The video bitrate a conversion writes, as the server's encoder settles it: the film's own
+    /// when its video is copied. Null when it is not known.
+    /// </param>
+    public static long Bytes(DownloadSource source, DownloadPreset preset, int? videoBitrate)
     {
         var plan = PreparedDownloadArguments.Plan(source);
         var files = plan.Tracks.Where(t => t.Source.IsExternal).Sum(t => t.Source.FileSizeBytes ?? 0);
 
         // Without a runtime or a video bitrate to count from, the film's own size is the bound.
-        // Jellyfin raises the bitrate of a film below the preset when it converts it, up to the
-        // preset and never past it, so the preset's bitrate bounds every conversion.
         if (preset.IsOriginal
             || source.RunTimeTicks is not > 0
-            || preset.MaxVideoBitrate is not { } videoBitrate)
+            || videoBitrate is not { } bitrate)
         {
             return (source.SizeBytes ?? 0) + files;
         }
 
         var audioTracks = plan.Tracks.Count(t => t.Source.Kind == DownloadTrackKind.Audio);
-        var bitsPerSecond = videoBitrate
+        var bitsPerSecond = bitrate
             + ((double)audioTracks * (preset.AudioBitrate ?? PreparedDownloadArguments.DefaultAudioBitrate));
         var seconds = source.RunTimeTicks.Value / (double)TimeSpan.TicksPerSecond;
 

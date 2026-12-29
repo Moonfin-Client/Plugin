@@ -168,7 +168,10 @@ public sealed class MoonfinDownloadsController : ControllerBase
             ItemId = item.Id,
             FileName = fileName,
             IsConversion = !preset.IsOriginal,
-            EstimateBytes = PreparedDownloadEstimate.Bytes(source, preset),
+            EstimateBytes = PreparedDownloadEstimate.Bytes(
+                source,
+                preset,
+                preset.IsOriginal ? null : _video.VideoBitrate(mediaSource, source, preset)),
             RunTimeTicks = source.RunTimeTicks,
             Arguments = outputPath => PreparedDownloadArguments.Build(
                 source,
