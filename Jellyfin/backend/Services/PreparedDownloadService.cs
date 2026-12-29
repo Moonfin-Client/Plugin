@@ -53,7 +53,21 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
         try
         {
             Directory.CreateDirectory(Root);
-            return new DriveInfo(Root).AvailableFreeSpace;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Moonfin could not read the free space for prepared downloads");
+            return null;
+        }
+
+        return FreeBytesAt(Root);
+    }
+
+    private long? FreeBytesAt(string folder)
+    {
+        try
+        {
+            return new DriveInfo(folder).AvailableFreeSpace;
         }
         catch (Exception ex)
         {
@@ -78,7 +92,7 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
                     {
                         if (Enabled)
                         {
-                            Jobs.Sweep(FreeBytes());
+                            Jobs.Sweep(FreeBytes(), jobId => _folders.FolderOf(jobId) is { } folder ? FreeBytesAt(folder) : null);
                         }
                         else
                         {

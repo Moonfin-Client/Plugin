@@ -252,8 +252,12 @@ public sealed class PreparedDownloadJobs
     /// <see cref="LowSpaceBytes"/> of free space it stops every download being prepared and
     /// starts none from the line until the space comes back.
     /// </summary>
-    /// <param name="freeBytes">Free space where files are written, or null when it cannot be measured.</param>
-    public void Sweep(long? freeBytes = null)
+    /// <param name="freeBytes">Free space where new files are written, or null when it cannot be measured.</param>
+    /// <param name="freeBytesOf">
+    /// Free space on the disk a download's files are written to, which differs from the new
+    /// files' disk once the transcode folder moves; null when it cannot be measured.
+    /// </param>
+    public void Sweep(long? freeBytes = null, Func<string, long?>? freeBytesOf = null)
     {
         var removed = new List<Removed>();
         var stopped = new List<Removed>();
@@ -266,9 +270,9 @@ public sealed class PreparedDownloadJobs
             // film and Jellyfin's own playback conversions on the same disk, so the disk itself
             // is the last check.
             _lowOnSpace = freeBytes < LowSpaceBytes;
-            if (_lowOnSpace)
+            foreach (var job in _jobs.Values.Where(j => j.State == PreparedDownloadState.Preparing).ToList())
             {
-                foreach (var job in _jobs.Values.Where(j => j.State == PreparedDownloadState.Preparing).ToList())
+                if ((freeBytesOf is null ? freeBytes : freeBytesOf(job.Id)) < LowSpaceBytes)
                 {
                     job.State = PreparedDownloadState.Failed;
                     job.Failed = now;
@@ -283,6 +287,7 @@ public sealed class PreparedDownloadJobs
                     job.Run = null;
                 }
             }
+
             foreach (var job in _jobs.Values.ToList())
             {
                 var expired = job.State switch

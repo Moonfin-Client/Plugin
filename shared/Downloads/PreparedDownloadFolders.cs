@@ -41,6 +41,15 @@ public sealed class PreparedDownloadFolders
         return folder;
     }
 
+    /// <summary>Where a download's folder was made, or null when it has none.</summary>
+    public string? FolderOf(string jobId)
+    {
+        lock (_gate)
+        {
+            return _folders.TryGetValue(jobId, out var folder) ? folder : null;
+        }
+    }
+
     public void Delete(string jobId)
     {
         string? folder;

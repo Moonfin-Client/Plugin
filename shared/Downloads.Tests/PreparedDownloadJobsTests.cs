@@ -330,6 +330,25 @@ public class PreparedDownloadJobsTests
         Assert.Equal(PreparedDownloadState.Preparing, Owner(queued, Carol).State);
     }
 
+    // Review finding on the pull request: after the transcode folder moves, a download keeps
+    // writing to the disk it started on, so it is checked against that disk, and the new
+    // folder's disk decides only whether the line moves.
+    [Fact]
+    public void EachDownloadIsCheckedAgainstTheDiskItIsWrittenTo()
+    {
+        _slots = 2;
+        var onFullDisk = StartId(Converted(Alice));
+        var onHealthyDisk = StartId(Converted(Bob));
+        var queued = StartId(Converted(Carol));
+
+        _jobs.Sweep(freeBytes: 400_000_000, freeBytesOf: id => id == onFullDisk ? 400_000_000 : PlentyFree);
+
+        Assert.True(_runner.Run(onFullDisk).Stopped);
+        Assert.False(_runner.Run(onHealthyDisk).Stopped);
+        Assert.Equal(PreparedDownloadState.Preparing, Owner(onHealthyDisk, Bob).State);
+        Assert.Equal(PreparedDownloadState.Queued, Owner(queued, Carol).State);
+    }
+
     [Fact]
     public void ShutdownStopsAndDeletesEverything()
     {
