@@ -55,6 +55,16 @@ public class PreparedDownloadEstimateTests
         Assert.Equal(2_145_606_200, PreparedDownloadEstimate.Bytes(source, TestFilm.Medium, videoBitrate: 2_000_000));
     }
 
+    // From the review of this change: a size with a width and no bitrate settles at 0 in
+    // Jellyfin's encoder, which then encodes without a cap, and was counted as no video at all.
+    [Fact]
+    public void AWidthWithoutABitrateIsBoundByTheFilmsOwnSize()
+    {
+        var widthOnly = new DownloadPreset { MaxWidth = 1280, AudioBitrate = 128_000 };
+
+        Assert.Equal(4_500_006_200, PreparedDownloadEstimate.Bytes(TestFilm.Source(), widthOnly, videoBitrate: 0));
+    }
+
     // A copied video whose bitrate the server does not know; a conversion is never bigger than
     // the film it comes from.
     [Fact]

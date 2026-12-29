@@ -16,7 +16,8 @@ public static class PreparedDownloadEstimate
     /// <param name="preset">The size asked for.</param>
     /// <param name="videoBitrate">
     /// The video bitrate a conversion writes, as the server's encoder settles it: the film's own
-    /// when its video is copied. Null when it is not known.
+    /// when its video is copied. Null when it is not known; 0 is not known either, as Jellyfin's
+    /// encoder settles a size with no bitrate, which it then encodes without a cap.
     /// </param>
     public static long Bytes(DownloadSource source, DownloadPreset preset, int? videoBitrate)
     {
@@ -32,7 +33,8 @@ public static class PreparedDownloadEstimate
         // Without a runtime or a video bitrate to count from, the film's own size is the bound.
         if (preset.IsOriginal
             || source.RunTimeTicks is not > 0
-            || videoBitrate is not { } bitrate)
+            || videoBitrate is not { } bitrate
+            || bitrate <= 0)
         {
             return (source.SizeBytes ?? 0) + files;
         }
