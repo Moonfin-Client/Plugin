@@ -19,16 +19,22 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
     private readonly IMediaEncoder _mediaEncoder;
     private readonly IServerConfigurationManager _configManager;
     private readonly ILogger<PreparedDownloadService> _logger;
+    private readonly PreparedDownloadFolders _folders;
     private readonly CancellationTokenSource _cts = new();
 
     public PreparedDownloadService(
         IMediaEncoder mediaEncoder,
         IServerConfigurationManager configManager,
+        // Asked for only so it exists first: Jellyfin's transcode manager empties the transcode
+        // folder when it is created, which can be at the first playback after a start, and a
+        // download written there before that would be deleted with it.
+        ITranscodeManager transcodeManager,
         ILogger<PreparedDownloadService> logger)
     {
         _mediaEncoder = mediaEncoder;
         _configManager = configManager;
         _logger = logger;
+        _folders = new PreparedDownloadFolders((folder, ex) => _logger.LogWarning(ex, "Moonfin could not delete {Folder} yet and will try again", folder));
         Jobs = new PreparedDownloadJobs(
             this,
             () => MoonfinPlugin.Instance?.Configuration?.PreparedDownloadsConversionsAtOnce ?? 1,
@@ -59,7 +65,7 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
     public Task StartAsync(CancellationToken cancellationToken)
     {
         // Files from before a restart belong to downloads the new process never heard of.
-        TryDelete(Root);
+        _folders.DeleteTree(Root);
 
         _ = Task.Run(async () =>
         {
@@ -78,6 +84,8 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
                         {
                             Jobs.StopAll();
                         }
+
+                        _folders.RetryFailed();
                     }
                     catch (Exception ex)
                     {
@@ -111,8 +119,7 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
         Action<FfmpegProgress> progress,
         Action<PreparedDownloadResult> finished)
     {
-        var folder = Path.Combine(Root, jobId);
-        Directory.CreateDirectory(folder);
+        var folder = _folders.Create(Root, jobId);
         var finalPath = Path.Combine(folder, request.FileName);
         var partPath = finalPath + ".part";
 
@@ -141,7 +148,7 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
         return run;
     }
 
-    public void DeleteFiles(string jobId) => TryDelete(Path.Combine(Root, jobId));
+    public void DeleteFiles(string jobId) => _folders.Delete(jobId);
 
     private static void ReadErrors(Run run)
     {
@@ -212,23 +219,6 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
         }
 
         finished(result);
-    }
-
-    private void TryDelete(string folder)
-    {
-        try
-        {
-            if (Directory.Exists(folder))
-            {
-                Directory.Delete(folder, recursive: true);
-            }
-        }
-        catch (Exception ex)
-        {
-            // Windows refuses while a response still holds the file open; the next sweep after
-            // a restart clears the folder.
-            _logger.LogDebug(ex, "Moonfin could not delete {Folder}", folder);
-        }
     }
 
     private sealed class Run : IPreparedDownloadRun
