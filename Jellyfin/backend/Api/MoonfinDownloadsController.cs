@@ -143,8 +143,9 @@ public sealed class MoonfinDownloadsController : ControllerBase
             FileUrl = "/Items/" + version.Id.ToString("N", CultureInfo.InvariantCulture) + "/Download",
         };
 
-        // Disc folders and images hold their tracks in a layout ffmpeg reads only through the
-        // server's own disc handling, so they go out whole or not at all.
+        // A disc image holds its tracks in a layout ffmpeg reads only through the server's own
+        // disc handling, so it goes out whole or not at all. Disc folders were refused above:
+        // the server cannot send a folder, and its own download refuses them the same way.
         var plainFile = mediaSource.Protocol == MediaProtocol.File
             && mediaSource.VideoType is null or VideoType.VideoFile
             && mediaSource.IsoType is null;
