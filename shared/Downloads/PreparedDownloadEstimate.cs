@@ -37,7 +37,7 @@ public static class PreparedDownloadEstimate
             .Where(t => t.Source.IsExternal && t.Source.Kind == DownloadTrackKind.Subtitle)
             .Sum(t => t.Source.FileSizeBytes ?? 0);
 
-        // Without a runtime or a video bitrate to count from, the film's own size is the bound.
+        // Without a runtime or a video bitrate to count from, the estimate is the film's own size.
         if (preset.IsOriginal
             || source.RunTimeTicks is not > 0
             || videoBitrate is not { } bitrate

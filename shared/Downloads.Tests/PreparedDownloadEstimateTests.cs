@@ -77,26 +77,26 @@ public class PreparedDownloadEstimateTests
     }
 
     // From the review of this change: a size with a width and no bitrate settles at 0 in
-    // Jellyfin's encoder, which then encodes without a cap, and was counted as no video at all.
+    // Jellyfin's encoder, and was counted as no video at all. Like any unknown video bitrate,
+    // it falls back to the film's own size.
     [Fact]
-    public void AWidthWithoutABitrateIsBoundByTheFilmsOwnSize()
+    public void AWidthWithoutABitrateIsEstimatedAtTheFilmsOwnSize()
     {
         var widthOnly = new DownloadPreset { MaxWidth = 1280, AudioBitrate = 128_000 };
 
         Assert.Equal(4_500_006_200, PreparedDownloadEstimate.Bytes(TestFilm.Source(), widthOnly, videoBitrate: 0));
     }
 
-    // A copied video whose bitrate the server does not know; a conversion is never bigger than
-    // the film it comes from.
+    // A copied video whose bitrate the server does not know falls back to the film's own size.
     [Fact]
-    public void WithoutAVideoBitrateTheFilmsOwnSizeIsTheBound()
+    public void WithoutAVideoBitrateTheEstimateIsTheFilmsOwnSize()
     {
         Assert.Equal(4_500_006_200, PreparedDownloadEstimate.Bytes(TestFilm.Source(), TestFilm.Medium, videoBitrate: null));
     }
 
-    // Some files carry no runtime; a conversion is never bigger than the film it comes from.
+    // Some files carry no runtime; the estimate falls back to the film's own size.
     [Fact]
-    public void WithoutARuntimeTheFilmsOwnSizeIsTheBound()
+    public void WithoutARuntimeTheEstimateIsTheFilmsOwnSize()
     {
         var noRuntime = new DownloadSource { Path = TestFilm.FilmPath, SizeBytes = 4_500_000_000, Tracks = TestFilm.Source().Tracks };
 
