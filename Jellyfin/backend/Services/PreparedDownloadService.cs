@@ -50,9 +50,12 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
     /// <summary>Free space where files are written, or null when the disk cannot be measured.</summary>
     public long? FreeBytes()
     {
+        // Jellyfin's transcode path can throw when it is read, so it is read once, here.
+        string root;
         try
         {
-            Directory.CreateDirectory(Root);
+            root = Root;
+            Directory.CreateDirectory(root);
         }
         catch (Exception ex)
         {
@@ -60,7 +63,7 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
             return null;
         }
 
-        return FreeBytesAt(Root);
+        return FreeBytesAt(root);
     }
 
     private long? FreeBytesAt(string folder)
