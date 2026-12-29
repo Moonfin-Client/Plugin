@@ -196,6 +196,27 @@ public class PreparedDownloadJobsTests
         Assert.Equal(PreparedDownloadState.Preparing, Owner(second, Bob).State);
     }
 
+    // Review finding on the pull request: ffmpeg takes a moment to exit once stopped, and a
+    // conversion asked for in that moment started beside it, past the admin's limit.
+    [Fact]
+    public void AStoppedConversionKeepsItsSlotUntilFfmpegHasExited()
+    {
+        var first = StartId(Converted(Alice));
+        string? second = null;
+        PreparedDownloadState? whileStopping = null;
+        _runner.Run(first).Stopping = () =>
+        {
+            second = StartId(Converted(Bob));
+            whileStopping = Owner(second, Bob).State;
+        };
+
+        _jobs.Cancel(first, Alice, isAdmin: false);
+
+        Assert.Equal(PreparedDownloadState.Queued, whileStopping);
+        Assert.Equal(PreparedDownloadState.Preparing, Owner(second!, Bob).State);
+        Assert.Equal(new[] { first, second }, _runner.Runs.Select(r => r.JobId));
+    }
+
     // Closing the tab stops the polling; the server stops writing a file nobody will collect.
     [Fact]
     public void ADownloadNobodyPollsForFiveMinutesIsStoppedAndDeleted()
@@ -343,6 +364,13 @@ public class PreparedDownloadJobsTests
 
         public void Finish(PreparedDownloadResult result) => _finished(result);
 
-        public void Stop() => Stopped = true;
+        /// <summary>Runs while ffmpeg is exiting, before Stop returns.</summary>
+        public Action? Stopping { get; set; }
+
+        public void Stop()
+        {
+            Stopping?.Invoke();
+            Stopped = true;
+        }
     }
 }

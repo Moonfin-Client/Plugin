@@ -112,6 +112,9 @@ public sealed class PreparedDownloadJobs
     private readonly Dictionary<string, Job> _jobs = new(StringComparer.Ordinal);
     private readonly List<Job> _queue = new();
     private readonly Dictionary<string, Gone> _gone = new(StringComparer.Ordinal);
+
+    // Conversions removed while ffmpeg may still be exiting: each keeps its slot until then.
+    private readonly HashSet<Job> _stopping = new();
     private readonly IPreparedDownloadRunner _runner;
     private readonly Func<int> _conversionSlots;
     private readonly Func<DateTime> _utcNow;
@@ -298,6 +301,7 @@ public sealed class PreparedDownloadJobs
         catch (Exception ex)
         {
             OnFinished(job, PreparedDownloadResult.Failed(ex.Message));
+            Release(job);
             return;
         }
 
@@ -316,6 +320,7 @@ public sealed class PreparedDownloadJobs
         {
             run.Stop();
             _runner.DeleteFiles(job.Id);
+            Release(job);
         }
     }
 
@@ -372,11 +377,33 @@ public sealed class PreparedDownloadJobs
     // callback takes the lock on its way out.
     private void Clean(List<Removed> removed)
     {
-        foreach (var (id, run) in removed)
+        foreach (var (job, run) in removed)
         {
             run?.Stop();
-            _runner.DeleteFiles(id);
+            _runner.DeleteFiles(job.Id);
+
+            // Without a run, ffmpeg was still starting; Launch stops it and frees the slot.
+            if (run is not null)
+            {
+                Release(job);
+            }
         }
+    }
+
+    private void Release(Job job)
+    {
+        List<Job> promoted;
+        lock (_gate)
+        {
+            if (!_stopping.Remove(job))
+            {
+                return;
+            }
+
+            promoted = PromoteLocked();
+        }
+
+        promoted.ForEach(Launch);
     }
 
     private void RemoveLocked(Job job, List<Removed> removed)
@@ -384,8 +411,13 @@ public sealed class PreparedDownloadJobs
         _jobs.Remove(job.Id);
         _queue.Remove(job);
         job.Removed = true;
+        if (job.Request.IsConversion && job.State == PreparedDownloadState.Preparing)
+        {
+            _stopping.Add(job);
+        }
+
         _gone[job.Id] = new Gone(job.Request.UserId, _utcNow());
-        removed.Add(new Removed(job.Id, job.Run));
+        removed.Add(new Removed(job, job.Run));
         job.Run = null;
     }
 
@@ -425,7 +457,7 @@ public sealed class PreparedDownloadJobs
     private int Slots() => Math.Max(1, _conversionSlots());
 
     private int RunningConversionsLocked() =>
-        _jobs.Values.Count(j => j.Request.IsConversion && j.State == PreparedDownloadState.Preparing);
+        _jobs.Values.Count(j => j.Request.IsConversion && j.State == PreparedDownloadState.Preparing) + _stopping.Count;
 
     private long PendingBytesLocked() =>
         _jobs.Values.Where(j => j.IsActive).Sum(j => Math.Max(0, j.Request.EstimateBytes - j.Progress.WrittenBytes));
@@ -487,5 +519,5 @@ public sealed class PreparedDownloadJobs
 
     private readonly record struct Gone(Guid UserId, DateTime Since);
 
-    private readonly record struct Removed(string Id, IPreparedDownloadRun? Run);
+    private readonly record struct Removed(Job Job, IPreparedDownloadRun? Run);
 }
