@@ -55,6 +55,27 @@ public class PreparedDownloadEstimateTests
         Assert.Equal(2_145_606_200, PreparedDownloadEstimate.Bytes(source, TestFilm.Medium, videoBitrate: 2_000_000));
     }
 
+    // From the review of this change: picture subtitles inside the film are copied, and were not
+    // counted. One with a known 40 kbit/s and one at the 100 kbit/s allowance, with two audio
+    // tracks at 128 kbit/s and 2 Mbit/s of video: 7200 s x 2,396,000 bit/s / 8 = 2,156,400,000
+    // bytes, plus the 6,200-byte subtitle file.
+    [Fact]
+    public void PictureSubtitlesInsideTheFilmAreCountedAtTheirBitrateOrTheAllowance()
+    {
+        var film = TestFilm.Source();
+        var source = new DownloadSource
+        {
+            Path = film.Path, SizeBytes = film.SizeBytes, RunTimeTicks = film.RunTimeTicks,
+            Tracks = film.Tracks.Concat(new[]
+            {
+                new DownloadTrack { Kind = DownloadTrackKind.Subtitle, Codec = "hdmv_pgs_subtitle", Language = "fra", BitRate = 40_000 },
+                new DownloadTrack { Kind = DownloadTrackKind.Subtitle, Codec = "hdmv_pgs_subtitle", Language = "eng" },
+            }).ToList(),
+        };
+
+        Assert.Equal(2_156_406_200, PreparedDownloadEstimate.Bytes(source, TestFilm.Medium, videoBitrate: 2_000_000));
+    }
+
     // From the review of this change: a size with a width and no bitrate settles at 0 in
     // Jellyfin's encoder, which then encodes without a cap, and was counted as no video at all.
     [Fact]
