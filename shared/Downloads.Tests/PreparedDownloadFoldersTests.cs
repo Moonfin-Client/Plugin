@@ -46,16 +46,7 @@ public sealed class PreparedDownloadFoldersTests : IDisposable
     public void AFolderThatCouldNotBeRemovedIsRemovedOnALaterSweep()
     {
         var folder = _folders.Create(Path.Combine(_transcodes, "moonbase-downloads"), JobId);
-        var file = Path.Combine(folder, "Test Film (2020).mkv");
-        File.WriteAllBytes(file, new byte[4096]);
-
-        // Windows refuses while a reader holds the file; elsewhere a folder without write
-        // permission refuses the same way.
-        var reader = OperatingSystem.IsWindows() ? new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read) : null;
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-        }
+        var reader = RefuseRemoval(folder);
 
         _folders.Delete(JobId);
         _folders.RetryFailed();
@@ -63,14 +54,77 @@ public sealed class PreparedDownloadFoldersTests : IDisposable
         Assert.True(Directory.Exists(folder));
         Assert.Equal(new[] { folder }, _failures);
 
+        AllowRemoval(folder, reader);
+        _folders.RetryFailed();
+
+        Assert.False(Directory.Exists(folder));
+    }
+
+    // Review finding on the pull request: when the cleanup at start failed, a later sweep
+    // deleted the whole downloads folder, with the downloads made since.
+    [Fact]
+    public void ALeftoverFolderIsRetriedWithoutTheDownloadsMadeSince()
+    {
+        var root = Path.Combine(_transcodes, "moonbase-downloads");
+        var leftover = Path.Combine(root, "0c1e9a3b1f8d4b6e9d2a7c5f3e1b8a4d");
+        Directory.CreateDirectory(leftover);
+        var reader = RefuseRemoval(leftover);
+
+        _folders.DeleteLeftovers(root);
+        var ready = _folders.Create(root, JobId);
+        File.WriteAllBytes(Path.Combine(ready, "Test Film (2020).mkv"), new byte[4096]);
+        AllowRemoval(leftover, reader);
+        _folders.RetryFailed();
+
+        Assert.False(Directory.Exists(leftover));
+        Assert.True(File.Exists(Path.Combine(ready, "Test Film (2020).mkv")));
+    }
+
+    // Review finding on the pull request: a folder whose parent could not be searched read as
+    // already gone, so it was never tried again. The test takes the permission away with Unix
+    // file modes, which Windows does not have.
+    [Fact]
+    public void AFolderThatCouldNotBeReachedIsTriedAgain()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var root = Path.Combine(_transcodes, "moonbase-downloads");
+        var folder = _folders.Create(root, JobId);
+        File.WriteAllBytes(Path.Combine(folder, "Test Film (2020).mkv"), new byte[4096]);
+        File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+
+        _folders.Delete(JobId);
+        File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        _folders.RetryFailed();
+
+        Assert.Equal(new[] { folder }, _failures);
+        Assert.False(Directory.Exists(folder));
+    }
+
+    // Windows refuses while a reader holds a file; elsewhere a folder without write permission
+    // refuses the same way.
+    private static FileStream? RefuseRemoval(string folder)
+    {
+        var file = Path.Combine(folder, "Test Film (2020).mkv");
+        File.WriteAllBytes(file, new byte[4096]);
+        if (OperatingSystem.IsWindows())
+        {
+            return new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        }
+
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        return null;
+    }
+
+    private static void AllowRemoval(string folder, FileStream? reader)
+    {
         reader?.Dispose();
         if (!OperatingSystem.IsWindows())
         {
             File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
-
-        _folders.RetryFailed();
-
-        Assert.False(Directory.Exists(folder));
     }
 }

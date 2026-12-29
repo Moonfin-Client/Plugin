@@ -52,20 +52,53 @@ public sealed class PreparedDownloadFolders
         DeleteTree(folder);
     }
 
-    /// <summary>Removes a folder and everything in it, or keeps it for the next sweep.</summary>
-    public void DeleteTree(string folder)
+    /// <summary>Removes the folders a run before this one left under the transcode folder.</summary>
+    public void DeleteLeftovers(string root)
     {
+        string[] leftovers;
         try
         {
-            if (Directory.Exists(folder))
+            if (!Directory.Exists(root))
             {
-                Directory.Delete(folder, recursive: true);
+                return;
             }
 
+            leftovers = Directory.GetDirectories(root);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _firstFailure(root, ex);
+            return;
+        }
+
+        // One folder at a time, never the root: a failed folder is retried on its own, and a
+        // retry of the root would delete the downloads made since.
+        foreach (var folder in leftovers)
+        {
+            bool live;
             lock (_gate)
             {
-                _failed.Remove(folder);
+                live = _folders.ContainsKey(Path.GetFileName(folder));
             }
+
+            if (!live)
+            {
+                DeleteTree(folder);
+            }
+        }
+    }
+
+    /// <summary>Removes a folder and everything in it, or keeps it for the next sweep.</summary>
+    private void DeleteTree(string folder)
+    {
+        // Directory.Exists answers false when it cannot look, so only Delete tells a folder
+        // that is gone from one it may not reach.
+        try
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+        catch (DirectoryNotFoundException)
+        {
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -79,6 +112,13 @@ public sealed class PreparedDownloadFolders
             {
                 _firstFailure(folder, ex);
             }
+
+            return;
+        }
+
+        lock (_gate)
+        {
+            _failed.Remove(folder);
         }
     }
 

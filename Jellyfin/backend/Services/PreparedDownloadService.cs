@@ -65,7 +65,7 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
     public Task StartAsync(CancellationToken cancellationToken)
     {
         // Files from before a restart belong to downloads the new process never heard of.
-        _folders.DeleteTree(Root);
+        _folders.DeleteLeftovers(Root);
 
         _ = Task.Run(async () =>
         {
