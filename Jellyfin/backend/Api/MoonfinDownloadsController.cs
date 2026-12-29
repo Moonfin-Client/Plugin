@@ -92,7 +92,7 @@ public sealed class MoonfinDownloadsController : ControllerBase
         };
 
         var item = _libraryManager.GetItemById(body.ItemId);
-        if (item is not Video video || !UserReflection.IsVisibleStandaloneTo(item, user))
+        if (item is not Video || !UserReflection.IsVisibleStandaloneTo(item, user))
         {
             return NotFound();
         }
@@ -107,11 +107,6 @@ public sealed class MoonfinDownloadsController : ControllerBase
             return Refuse(StatusCodes.Status403Forbidden, "forbidden");
         }
 
-        if (!video.CanDownload())
-        {
-            return Refuse(StatusCodes.Status400BadRequest, "unsupported");
-        }
-
         var mediaSources = PreparedDownloadSources.MediaSources(item);
         var mediaSource = string.IsNullOrEmpty(body.MediaSourceId)
             ? mediaSources.FirstOrDefault()
@@ -119,6 +114,22 @@ public sealed class MoonfinDownloadsController : ControllerBase
         if (mediaSource is null)
         {
             return NotFound();
+        }
+
+        // Another version is an item of its own, perhaps in a library this person cannot open,
+        // and the server's download link sends the item it names. So the version itself is
+        // checked and linked, as /Items/{id}/Download checks the item it is given.
+        var version = Guid.TryParse(mediaSource.Id, out var versionId)
+            ? versionId == item.Id ? item : _libraryManager.GetItemById(versionId)
+            : null;
+        if (version is not Video versionVideo || !UserReflection.IsVisibleStandaloneTo(version, user))
+        {
+            return NotFound();
+        }
+
+        if (!versionVideo.CanDownload())
+        {
+            return Refuse(StatusCodes.Status400BadRequest, "unsupported");
         }
 
         var fileName = FileName(mediaSource.Path);
@@ -129,7 +140,7 @@ public sealed class MoonfinDownloadsController : ControllerBase
             RemainingSeconds = 0,
             SizeBytes = mediaSource.Size,
             FileName = Path.GetFileName(mediaSource.Path),
-            FileUrl = "/Items/" + item.Id.ToString("N", CultureInfo.InvariantCulture) + "/Download",
+            FileUrl = "/Items/" + version.Id.ToString("N", CultureInfo.InvariantCulture) + "/Download",
         };
 
         // Disc folders and images hold their tracks in a layout ffmpeg reads only through the
