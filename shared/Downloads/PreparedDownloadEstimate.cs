@@ -23,6 +23,12 @@ public static class PreparedDownloadEstimate
         var plan = PreparedDownloadArguments.Plan(source);
         var files = plan.Tracks.Where(t => t.Source.IsExternal).Sum(t => t.Source.FileSizeBytes ?? 0);
 
+        // A conversion writes every audio track again as AAC, counted below, and copies only the
+        // subtitle files beside the film.
+        var subtitleFiles = plan.Tracks
+            .Where(t => t.Source.IsExternal && t.Source.Kind == DownloadTrackKind.Subtitle)
+            .Sum(t => t.Source.FileSizeBytes ?? 0);
+
         // Without a runtime or a video bitrate to count from, the film's own size is the bound.
         if (preset.IsOriginal
             || source.RunTimeTicks is not > 0
@@ -36,7 +42,7 @@ public static class PreparedDownloadEstimate
             + ((double)audioTracks * (preset.AudioBitrate ?? PreparedDownloadArguments.DefaultAudioBitrate));
         var seconds = source.RunTimeTicks.Value / (double)TimeSpan.TicksPerSecond;
 
-        return (long)Math.Round(seconds * bitsPerSecond / 8) + files;
+        return (long)Math.Round(seconds * bitsPerSecond / 8) + subtitleFiles;
     }
 
     /// <param name="estimateBytes">What the new download will write.</param>

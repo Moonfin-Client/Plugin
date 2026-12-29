@@ -1,3 +1,4 @@
+using System.Linq;
 using Xunit;
 
 namespace Moonfin.Downloads.Tests;
@@ -32,6 +33,26 @@ public class PreparedDownloadEstimateTests
 
         // 7200 s x (1,000,000 + 128,000) bit/s / 8.
         Assert.Equal(1_015_200_000, PreparedDownloadEstimate.Bytes(lowBitrate, TestFilm.Medium, videoBitrate: 1_000_000));
+    }
+
+    // From the review of this change: an audio file beside the film was counted at its full size
+    // on top of its converted AAC track. Three audio tracks at 128 kbit/s and 2 Mbit/s of video
+    // is 7200 s x 2,384,000 bit/s / 8 = 2,145,600,000 bytes, plus the 6,200-byte subtitle file.
+    [Fact]
+    public void AnAudioFileBesideTheFilmIsCountedAsItsConvertedTrackOnly()
+    {
+        var film = TestFilm.Source();
+        var dub = new DownloadTrack
+        {
+            Kind = DownloadTrackKind.Audio, Codec = "aac", Language = "fra", IsExternal = true,
+            Path = TestFilm.Folder + "/Test Film (2020).fr.mka", FileSizeBytes = 900_000_000,
+        };
+        var source = new DownloadSource
+        {
+            Path = film.Path, SizeBytes = film.SizeBytes, RunTimeTicks = film.RunTimeTicks, Tracks = film.Tracks.Append(dub).ToList(),
+        };
+
+        Assert.Equal(2_145_606_200, PreparedDownloadEstimate.Bytes(source, TestFilm.Medium, videoBitrate: 2_000_000));
     }
 
     // A copied video whose bitrate the server does not know; a conversion is never bigger than
