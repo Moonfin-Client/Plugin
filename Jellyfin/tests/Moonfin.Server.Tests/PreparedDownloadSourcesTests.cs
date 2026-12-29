@@ -52,7 +52,7 @@ public sealed class PreparedDownloadSourcesTests
         Assert.Equal(
             "-hide_banner -nostdin -loglevel error -i file:\"" + TestFilm.FilmPath + "\"" +
             " -sub_charenc iso-8859-1 -i file:\"" + TestFilm.GermanPath + "\"" +
-            " -map 0:0 -map 0:1 -map 0:2 -map 0:3 -map 0:4 -map 1:0 -map 0:t?" +
+            " -map 0:0 -map 0:1 -map 0:2 -map 0:3 -map 0:4 -map 1:s:0 -map 0:t?" +
             " -c copy -c:s:2 srt -metadata:s:s:2 language=deu -disposition:s:2 0" +
             " -progress pipe:1 -nostats -f matroska -y \"" + TestFilm.OutputPath + "\"",
             PreparedDownloadArguments.Build(source, TestFilm.Original, TestFilm.OutputPath));

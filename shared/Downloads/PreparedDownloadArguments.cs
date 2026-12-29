@@ -226,30 +226,34 @@ public static class PreparedDownloadArguments
             }
         }
 
-        string ExternalMap(DownloadTrack track)
+        // Jellyfin lists only the streams of one kind from a file beside the video and renumbers
+        // them, so such a track is reached by its place among that file's tracks of its kind.
+        string ExternalMap(DownloadTrack track, string kind)
         {
-            var inFile = tracks.Where(t => t.IsExternal && string.Equals(t.Path, track.Path, StringComparison.Ordinal)).ToList();
-            return fileIndex[track.Path!].ToString(CultureInfo.InvariantCulture) + ":" +
-                   inFile.IndexOf(track).ToString(CultureInfo.InvariantCulture);
+            var sameKind = tracks.Where(t => t.IsExternal && t.Kind == track.Kind && string.Equals(t.Path, track.Path, StringComparison.Ordinal)).ToList();
+            return fileIndex[track.Path!].ToString(CultureInfo.InvariantCulture) + ":" + kind + ":" +
+                   sameKind.IndexOf(track).ToString(CultureInfo.InvariantCulture);
         }
+
+        string Map(DownloadTrack track, string kind) =>
+            track.IsExternal ? ExternalMap(track, kind) : "0:" + embeddedPosition[track].ToString(CultureInfo.InvariantCulture);
 
         var planned = new List<PlannedTrack>();
         if (video is not null)
         {
-            planned.Add(new PlannedTrack(video, "0:" + embeddedPosition[video].ToString(CultureInfo.InvariantCulture), "v:0", null));
+            planned.Add(new PlannedTrack(video, Map(video, "v"), "v:0", null));
         }
 
         var audioCount = 0;
         foreach (var track in embeddedAudio.Concat(externalAudio))
         {
-            var map = track.IsExternal ? ExternalMap(track) : "0:" + embeddedPosition[track].ToString(CultureInfo.InvariantCulture);
-            planned.Add(new PlannedTrack(track, map, "a:" + audioCount++.ToString(CultureInfo.InvariantCulture), null));
+            planned.Add(new PlannedTrack(track, Map(track, "a"), "a:" + audioCount++.ToString(CultureInfo.InvariantCulture), null));
         }
 
         var subtitleCount = 0;
         foreach (var track in embeddedSubtitles.Concat(externalSubtitles))
         {
-            var map = track.IsExternal ? ExternalMap(track) : "0:" + embeddedPosition[track].ToString(CultureInfo.InvariantCulture);
+            var map = Map(track, "s");
             planned.Add(new PlannedTrack(track, map, "s:" + subtitleCount++.ToString(CultureInfo.InvariantCulture), SubtitleEncoder(track)));
         }
 

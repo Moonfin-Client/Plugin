@@ -14,7 +14,7 @@ public class PreparedDownloadArgumentsTests
 
     // The positions count tracks inside the film only (video 0, audio 1 and 2, subtitles 3 and
     // 4), since Jellyfin lists the German file first; the German file is ffmpeg's second input.
-    private const string EveryTrack = "-map 0:0 -map 0:1 -map 0:2 -map 0:3 -map 0:4 -map 1:0 -map 0:t?";
+    private const string EveryTrack = "-map 0:0 -map 0:1 -map 0:2 -map 0:3 -map 0:4 -map 1:s:0 -map 0:t?";
 
     [Fact]
     public void Original_CopiesEveryTrackAndAddsTheSubtitleFileWithItsLanguage()
@@ -173,7 +173,7 @@ public class PreparedDownloadArgumentsTests
 
         var args = PreparedDownloadArguments.Build(source, TestFilm.Original, TestFilm.OutputPath);
 
-        Assert.Contains(" -map 0:0 -map 0:1 -map 0:3 -map 1:0 -map 0:t? ", args);
+        Assert.Contains(" -map 0:0 -map 0:1 -map 0:3 -map 1:s:0 -map 0:t? ", args);
         Assert.Contains(" -metadata:s:s:1 language=deu ", args);
     }
 
@@ -199,6 +199,28 @@ public class PreparedDownloadArgumentsTests
         var args = PreparedDownloadArguments.Build(recording, TestFilm.Original, TestFilm.OutputPath);
 
         Assert.Contains(" -map 0:0 -map 0:1 -map 0:3 -map 0:5 -map 0:t? ", args);
+    }
+
+    // Review finding on the pull request: Jellyfin keeps only the audio of an audio file beside
+    // the film, so a cover picture stored first in that file is not in its list. A plain 1:0
+    // would copy the picture instead of the dub; counting audio tracks only reaches the dub.
+    [Fact]
+    public void AnAudioFileBesideTheFilmIsMappedByItsAudioTracksOnly()
+    {
+        var dub = new DownloadTrack
+        {
+            Kind = DownloadTrackKind.Audio, Codec = "aac", Language = "fra", IsExternal = true,
+            Path = TestFilm.Folder + "/Test Film (2020).fr.mka",
+        };
+        var film = new DownloadSource
+        {
+            Path = TestFilm.FilmPath,
+            Tracks = new List<DownloadTrack> { TestFilm.German(), TestFilm.Video, TestFilm.EnglishAudio, dub },
+        };
+
+        var args = PreparedDownloadArguments.Build(film, TestFilm.Original, TestFilm.OutputPath);
+
+        Assert.Contains(" -map 0:0 -map 0:1 -map 1:a:0 -map 2:s:0 -map 0:t? ", args);
     }
 
     [Fact]
