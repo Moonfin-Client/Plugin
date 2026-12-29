@@ -29,24 +29,13 @@ public sealed class PreparedDownloadFolders
     {
         var folder = Path.Combine(root, jobId);
 
-        // Recorded before it exists, so a search for leftovers that lists it finds it recorded.
+        // Made and recorded under one lock: a search for leftovers that lists the folder then
+        // finds it recorded, and a removal finds either the folder or no record. A removal with
+        // no record leaves the folder to the one after ffmpeg starts.
         lock (_gate)
         {
-            _folders[jobId] = folder;
-        }
-
-        try
-        {
             Directory.CreateDirectory(folder);
-        }
-        catch
-        {
-            lock (_gate)
-            {
-                _folders.Remove(jobId);
-            }
-
-            throw;
+            _folders[jobId] = folder;
         }
 
         return folder;
