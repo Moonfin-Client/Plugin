@@ -12,13 +12,6 @@ public static class PreparedDownloadEstimate
     /// <summary>Space every check leaves free on the disk, so a download never fills it.</summary>
     public const long ReserveBytes = 1L << 30;
 
-    /// <summary>
-    /// Bits per second counted for a picture subtitle inside the film whose bitrate the server
-    /// does not know. Jellyfin reads a subtitle's bitrate only from ffprobe's stream figure,
-    /// which a Matroska subtitle track rarely has.
-    /// </summary>
-    public const int PictureSubtitleBitrate = 100_000;
-
     /// <param name="source">The film and the tracks the download carries.</param>
     /// <param name="preset">The size asked for.</param>
     /// <param name="videoBitrate">
@@ -48,12 +41,15 @@ public static class PreparedDownloadEstimate
 
         var audioTracks = plan.Tracks.Count(t => t.Source.Kind == DownloadTrackKind.Audio);
 
-        // Subtitles inside the film are copied as they are. A text track without a bitrate is a
-        // few hundred kilobytes, so only a picture track is counted when its bitrate is unknown.
+        // Subtitles inside the film are copied as they are, counted only at a bitrate the server
+        // knows. Jellyfin takes a subtitle's bitrate only from ffprobe's stream figure, which a
+        // Matroska track rarely has, and gives a Matroska video the whole film's figure, which
+        // already holds them when the video is copied. A guess would refuse downloads that fit;
+        // the reserve covers what is left uncounted.
         var subtitles = plan.Tracks
             .Select(t => t.Source)
             .Where(t => t.Kind == DownloadTrackKind.Subtitle && !t.IsExternal)
-            .Sum(t => (double)(t.BitRate is > 0 ? t.BitRate.Value : t.IsTextSubtitle ? 0 : PictureSubtitleBitrate));
+            .Sum(t => (double)(t.BitRate ?? 0));
         var bitsPerSecond = bitrate
             + ((double)audioTracks * (preset.AudioBitrate ?? PreparedDownloadArguments.DefaultAudioBitrate))
             + subtitles;
