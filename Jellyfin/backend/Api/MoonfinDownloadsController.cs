@@ -263,13 +263,12 @@ public sealed class MoonfinDownloadsController : ControllerBase
         }
 
         // The deletion clock starts once a response that sent the last byte finished whole.
-        var reachesEnd = PreparedDownloadDelivery.ReachesEnd(Request.Headers.Range.ToString(), length);
+        var range = Request.Headers.Range.ToString();
         var context = HttpContext;
         context.Response.OnCompleted(() =>
         {
-            if (reachesEnd
-                && !context.RequestAborted.IsCancellationRequested
-                && context.Response.StatusCode is StatusCodes.Status200OK or StatusCodes.Status206PartialContent)
+            if (!context.RequestAborted.IsCancellationRequested
+                && PreparedDownloadDelivery.Delivered(context.Response.StatusCode, range, length))
             {
                 _downloads.Jobs.MarkDelivered(id);
             }

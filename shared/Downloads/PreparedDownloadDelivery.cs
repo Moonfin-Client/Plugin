@@ -3,21 +3,26 @@ using System.Net.Http.Headers;
 
 namespace Moonfin.Downloads;
 
-/// <summary>Reads whether a file response handed the browser the end of the file.</summary>
+/// <summary>Reads whether a finished file response handed the browser the end of the file.</summary>
 public static class PreparedDownloadDelivery
 {
-    public static bool ReachesEnd(string? rangeHeader, long length)
+    /// <param name="statusCode">The status the response was sent with.</param>
+    /// <param name="rangeHeader">The Range header the browser sent.</param>
+    /// <param name="length">The file's length in bytes.</param>
+    public static bool Delivered(int statusCode, string? rangeHeader, long length) => statusCode switch
     {
-        if (string.IsNullOrWhiteSpace(rangeHeader))
-        {
-            return true;
-        }
+        // The server sends the whole file whenever it does not honour the range: a stale
+        // If-Range, more than one range, or a header it cannot read.
+        200 => true,
+        206 => ReachesEnd(rangeHeader, length),
+        _ => false,
+    };
 
-        // The server sends the whole file for a header it cannot read or a unit other than bytes.
-        if (!RangeHeaderValue.TryParse(rangeHeader, out var range)
-            || !string.Equals(range.Unit, "bytes", StringComparison.OrdinalIgnoreCase))
+    private static bool ReachesEnd(string? rangeHeader, long length)
+    {
+        if (!RangeHeaderValue.TryParse(rangeHeader, out var range))
         {
-            return true;
+            return false;
         }
 
         foreach (var part in range.Ranges)
