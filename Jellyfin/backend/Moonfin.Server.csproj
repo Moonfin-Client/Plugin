@@ -38,6 +38,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Web/loader.js" LogicalName="Moonfin.Server.Web.loader.js" />
     <EmbeddedResource Include="Web/inject.html" LogicalName="Moonfin.Server.Web.inject.html" />
+    <EmbeddedResource Include="Web/quickconnect.html" LogicalName="Moonfin.Server.Web.quickconnect.html" />
     <EmbeddedResource Include="Pages/configPage.html" LogicalName="Moonfin.Server.Pages.configPage.html" />
     <EmbeddedResource Include="../../shared/EmulatorJS/player.html" LogicalName="Moonfin.Server.EmulatorJS.player.html" />
     <EmbeddedResource Include="../../shared/EmulatorJS/moonfin-bridge.js" LogicalName="Moonfin.Server.EmulatorJS.moonfin-bridge.js" />
