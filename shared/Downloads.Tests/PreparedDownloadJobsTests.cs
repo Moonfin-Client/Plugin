@@ -349,6 +349,23 @@ public class PreparedDownloadJobsTests
         Assert.Equal(PreparedDownloadState.Queued, Owner(queued, Carol).State);
     }
 
+    // Review finding on the pull request: the free space was read while every request waited on
+    // the downloads' lock, so a disk that stopped answering held the status of every download.
+    [Fact]
+    public void TheFreeSpaceIsReadWhileOtherRequestsGoOn()
+    {
+        var id = StartId(Converted(Alice));
+        var answered = false;
+
+        _jobs.Sweep(freeBytes: PlentyFree, freeBytesOf: _ =>
+        {
+            answered = System.Threading.Tasks.Task.Run(() => _jobs.Find(id, Alice, isAdmin: false)).Wait(TimeSpan.FromSeconds(5));
+            return PlentyFree;
+        });
+
+        Assert.True(answered);
+    }
+
     [Fact]
     public void ShutdownStopsAndDeletesEverything()
     {

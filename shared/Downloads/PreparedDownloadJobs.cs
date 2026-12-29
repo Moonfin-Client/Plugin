@@ -262,17 +262,28 @@ public sealed class PreparedDownloadJobs
         var removed = new List<Removed>();
         var stopped = new List<Removed>();
         List<Job> promoted;
+        List<string> preparing;
+        lock (_gate)
+        {
+            preparing = _jobs.Values.Where(j => j.State == PreparedDownloadState.Preparing).Select(j => j.Id).ToList();
+        }
+
+        // The estimates leave out what the server cannot measure, such as subtitles inside a film
+        // and Jellyfin's own playback conversions on the same disk, so the disk itself is the
+        // last check. It is read outside the lock: a disk that stops answering would otherwise
+        // hold every request for every download.
+        var low = preparing
+            .Where(id => (freeBytesOf is null ? freeBytes : freeBytesOf(id)) < LowSpaceBytes)
+            .ToHashSet(StringComparer.Ordinal);
+
         lock (_gate)
         {
             var now = _utcNow();
 
-            // The estimates leave out what the server cannot measure, such as subtitles inside a
-            // film and Jellyfin's own playback conversions on the same disk, so the disk itself
-            // is the last check.
             _lowOnSpace = freeBytes < LowSpaceBytes;
             foreach (var job in _jobs.Values.Where(j => j.State == PreparedDownloadState.Preparing).ToList())
             {
-                if ((freeBytesOf is null ? freeBytes : freeBytesOf(job.Id)) < LowSpaceBytes)
+                if (low.Contains(job.Id))
                 {
                     job.State = PreparedDownloadState.Failed;
                     job.Failed = now;
