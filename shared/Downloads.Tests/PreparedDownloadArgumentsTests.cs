@@ -47,6 +47,26 @@ public class PreparedDownloadArgumentsTests
             args);
     }
 
+    // Review finding on the pull request: with a hardware decoder Jellyfin ends its input
+    // arguments with -noautoscale, an output option. Left before the German file's -i, ffmpeg
+    // stopped with "Error opening input files: Invalid argument" on Jellyfin 12.4 with
+    // VideoToolbox decoding.
+    [Fact]
+    public void Converted_WithAHardwareDecoderNoautoscaleComesAfterTheFilesBesideTheFilm()
+    {
+        // The halves Jellyfin 12.4 built for the test film at Medium with VideoToolbox.
+        var video = new ConvertedVideo
+        {
+            InputArguments = "-analyzeduration 200M -probesize 1G -f matroska -init_hw_device videotoolbox=vt" +
+                             " -hwaccel videotoolbox -noautorotate " + FilmInput + " -noautoscale",
+            VideoArguments = "-codec:v:0 h264_videotoolbox -prio_speed 1 -b:v 2000000 -qmin -1 -qmax -1",
+        };
+
+        var args = PreparedDownloadArguments.Build(TestFilm.Source(), TestFilm.Medium, TestFilm.OutputPath, video);
+
+        Assert.Contains(" -noautorotate " + FilmInput + " " + GermanInput + " -noautoscale " + EveryTrack + " ", args);
+    }
+
     // Jellyfin's own converter passes -map_metadata -1, which removes the language of every
     // track; a file whose tracks are all "unknown" is the bug this feature exists to fix.
     [Fact]

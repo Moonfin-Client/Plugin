@@ -29,6 +29,8 @@ public static class PreparedDownloadArguments
         "utf-8", "utf8", "ascii", "us-ascii",
     };
 
+    private const string NoAutoScale = " -noautoscale";
+
     private static readonly Regex LanguageCode = new("^[A-Za-z]{2,3}$", RegexOptions.CultureInvariant);
 
     // Character set names such as windows-1252 or ISO-8859-1; anything else is not passed on.
@@ -45,11 +47,19 @@ public static class PreparedDownloadArguments
     {
         var plan = Plan(source);
         var converted = preset.IsOriginal ? null : video ?? SoftwareVideo(source, preset);
-        var args = new List<string>
+        var input = converted?.InputArguments ?? Input(source.Path);
+
+        // Jellyfin ends its input arguments with -noautoscale when a hardware decoder reads the
+        // film. That is an output option: placed before the files beside the video, ffmpeg takes
+        // it for an option of the next input and stops.
+        var afterInputs = string.Empty;
+        if (input.EndsWith(NoAutoScale, StringComparison.Ordinal))
         {
-            "-hide_banner -nostdin -loglevel error",
-            converted?.InputArguments ?? Input(source.Path),
-        };
+            input = input.Substring(0, input.Length - NoAutoScale.Length);
+            afterInputs = NoAutoScale.Trim();
+        }
+
+        var args = new List<string> { "-hide_banner -nostdin -loglevel error", input };
 
         foreach (var file in plan.Files)
         {
@@ -60,6 +70,8 @@ public static class PreparedDownloadArguments
 
             args.Add(Input(file.Path));
         }
+
+        args.Add(afterInputs);
 
         args.AddRange(plan.Tracks.Select(t => "-map " + t.Map));
         args.Add("-map 0:t?");
