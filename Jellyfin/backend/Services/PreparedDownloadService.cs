@@ -78,7 +78,7 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
                     {
                         if (Enabled)
                         {
-                            Jobs.Sweep();
+                            Jobs.Sweep(FreeBytes());
                         }
                         else
                         {

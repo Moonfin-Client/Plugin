@@ -108,6 +108,12 @@ public sealed class PreparedDownloadJobs
     /// <summary>How long a removed download still answers as gone rather than unknown.</summary>
     public static readonly TimeSpan KeepGone = TimeSpan.FromHours(24);
 
+    /// <summary>
+    /// Free space below which downloads being prepared stop: half the space a new download
+    /// must leave free, so a sweep stops them before they reach it.
+    /// </summary>
+    public const long LowSpaceBytes = PreparedDownloadEstimate.ReserveBytes / 2;
+
     private readonly object _gate = new();
     private readonly Dictionary<string, Job> _jobs = new(StringComparer.Ordinal);
     private readonly List<Job> _queue = new();
@@ -115,6 +121,7 @@ public sealed class PreparedDownloadJobs
 
     // Conversions removed while ffmpeg may still be exiting: each keeps its slot until then.
     private readonly HashSet<Job> _stopping = new();
+    private bool _lowOnSpace;
     private readonly IPreparedDownloadRunner _runner;
     private readonly Func<int> _conversionSlots;
     private readonly Func<DateTime> _utcNow;
@@ -240,14 +247,42 @@ public sealed class PreparedDownloadJobs
         }
     }
 
-    /// <summary>Removes what has waited too long: unpolled downloads, saved files and failures.</summary>
-    public void Sweep()
+    /// <summary>
+    /// Removes what has waited too long: unpolled downloads, saved files and failures. Below
+    /// <see cref="LowSpaceBytes"/> of free space it stops every download being prepared and
+    /// starts none from the line until the space comes back.
+    /// </summary>
+    /// <param name="freeBytes">Free space where files are written, or null when it cannot be measured.</param>
+    public void Sweep(long? freeBytes = null)
     {
         var removed = new List<Removed>();
+        var stopped = new List<Removed>();
         List<Job> promoted;
         lock (_gate)
         {
             var now = _utcNow();
+
+            // The estimates leave out what the server cannot measure, such as subtitles inside a
+            // film and Jellyfin's own playback conversions on the same disk, so the disk itself
+            // is the last check.
+            _lowOnSpace = freeBytes < LowSpaceBytes;
+            if (_lowOnSpace)
+            {
+                foreach (var job in _jobs.Values.Where(j => j.State == PreparedDownloadState.Preparing).ToList())
+                {
+                    job.State = PreparedDownloadState.Failed;
+                    job.Failed = now;
+                    job.FailureReason = "The server ran low on disk space";
+                    job.StoppedForSpace = true;
+                    if (job.Request.IsConversion)
+                    {
+                        _stopping.Add(job);
+                    }
+
+                    stopped.Add(new Removed(job, job.Run));
+                    job.Run = null;
+                }
+            }
             foreach (var job in _jobs.Values.ToList())
             {
                 var expired = job.State switch
@@ -273,6 +308,7 @@ public sealed class PreparedDownloadJobs
         }
 
         Clean(removed);
+        Clean(stopped);
         promoted.ForEach(Launch);
     }
 
@@ -308,14 +344,14 @@ public sealed class PreparedDownloadJobs
         bool cancelled;
         lock (_gate)
         {
-            cancelled = job.Removed;
+            cancelled = job.Removed || job.StoppedForSpace;
             if (!cancelled && job.State == PreparedDownloadState.Preparing)
             {
                 job.Run = run;
             }
         }
 
-        // Cancelled while ffmpeg was starting: the removal found no run to stop.
+        // Cancelled or stopped for space while ffmpeg was starting: there was no run to stop.
         if (cancelled)
         {
             run.Stop();
@@ -424,7 +460,7 @@ public sealed class PreparedDownloadJobs
     private List<Job> PromoteLocked()
     {
         var promoted = new List<Job>();
-        while (_queue.Count > 0 && RunningConversionsLocked() < Slots())
+        while (!_lowOnSpace && _queue.Count > 0 && RunningConversionsLocked() < Slots())
         {
             var next = _queue[0];
             _queue.RemoveAt(0);
@@ -497,6 +533,9 @@ public sealed class PreparedDownloadJobs
 
         /// <summary>Set once the job left the list; a run that starts or ends late does nothing.</summary>
         public bool Removed { get; set; }
+
+        /// <summary>Set once the disk ran low while it was prepared; a run that starts late is stopped.</summary>
+        public bool StoppedForSpace { get; set; }
 
         public IPreparedDownloadRun? Run { get; set; }
 

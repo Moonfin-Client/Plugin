@@ -307,6 +307,29 @@ public class PreparedDownloadJobsTests
         Assert.Equal((MediumBytes - 1_000_000_000) + MediumBytes, _jobs.PendingBytes());
     }
 
+    // Review finding on the pull request: the estimates leave out what the server cannot
+    // measure, so downloads in line could together fill the disk past the one reserve.
+    [Fact]
+    public void WhenTheDiskRunsLowTheDownloadsBeingPreparedStopAndNoneStartsUntilSpaceReturns()
+    {
+        var running = StartId(Converted(Alice));
+        var copy = StartId(Original(Bob));
+        var queued = StartId(Converted(Carol));
+
+        _jobs.Sweep(freeBytes: 400_000_000);
+
+        Assert.True(_runner.Run(running).Stopped);
+        Assert.True(_runner.Run(copy).Stopped);
+        Assert.Equal(new[] { copy, running }.OrderBy(x => x), _runner.Deleted.OrderBy(x => x));
+        Assert.Equal(PreparedDownloadState.Failed, Owner(running, Alice).State);
+        Assert.Equal("The server ran low on disk space", Owner(running, Alice).FailureReason);
+        Assert.Equal(PreparedDownloadState.Queued, Owner(queued, Carol).State);
+
+        _jobs.Sweep(freeBytes: PlentyFree);
+
+        Assert.Equal(PreparedDownloadState.Preparing, Owner(queued, Carol).State);
+    }
+
     [Fact]
     public void ShutdownStopsAndDeletesEverything()
     {
