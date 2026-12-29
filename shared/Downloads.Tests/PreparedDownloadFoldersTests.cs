@@ -104,6 +104,33 @@ public sealed class PreparedDownloadFoldersTests : IDisposable
         Assert.False(Directory.Exists(folder));
     }
 
+    // Review finding on the pull request: when the downloads folder could not be listed at
+    // start, its leftovers were never looked for again. Unix file modes, which Windows does not
+    // have, take the listing away while still letting a download make its folder.
+    [Fact]
+    public void ALeftoverInAFolderThatCouldNotBeListedIsRemovedOnALaterSweep()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var root = Path.Combine(_transcodes, "moonbase-downloads");
+        var leftover = Path.Combine(root, "0c1e9a3b1f8d4b6e9d2a7c5f3e1b8a4d");
+        Directory.CreateDirectory(leftover);
+        File.SetUnixFileMode(root, UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        _folders.DeleteLeftovers(root);
+        var ready = _folders.Create(root, JobId);
+        File.WriteAllBytes(Path.Combine(ready, "Test Film (2020).mkv"), new byte[4096]);
+        File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        _folders.RetryFailed();
+
+        Assert.Equal(new[] { root }, _failures);
+        Assert.False(Directory.Exists(leftover));
+        Assert.True(File.Exists(Path.Combine(ready, "Test Film (2020).mkv")));
+    }
+
     // Windows refuses while a reader holds a file; elsewhere a folder without write permission
     // refuses the same way.
     private static FileStream? RefuseRemoval(string folder)

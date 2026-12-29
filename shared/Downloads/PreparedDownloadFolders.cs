@@ -15,6 +15,7 @@ public sealed class PreparedDownloadFolders
     private readonly object _gate = new();
     private readonly Dictionary<string, string> _folders = new(StringComparer.Ordinal);
     private readonly HashSet<string> _failed = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _unlisted = new(StringComparer.Ordinal);
     private readonly Action<string, Exception> _firstFailure;
 
     /// <param name="firstFailure">Told once about each folder that could not be removed.</param>
@@ -27,10 +28,25 @@ public sealed class PreparedDownloadFolders
     public string Create(string root, string jobId)
     {
         var folder = Path.Combine(root, jobId);
-        Directory.CreateDirectory(folder);
+
+        // Recorded before it exists, so a search for leftovers that lists it finds it recorded.
         lock (_gate)
         {
             _folders[jobId] = folder;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(folder);
+        }
+        catch
+        {
+            lock (_gate)
+            {
+                _folders.Remove(jobId);
+            }
+
+            throw;
         }
 
         return folder;
@@ -67,8 +83,23 @@ public sealed class PreparedDownloadFolders
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _firstFailure(root, ex);
+            bool first;
+            lock (_gate)
+            {
+                first = _unlisted.Add(root);
+            }
+
+            if (first)
+            {
+                _firstFailure(root, ex);
+            }
+
             return;
+        }
+
+        lock (_gate)
+        {
+            _unlisted.Remove(root);
         }
 
         // One folder at a time, never the root: a failed folder is retried on its own, and a
@@ -124,12 +155,15 @@ public sealed class PreparedDownloadFolders
 
     public void RetryFailed()
     {
+        List<string> unlisted;
         List<string> failed;
         lock (_gate)
         {
+            unlisted = _unlisted.ToList();
             failed = _failed.ToList();
         }
 
+        unlisted.ForEach(DeleteLeftovers);
         failed.ForEach(DeleteTree);
     }
 }
