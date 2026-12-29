@@ -18,9 +18,10 @@ public class PreparedDownloadEstimateTests
         Assert.Equal(2_030_406_200, PreparedDownloadEstimate.Bytes(TestFilm.Source(), TestFilm.Medium));
     }
 
-    // Jellyfin copies a video that already fits the preset, so a 1 Mbit/s source stays 1 Mbit/s.
+    // From the review of this change: Jellyfin's GetVideoBitrateParamValue raises a 1 Mbit/s
+    // film to 2.5 Mbit/s before capping it at the preset, so it is encoded at 2 Mbit/s.
     [Fact]
-    public void ConvertedNeverCountsMoreVideoThanTheSourceHas()
+    public void AConvertedFilmBelowThePresetIsCountedAtThePreset()
     {
         var lowBitrate = new DownloadSource
         {
@@ -29,8 +30,8 @@ public class PreparedDownloadEstimateTests
             Tracks = new[] { new DownloadTrack { Kind = DownloadTrackKind.Video, BitRate = 1_000_000 }, TestFilm.FrenchAudio },
         };
 
-        // 7200 s x (1,000,000 + 128,000) bit/s / 8.
-        Assert.Equal(1_015_200_000, PreparedDownloadEstimate.Bytes(lowBitrate, TestFilm.Medium));
+        // 7200 s x (2,000,000 + 128,000) bit/s / 8.
+        Assert.Equal(1_915_200_000, PreparedDownloadEstimate.Bytes(lowBitrate, TestFilm.Medium));
     }
 
     // Some files carry no runtime; a conversion is never bigger than the film it comes from.

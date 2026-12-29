@@ -18,9 +18,11 @@ public static class PreparedDownloadEstimate
         var files = plan.Tracks.Where(t => t.Source.IsExternal).Sum(t => t.Source.FileSizeBytes ?? 0);
 
         // Without a runtime or a video bitrate to count from, the film's own size is the bound.
+        // Jellyfin raises the bitrate of a film below the preset when it converts it, up to the
+        // preset and never past it, so the preset's bitrate bounds every conversion.
         if (preset.IsOriginal
             || source.RunTimeTicks is not > 0
-            || PreparedDownloadArguments.VideoBitrate(source, preset) is not { } videoBitrate)
+            || preset.MaxVideoBitrate is not { } videoBitrate)
         {
             return (source.SizeBytes ?? 0) + files;
         }
