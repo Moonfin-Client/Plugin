@@ -194,6 +194,9 @@ public class MoonfinSettingsProfile
     [JsonPropertyName("mergeContinueWatchingNextUp")]
     public bool? MergeContinueWatchingNextUp { get; set; }
 
+    [JsonPropertyName("enableRewatchingNextUp")]
+    public bool? EnableRewatchingNextUp { get; set; }
+
     [JsonPropertyName("continueWatchingDefaultAction")]
     public string? ContinueWatchingDefaultAction { get; set; }
 
