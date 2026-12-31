@@ -73,6 +73,7 @@
     <Compile Include="../../shared/PosterBadges/*.cs" Link="PosterBadges/%(Filename)%(Extension)" />
     <Compile Include="../../shared/WatchParty/*.cs" Link="WatchParty/%(Filename)%(Extension)" />
     <Compile Include="../../shared/Avatars/*.cs" Link="Avatars/%(Filename)%(Extension)" />
+    <Compile Include="../../shared/Downloads/*.cs" Link="Downloads/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../shared/Avatars/avatars.json" LogicalName="Moonfin.Avatars.avatars.json" />
     <EmbeddedResource Include="../../shared/Avatars/full/*.webp" LogicalName="Moonfin.Avatars.full.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../shared/Avatars/thumbs/*.png" LogicalName="Moonfin.Avatars.thumbs.%(Filename)%(Extension)" />

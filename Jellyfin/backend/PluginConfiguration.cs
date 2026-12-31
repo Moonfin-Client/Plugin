@@ -24,6 +24,19 @@ public class PluginConfiguration : BasePluginConfiguration, IGamesConfig
     public bool EnableSocketRelay { get; set; } = true;
 
     /// <summary>
+    /// Let Moonfin clients download a film or episode as one Matroska file that keeps every
+    /// audio track and subtitle, prepared on the server first. Users still need the server's
+    /// download permission, and the video transcoding permission for smaller sizes.
+    /// </summary>
+    public bool PreparedDownloadsEnabled { get; set; } = true;
+
+    /// <summary>
+    /// How many prepared downloads may re-encode video at the same time. Others wait in line;
+    /// downloads at Original size copy the tracks without re-encoding and never wait.
+    /// </summary>
+    public int PreparedDownloadsConversionsAtOnce { get; set; } = 1;
+
+    /// <summary>
     /// Enable Seerr integration for all users.
     /// </summary>
     public bool SeerrEnabled { get; set; } = false;
