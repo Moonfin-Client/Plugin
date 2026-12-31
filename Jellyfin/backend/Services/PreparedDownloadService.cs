@@ -34,7 +34,10 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
         _mediaEncoder = mediaEncoder;
         _configManager = configManager;
         _logger = logger;
-        _folders = new PreparedDownloadFolders((folder, ex) => _logger.LogWarning(ex, "Moonfin could not delete {Folder} yet and will try again", folder));
+        _folders = new PreparedDownloadFolders(
+            new JellyfinStateFile(),
+            Path.Combine(MoonfinPlugin.ResolveDataFolderPath(), "prepared-download-folders.json"),
+            (path, ex) => _logger.LogWarning(ex, "Moonfin could not read, write or delete {Path}", path));
         Jobs = new PreparedDownloadJobs(
             this,
             () => MoonfinPlugin.Instance?.Configuration?.PreparedDownloadsConversionsAtOnce ?? 1,
@@ -82,7 +85,17 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
     public Task StartAsync(CancellationToken cancellationToken)
     {
         // Files from before a restart belong to downloads the new process never heard of.
-        _folders.DeleteLeftovers(Root);
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                _folders.DeleteLeftovers(Root);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Moonfin could not remove the prepared downloads left from before the start");
+            }
+        });
 
         _ = Task.Run(async () =>
         {

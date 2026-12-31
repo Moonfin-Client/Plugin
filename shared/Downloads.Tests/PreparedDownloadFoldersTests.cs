@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Moonfin.LiveTv;
 using Xunit;
 
 namespace Moonfin.Downloads.Tests;
@@ -14,11 +15,13 @@ public sealed class PreparedDownloadFoldersTests : IDisposable
 
     private readonly string _transcodes = Path.Combine(Path.GetTempPath(), "moonbase-folders-tests-" + Guid.NewGuid().ToString("N"));
     private readonly List<string> _failures = new();
+    private readonly string _record;
     private readonly PreparedDownloadFolders _folders;
 
     public PreparedDownloadFoldersTests()
     {
-        _folders = new PreparedDownloadFolders((folder, _) => _failures.Add(folder));
+        _record = Path.Combine(_transcodes, "plugin-data", "prepared-download-folders.json");
+        _folders = Restart();
     }
 
     public void Dispose()
@@ -131,6 +134,68 @@ public sealed class PreparedDownloadFoldersTests : IDisposable
         Assert.True(File.Exists(Path.Combine(ready, "Test Film (2020).mkv")));
     }
 
+    [Fact]
+    public void ADownloadLeftInAnEarlierTranscodeFolderByACrashIsRemovedAtTheNextStart()
+    {
+        var before = Path.Combine(_transcodes, "transcodes", "moonbase-downloads");
+        var after = Path.Combine(_transcodes, "transcodes-moved", "moonbase-downloads");
+        var kept = _folders.Create(before, JobId);
+        File.WriteAllBytes(Path.Combine(kept, "Test Film (2020).mkv"), new byte[4096]);
+        _folders.Create(after, "e11a763403f74ccdbc81a3f253c0d9f0");
+
+        Restart().DeleteLeftovers(after);
+
+        Assert.False(Directory.Exists(kept));
+        Assert.Empty(_failures);
+    }
+
+    [Fact]
+    public void AnEarlierTranscodeFolderIsCleanedAgainAtEachStartUntilItsCleanupSucceeds()
+    {
+        var before = Path.Combine(_transcodes, "transcodes", "moonbase-downloads");
+        var after = Path.Combine(_transcodes, "transcodes-moved", "moonbase-downloads");
+        var kept = _folders.Create(before, JobId);
+        var reader = RefuseRemoval(kept);
+        _folders.Create(after, "e11a763403f74ccdbc81a3f253c0d9f0");
+
+        Restart().DeleteLeftovers(after);
+        AllowRemoval(kept, reader);
+        Restart().DeleteLeftovers(after);
+
+        Assert.False(Directory.Exists(kept));
+    }
+
+    [Fact]
+    public void AnEarlierTranscodeFolderIsNotTouchedAgainOnceItIsClean()
+    {
+        var before = Path.Combine(_transcodes, "transcodes", "moonbase-downloads");
+        var after = Path.Combine(_transcodes, "transcodes-moved", "moonbase-downloads");
+        _folders.Create(before, JobId);
+        _folders.Create(after, "e11a763403f74ccdbc81a3f253c0d9f0");
+        Restart().DeleteLeftovers(after);
+        var later = Path.Combine(before, "0c1e9a3b1f8d4b6e9d2a7c5f3e1b8a4d");
+        Directory.CreateDirectory(later);
+
+        Restart().DeleteLeftovers(after);
+
+        Assert.True(Directory.Exists(later));
+    }
+
+    [Fact]
+    public void ADownloadStillStartsWhenItsFolderCannotBeRecorded()
+    {
+        Directory.CreateDirectory(_transcodes);
+        File.WriteAllText(Path.Combine(_transcodes, "plugin-data"), string.Empty);
+        var folders = Restart();
+
+        var folder = folders.Create(Path.Combine(_transcodes, "moonbase-downloads"), JobId);
+
+        Assert.True(Directory.Exists(folder));
+        Assert.Equal(new[] { _record }, _failures);
+    }
+
+    private PreparedDownloadFolders Restart() => new(new PlainStateFile(), _record, (folder, _) => _failures.Add(folder));
+
     // Windows refuses while a reader holds a file; elsewhere a folder without write permission
     // refuses the same way.
     private static FileStream? RefuseRemoval(string folder)
@@ -153,5 +218,13 @@ public sealed class PreparedDownloadFoldersTests : IDisposable
         {
             File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
+    }
+
+    private sealed class PlainStateFile : IStateFile
+    {
+        public T? Read<T>(string path, Func<string, T?> parse)
+            where T : class => File.Exists(path) ? parse(File.ReadAllText(path)) : null;
+
+        public void Write(string path, string contents) => File.WriteAllText(path, contents);
     }
 }
