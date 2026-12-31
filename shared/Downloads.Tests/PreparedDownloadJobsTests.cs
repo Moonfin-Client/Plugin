@@ -5,16 +5,12 @@ using Xunit;
 
 namespace Moonfin.Downloads.Tests;
 
-// The rules a prepared download follows from the request to the deleted file, as the one-file
-// download design set them: one download at a time per person, stream copies at once,
-// conversions queued for the server's conversion slots, and every file removed on a timer.
 public class PreparedDownloadJobsTests
 {
     private static readonly Guid Alice = Guid.Parse("4f1b8a52-0d6c-4c8e-9a7e-2b0c1d9e5f11");
     private static readonly Guid Bob = Guid.Parse("a3c9e2d4-7b15-4f60-8e21-6d4b0f3a9c22");
     private static readonly Guid Carol = Guid.Parse("c7d2f1e0-5a34-4b98-b6c3-1e8f2a7d4b33");
 
-    // Test Film at Medium: TestFilm's two-hour estimate.
     private const long MediumBytes = 2_030_406_200;
     private const long OriginalBytes = 4_500_006_200;
     private const long PlentyFree = 500_000_000_000;
@@ -79,7 +75,6 @@ public class PreparedDownloadJobsTests
         Assert.Equal(new[] { first, second }, _runner.Runs.Select(r => r.JobId));
     }
 
-    // The administrator's Conversions at once setting is read each time a slot could open.
     [Fact]
     public void TwoSlotsRunTwoConversions()
     {
@@ -94,7 +89,6 @@ public class PreparedDownloadJobsTests
         Assert.Equal(new[] { first, second }, _runner.Runs.Select(r => r.JobId));
     }
 
-    // A stream copy reads and writes the disk without re-encoding, so it never waits.
     [Fact]
     public void OriginalStartsAtOnceWhileTheSlotsAreFull()
     {
@@ -117,7 +111,6 @@ public class PreparedDownloadJobsTests
         Assert.Single(_runner.Runs);
     }
 
-    // A finished file waiting to be saved does not stop its owner from preparing the next one.
     [Fact]
     public void AReadyDownloadDoesNotBlockTheNext()
     {
@@ -196,8 +189,6 @@ public class PreparedDownloadJobsTests
         Assert.Equal(PreparedDownloadState.Preparing, Owner(second, Bob).State);
     }
 
-    // Review finding on the pull request: ffmpeg takes a moment to exit once stopped, and a
-    // conversion asked for in that moment started beside it, past the admin's limit.
     [Fact]
     public void AStoppedConversionKeepsItsSlotUntilFfmpegHasExited()
     {
@@ -217,7 +208,6 @@ public class PreparedDownloadJobsTests
         Assert.Equal(new[] { first, second }, _runner.Runs.Select(r => r.JobId));
     }
 
-    // Closing the tab stops the polling; the server stops writing a file nobody will collect.
     [Fact]
     public void ADownloadNobodyPollsForFiveMinutesIsStoppedAndDeleted()
     {
@@ -296,7 +286,6 @@ public class PreparedDownloadJobsTests
         Assert.Empty(_runner.Runs);
     }
 
-    // Bytes a download being prepared will still write count against the free space of the next.
     [Fact]
     public void PendingBytesAreWhatRunningDownloadsWillStillWrite()
     {
@@ -307,8 +296,6 @@ public class PreparedDownloadJobsTests
         Assert.Equal((MediumBytes - 1_000_000_000) + MediumBytes, _jobs.PendingBytes());
     }
 
-    // Review finding on the pull request: the estimates leave out what the server cannot
-    // measure, so downloads in line could together fill the disk past the one reserve.
     [Fact]
     public void WhenTheDiskRunsLowTheDownloadsBeingPreparedStopAndNoneStartsUntilSpaceReturns()
     {
@@ -330,9 +317,6 @@ public class PreparedDownloadJobsTests
         Assert.Equal(PreparedDownloadState.Preparing, Owner(queued, Carol).State);
     }
 
-    // Review finding on the pull request: after the transcode folder moves, a download keeps
-    // writing to the disk it started on, so it is checked against that disk, and the new
-    // folder's disk decides only whether the line moves.
     [Fact]
     public void EachDownloadIsCheckedAgainstTheDiskItIsWrittenTo()
     {
@@ -349,8 +333,6 @@ public class PreparedDownloadJobsTests
         Assert.Equal(PreparedDownloadState.Queued, Owner(queued, Carol).State);
     }
 
-    // Review finding on the pull request: the free space was read while every request waited on
-    // the downloads' lock, so a disk that stopped answering held the status of every download.
     [Fact]
     public void TheFreeSpaceIsReadWhileOtherRequestsGoOn()
     {

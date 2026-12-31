@@ -24,13 +24,10 @@ public static class PreparedDownloadEstimate
         var plan = PreparedDownloadArguments.Plan(source);
         var files = plan.Tracks.Where(t => t.Source.IsExternal).Sum(t => t.Source.FileSizeBytes ?? 0);
 
-        // A conversion writes every audio track again as AAC, counted below, and copies only the
-        // subtitle files beside the film.
         var subtitleFiles = plan.Tracks
             .Where(t => t.Source.IsExternal && t.Source.Kind == DownloadTrackKind.Subtitle)
             .Sum(t => t.Source.FileSizeBytes ?? 0);
 
-        // Without a runtime or a video bitrate to count from, the estimate is the film's own size.
         if (preset.IsOriginal
             || source.RunTimeTicks is not > 0
             || videoBitrate is not { } bitrate
@@ -41,11 +38,6 @@ public static class PreparedDownloadEstimate
 
         var audioTracks = plan.Tracks.Count(t => t.Source.Kind == DownloadTrackKind.Audio);
 
-        // Subtitles inside the film are copied as they are, counted only at a bitrate the server
-        // knows. Jellyfin takes a subtitle's bitrate only from ffprobe's stream figure, which a
-        // Matroska track rarely has, and gives a Matroska video the whole film's figure, which
-        // already holds them when the video is copied. A guess would refuse downloads that fit;
-        // the reserve covers what is left uncounted.
         var subtitles = plan.Tracks
             .Select(t => t.Source)
             .Where(t => t.Kind == DownloadTrackKind.Subtitle && !t.IsExternal)

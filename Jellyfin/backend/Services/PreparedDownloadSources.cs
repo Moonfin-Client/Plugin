@@ -10,8 +10,6 @@ namespace Moonfin.Server.Services;
 /// <summary>Reads an item's versions and tracks the way a prepared download needs them.</summary>
 internal static class PreparedDownloadSources
 {
-    // GetMediaSources returns List on 10.10 and IReadOnlyList from 10.11, so a compiled call
-    // would fail on newer servers; both are lists of MediaSourceInfo.
     private static readonly MethodInfo? GetMediaSourcesMethod = typeof(BaseItem)
         .GetMethods(BindingFlags.Public | BindingFlags.Instance)
         .FirstOrDefault(m => m.Name == nameof(BaseItem.GetMediaSources)
@@ -68,8 +66,6 @@ internal static class PreparedDownloadSources
         };
     }
 
-    // ffmpeg reads a VobSub pair through its .idx; Jellyfin lists the .sub, and its own
-    // encoder makes the same swap.
     private static string? ExternalPath(MediaStream stream, Func<string, bool> fileExists)
     {
         var path = stream.Path;

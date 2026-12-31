@@ -28,9 +28,6 @@ public sealed class PreparedDownloadSourcesTests
         MediaStreams = streams.ToList(),
     };
 
-    // The test film as Jellyfin 12.4 listed it after a scan, with the character set it read
-    // for the German file beside it. Every track comes out in one file, and the German one is
-    // read as Latin-1 and written as UTF-8.
     [Fact]
     public void TheServersListingGivesEveryTrackInOneFile()
     {
@@ -58,7 +55,6 @@ public sealed class PreparedDownloadSourcesTests
             PreparedDownloadArguments.Build(source, TestFilm.Original, TestFilm.OutputPath));
     }
 
-    // ffmpeg opens a VobSub pair through its .idx, which holds the timings and the palette.
     [Fact]
     public void AVobSubFileIsReadThroughItsIdx()
     {
@@ -75,7 +71,6 @@ public sealed class PreparedDownloadSourcesTests
         Assert.Equal(idx, source.Tracks[0].Path);
     }
 
-    // An MP4 keeps its cover art as a track of its own, and ffmpeg counts it with the rest.
     [Fact]
     public void CoverArtStaysInTheListSoTheTracksAfterItKeepTheirPositions()
     {

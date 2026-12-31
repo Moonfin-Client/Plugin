@@ -66,7 +66,6 @@ public sealed class FfmpegProgressReader
             return new FfmpegProgress(0, null, _writtenBytes, false);
         }
 
-        // out_time_us is in microseconds; a tick is a tenth of one.
         var writtenTicks = outTime * 10.0;
         var fraction = Math.Min(1, writtenTicks / runTime);
 

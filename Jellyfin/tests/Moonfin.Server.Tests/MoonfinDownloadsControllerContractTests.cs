@@ -26,8 +26,6 @@ public sealed class MoonfinDownloadsControllerContractTests : IDisposable
         }
     }
 
-    // "Download" is the policy Jellyfin's own /Items/{id}/Download route carries; it checks the
-    // user's Allow media downloading permission.
     [Fact]
     public void EveryRouteNeedsThePermissionToDownload()
     {
@@ -42,8 +40,6 @@ public sealed class MoonfinDownloadsControllerContractTests : IDisposable
         Assert.All(actions, action => Assert.Empty(action.GetCustomAttributes<AllowAnonymousAttribute>(inherit: true)));
     }
 
-    // Moonfin web reads preparedDownloadsSupported to choose between this route and Jellyfin's
-    // plain download, and a plugin with no saved setting yet has them on.
     [Fact]
     public void PingTellsTheAppItCanPrepareDownloads()
     {

@@ -38,9 +38,6 @@ public sealed class PreparedDownloadFolders
     {
         var folder = Path.Combine(root, jobId);
 
-        // Made and recorded under one lock: a search for leftovers that lists the folder then
-        // finds it recorded, and a removal finds either the folder or no record. A removal with
-        // no record leaves the folder to the one after ffmpeg starts.
         Exception? unrecorded = null;
         lock (_gate)
         {
@@ -164,8 +161,6 @@ public sealed class PreparedDownloadFolders
             _unlisted.Remove(root);
         }
 
-        // One folder at a time, never the root: a failed folder is retried on its own, and a
-        // retry of the root would delete the downloads made since.
         foreach (var folder in leftovers)
         {
             bool live;
@@ -215,8 +210,6 @@ public sealed class PreparedDownloadFolders
     /// <summary>Removes a folder and everything in it, or keeps it for the next sweep.</summary>
     private void DeleteTree(string folder)
     {
-        // Directory.Exists answers false when it cannot look, so only Delete tells a folder
-        // that is gone from one it may not reach.
         try
         {
             Directory.Delete(folder, recursive: true);

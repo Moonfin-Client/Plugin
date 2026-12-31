@@ -6,9 +6,6 @@ using Xunit;
 
 namespace Moonfin.Downloads.Tests;
 
-// Review findings on the pull request: a download's file stayed on disk when the transcode
-// folder moved before the download was removed, and when Windows refused the removal while a
-// browser was still reading the file.
 public sealed class PreparedDownloadFoldersTests : IDisposable
 {
     private const string JobId = "385832b107c24171bf8160e641aa7993";
@@ -63,8 +60,6 @@ public sealed class PreparedDownloadFoldersTests : IDisposable
         Assert.False(Directory.Exists(folder));
     }
 
-    // Review finding on the pull request: when the cleanup at start failed, a later sweep
-    // deleted the whole downloads folder, with the downloads made since.
     [Fact]
     public void ALeftoverFolderIsRetriedWithoutTheDownloadsMadeSince()
     {
@@ -83,9 +78,6 @@ public sealed class PreparedDownloadFoldersTests : IDisposable
         Assert.True(File.Exists(Path.Combine(ready, "Test Film (2020).mkv")));
     }
 
-    // Review finding on the pull request: a folder whose parent could not be searched read as
-    // already gone, so it was never tried again. The test takes the permission away with Unix
-    // file modes, which Windows does not have.
     [Fact]
     public void AFolderThatCouldNotBeReachedIsTriedAgain()
     {
@@ -107,9 +99,6 @@ public sealed class PreparedDownloadFoldersTests : IDisposable
         Assert.False(Directory.Exists(folder));
     }
 
-    // Review finding on the pull request: when the downloads folder could not be listed at
-    // start, its leftovers were never looked for again. Unix file modes, which Windows does not
-    // have, take the listing away while still letting a download make its folder.
     [Fact]
     public void ALeftoverInAFolderThatCouldNotBeListedIsRemovedOnALaterSweep()
     {
@@ -196,8 +185,6 @@ public sealed class PreparedDownloadFoldersTests : IDisposable
 
     private PreparedDownloadFolders Restart() => new(new PlainStateFile(), _record, (folder, _) => _failures.Add(folder));
 
-    // Windows refuses while a reader holds a file; elsewhere a folder without write permission
-    // refuses the same way.
     private static FileStream? RefuseRemoval(string folder)
     {
         var file = Path.Combine(folder, "Test Film (2020).mkv");

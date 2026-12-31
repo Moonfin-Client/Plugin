@@ -5,8 +5,6 @@ namespace Moonfin.Downloads.Tests;
 
 public class FfmpegProgressReaderTests
 {
-    // What ffmpeg 9.0.1 printed with -progress pipe:1 while converting the first 20 seconds of
-    // the test film to 2 Mbit/s H.264: one block partway, then the last block.
     private static readonly string[] Blocks =
     {
         "frame=230", "fps=0.00", "stream_0_0_q=34.0", "bitrate=1103.8kbits/s", "total_size=1310720",
@@ -29,8 +27,6 @@ public class FfmpegProgressReaderTests
             first = reader.Read(line) ?? first;
         }
 
-        // 9.5 s of 20 written; the other 10.5 s at 18.6x take 0.56 s, shown as 1 s so a
-        // download still running never reads 0.
         Assert.Equal(new FfmpegProgress(0.475, 1, 1_310_720, false), first);
     }
 
@@ -56,7 +52,6 @@ public class FfmpegProgressReaderTests
         Assert.Null(reader.Read("speed=18.6x"));
     }
 
-    // A fast stream copy prints its speed in scientific notation.
     [Fact]
     public void ScientificSpeedIsRead()
     {
@@ -64,17 +59,14 @@ public class FfmpegProgressReaderTests
         reader.Read("out_time_us=10000000");
         reader.Read("speed=2.5e+01x");
 
-        // The other 10 s at 25x take 0.4 s.
         Assert.Equal(1, reader.Read("progress=continue")?.RemainingSeconds);
 
         reader.Read("out_time_us=10000000");
         reader.Read("speed=2e-01x");
 
-        // The other 10 s at 0.2x take 50 s.
         Assert.Equal(50, reader.Read("progress=continue")?.RemainingSeconds);
     }
 
-    // Before the first frame ffmpeg writes N/A, and without a runtime there is nothing to divide by.
     [Fact]
     public void UnknownTimesGiveNoShareAndNoTimeLeft()
     {

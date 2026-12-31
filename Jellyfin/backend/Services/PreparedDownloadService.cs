@@ -25,9 +25,6 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
     public PreparedDownloadService(
         IMediaEncoder mediaEncoder,
         IServerConfigurationManager configManager,
-        // Asked for only so it exists first: Jellyfin's transcode manager empties the transcode
-        // folder when it is created, which can be at the first playback after a start, and a
-        // download written there before that would be deleted with it.
         ITranscodeManager transcodeManager,
         ILogger<PreparedDownloadService> logger)
     {
@@ -53,7 +50,6 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
     /// <summary>Free space where files are written, or null when the disk cannot be measured.</summary>
     public long? FreeBytes()
     {
-        // Jellyfin's transcode path can throw when it is read, so it is read once, here.
         string root;
         try
         {
@@ -84,7 +80,6 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        // Files from before a restart belong to downloads the new process never heard of.
         _ = Task.Run(() =>
         {
             try
@@ -192,7 +187,6 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
         {
-            // Stopping the process closes its pipe under the reader.
         }
     }
 
@@ -298,7 +292,6 @@ public sealed class PreparedDownloadService : IHostedService, IPreparedDownloadR
             }
             catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
             {
-                // ffmpeg exited on its own, and its watcher let the process go, before the kill.
             }
         }
     }

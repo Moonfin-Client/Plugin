@@ -13,7 +13,6 @@ internal static class TestFilm
     public const string GermanPath = Folder + "/Test Film (2020).de.srt";
     public const string OutputPath = "/transcodes/moonbase-downloads/job/Test Film (2020).mkv.part";
 
-    // Two hours, so size estimates read like a real film.
     public const long TwoHoursTicks = 2L * 60 * 60 * 10_000_000;
 
     public static DownloadTrack German(string? characterSet = null, long? size = 6_200) => new()
@@ -65,6 +64,5 @@ internal static class TestFilm
 
     public static readonly DownloadPreset Original = new();
 
-    // Moonfin's Medium download size.
     public static readonly DownloadPreset Medium = new() { MaxVideoBitrate = 2_000_000, MaxWidth = 1280, AudioBitrate = 128_000 };
 }

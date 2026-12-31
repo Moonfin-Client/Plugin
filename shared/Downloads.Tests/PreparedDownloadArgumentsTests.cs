@@ -3,17 +3,12 @@ using Xunit;
 
 namespace Moonfin.Downloads.Tests;
 
-// A browser download from Moonfin Web lost every audio track but one and every subtitle when
-// converted, and the subtitle files beside a film even at Original. These pin the one-file
-// command that keeps them all.
 public class PreparedDownloadArgumentsTests
 {
     private const string FilmInput = "-i file:\"" + TestFilm.FilmPath + "\"";
     private const string GermanInput = "-i file:\"" + TestFilm.GermanPath + "\"";
     private const string Output = "-progress pipe:1 -nostats -f matroska -y \"" + TestFilm.OutputPath + "\"";
 
-    // The positions count tracks inside the film only (video 0, audio 1 and 2, subtitles 3 and
-    // 4), since Jellyfin lists the German file first; the German file is ffmpeg's second input.
     private const string EveryTrack = "-map 0:0 -map 0:1 -map 0:2 -map 0:3 -map 0:4 -map 1:s:0 -map 0:t?";
 
     [Fact]
@@ -30,7 +25,6 @@ public class PreparedDownloadArgumentsTests
     [Fact]
     public void Converted_TurnsEveryAudioTrackIntoStereoAacAndCopiesEverySubtitle()
     {
-        // The video half as Jellyfin's EncodingHelper builds it for a 2 Mbit/s H.264 conversion.
         var video = new ConvertedVideo
         {
             InputArguments = "-analyzeduration 200M -probesize 1G " + FilmInput,
@@ -47,14 +41,9 @@ public class PreparedDownloadArgumentsTests
             args);
     }
 
-    // Review finding on the pull request: with a hardware decoder Jellyfin ends its input
-    // arguments with -noautoscale, an output option. Left before the German file's -i, ffmpeg
-    // stopped with "Error opening input files: Invalid argument" on Jellyfin 12.4 with
-    // VideoToolbox decoding.
     [Fact]
     public void Converted_WithAHardwareDecoderNoautoscaleComesAfterTheFilesBesideTheFilm()
     {
-        // The halves Jellyfin 12.4 built for the test film at Medium with VideoToolbox.
         var video = new ConvertedVideo
         {
             InputArguments = "-analyzeduration 200M -probesize 1G -f matroska -init_hw_device videotoolbox=vt" +
@@ -67,8 +56,6 @@ public class PreparedDownloadArgumentsTests
         Assert.Contains(" -noautorotate " + FilmInput + " " + GermanInput + " -noautoscale " + EveryTrack + " ", args);
     }
 
-    // Jellyfin's own converter passes -map_metadata -1, which removes the language of every
-    // track; a file whose tracks are all "unknown" is the bug this feature exists to fix.
     [Fact]
     public void Converted_KeepsTrackLanguages()
     {
@@ -78,7 +65,6 @@ public class PreparedDownloadArgumentsTests
         Assert.DoesNotContain("-map_metadata", args);
     }
 
-    // Matroska rejects mov_text, the subtitle format of MP4 files, and ffmpeg then writes nothing.
     [Fact]
     public void MovTextSubtitlesBecomeSrt()
     {
@@ -99,8 +85,6 @@ public class PreparedDownloadArgumentsTests
         Assert.Contains(" -c copy -c:s:0 srt ", args);
     }
 
-    // Matroska text tracks must be UTF-8. A subtitle file saved as Windows-1252 would otherwise
-    // show its umlauts as garbage.
     [Fact]
     public void SubtitleFileInAnotherCharacterSetIsReadInItAndWrittenAsSrt()
     {
@@ -128,9 +112,6 @@ public class PreparedDownloadArgumentsTests
             args);
     }
 
-    // ffmpeg marks the first subtitle as default when no track it copies has the flag, and an
-    // explicit disposition anywhere turns that off. Without one, a film whose subtitles were all
-    // off would open with French subtitles showing.
     [Fact]
     public void WithoutASubtitleFileTheTracksKeepTheirOwnDefaultFlags()
     {
@@ -153,8 +134,6 @@ public class PreparedDownloadArgumentsTests
             video.VideoArguments);
     }
 
-    // A picture subtitle in a format Matroska cannot hold can't be turned into text, and mapping
-    // it would make ffmpeg fail the whole file.
     [Fact]
     public void PictureSubtitleMatroskaCannotHoldIsLeftOut()
     {
@@ -177,8 +156,6 @@ public class PreparedDownloadArgumentsTests
         Assert.Contains(" -metadata:s:s:1 language=deu ", args);
     }
 
-    // A television recording carries a data track between its audio tracks and teletext that
-    // Matroska cannot hold. The data track still counts for the positions of the tracks after it.
     [Fact]
     public void TracksLeftOutStillCountForThePositionsAfterThem()
     {
@@ -201,9 +178,6 @@ public class PreparedDownloadArgumentsTests
         Assert.Contains(" -map 0:0 -map 0:1 -map 0:3 -map 0:5 -map 0:t? ", args);
     }
 
-    // Review finding on the pull request: Jellyfin keeps only the audio of an audio file beside
-    // the film, so a cover picture stored first in that file is not in its list. A plain 1:0
-    // would copy the picture instead of the dub; counting audio tracks only reaches the dub.
     [Fact]
     public void AnAudioFileBesideTheFilmIsMappedByItsAudioTracksOnly()
     {

@@ -13,7 +13,6 @@ public static class PreparedDownloadArguments
     /// <summary>Audio bitrate per track when a conversion names none: Moonfin's High preset.</summary>
     public const int DefaultAudioBitrate = 192000;
 
-    // Jellyfin writes some codec names its own way (PGSSUB, DVDSUB, DVBSUB), so both spellings count.
     private static readonly HashSet<string> MatroskaText = new(StringComparer.OrdinalIgnoreCase)
     {
         "subrip", "srt", "ass", "ssa", "webvtt", "vtt",
@@ -33,7 +32,6 @@ public static class PreparedDownloadArguments
 
     private static readonly Regex LanguageCode = new("^[A-Za-z]{2,3}$", RegexOptions.CultureInvariant);
 
-    // Character set names such as windows-1252 or ISO-8859-1; anything else is not passed on.
     private static readonly Regex CharacterSetName = new("^[A-Za-z0-9][A-Za-z0-9._:+-]*$", RegexOptions.CultureInvariant);
 
     /// <summary>
@@ -49,9 +47,6 @@ public static class PreparedDownloadArguments
         var converted = preset.IsOriginal ? null : video ?? SoftwareVideo(source, preset);
         var input = converted?.InputArguments ?? Input(source.Path);
 
-        // Jellyfin ends its input arguments with -noautoscale when a hardware decoder reads the
-        // film. That is an output option: placed before the files beside the video, ffmpeg takes
-        // it for an option of the next input and stops.
         var afterInputs = string.Empty;
         if (input.EndsWith(NoAutoScale, StringComparison.Ordinal))
         {
@@ -100,9 +95,6 @@ public static class PreparedDownloadArguments
             args.AddRange(ExternalTrackArguments(track));
         }
 
-        // ffmpeg marks the first track of each type as default when none it copies is, unless
-        // any disposition is given by hand. A subtitle file always gets one above; otherwise a
-        // no-op change on the video keeps every copied flag as the film has it.
         if (!plan.Tracks.Any(t => t.Source.IsExternal) && plan.Tracks.Any(t => t.Source.Kind == DownloadTrackKind.Video))
         {
             args.Add("-disposition:v:0 -attached_pic");
@@ -194,8 +186,6 @@ public static class PreparedDownloadArguments
         var position = 0;
         foreach (var track in tracks)
         {
-            // Jellyfin counts a track's place among the tracks of its own file, the way ffmpeg
-            // numbers them; tracks inside the video have no path of their own.
             if (!track.IsExternal)
             {
                 embeddedPosition[track] = position++;
@@ -226,8 +216,6 @@ public static class PreparedDownloadArguments
             }
         }
 
-        // Jellyfin lists only the streams of one kind from a file beside the video and renumbers
-        // them, so such a track is reached by its place among that file's tracks of its kind.
         string ExternalMap(DownloadTrack track, string kind)
         {
             var sameKind = tracks.Where(t => t.IsExternal && t.Kind == track.Kind && string.Equals(t.Path, track.Path, StringComparison.Ordinal)).ToList();
@@ -268,8 +256,6 @@ public static class PreparedDownloadArguments
             ? track.CharacterSet
             : null;
 
-    // Null keeps the track as it is. A text track Matroska cannot hold becomes SubRip; a file
-    // read in another character set is written again in its own format, now in UTF-8.
     private static string? SubtitleEncoder(DownloadTrack track)
     {
         if (!track.IsTextSubtitle)

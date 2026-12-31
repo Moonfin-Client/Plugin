@@ -45,7 +45,6 @@ public sealed class PreparedDownloadVideo
         }
         catch (Exception ex)
         {
-            // A server whose encoder helper changed shape still converts, in software.
             _logger.LogWarning(ex, "Moonfin prepared download fell back to software H.264 for {Path}", mediaSource.Path);
             return PreparedDownloadArguments.SoftwareVideo(source, preset);
         }
@@ -65,7 +64,6 @@ public sealed class PreparedDownloadVideo
         }
         catch (Exception)
         {
-            // Build falls back to software H.264 the same way, at this bitrate.
             return PreparedDownloadArguments.VideoBitrate(source, preset);
         }
     }
@@ -99,17 +97,11 @@ public sealed class PreparedDownloadVideo
 
         _encodingHelper.AttachMediaSourceInfo(state, options, mediaSource, null);
 
-        // Jellyfin takes the audio track with the lowest number, on 12.4 an audio file beside
-        // the film when there is one, and opens that file as a second input. The download
-        // opens every file beside the film itself, numbered from input 1, so the encoder
-        // keeps to the film's own audio.
         if (state.AudioStream is { IsExternal: true })
         {
             state.AudioStream = mediaSource.MediaStreams?.FirstOrDefault(s => s.Type == MediaStreamType.Audio && !s.IsExternal);
         }
 
-        // TryStreamCopy gained a parameter in 12, so its video half is done here: a film that
-        // already fits the size is copied, as Jellyfin's own conversions do.
         state.OutputVideoCodec = "h264";
         state.OutputVideoBitrate = _encodingHelper.GetVideoBitrateParamValue(request, state.VideoStream, "h264");
         if (state.VideoStream is not null && _encodingHelper.CanStreamCopyVideo(state, state.VideoStream))

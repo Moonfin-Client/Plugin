@@ -97,9 +97,6 @@ public sealed class MoonfinDownloadsController : ControllerBase
             return NotFound();
         }
 
-        // The same checks as the server's own download route: the item must be a file it can
-        // send, and the user must hold the download permission. Smaller sizes re-encode, so
-        // they also need the permission to transcode video.
         if (UserReflection.ToDto(HttpContext.RequestServices, user) is not { Policy: { } policy } userDto
             || !policy.EnableContentDownloading
             || (!preset.IsOriginal && !policy.EnableVideoPlaybackTranscoding))
@@ -116,9 +113,6 @@ public sealed class MoonfinDownloadsController : ControllerBase
             return NotFound();
         }
 
-        // Another version is an item of its own, perhaps in a library this person cannot open,
-        // and the server's download link sends the item it names. So the version itself is
-        // checked and linked, as /Items/{id}/Download checks the item it is given.
         var version = Guid.TryParse(mediaSource.Id, out var versionId)
             ? versionId == item.Id ? item : _libraryManager.GetItemById(versionId)
             : null;
@@ -143,9 +137,6 @@ public sealed class MoonfinDownloadsController : ControllerBase
             FileUrl = "/Items/" + version.Id.ToString("N", CultureInfo.InvariantCulture) + "/Download",
         };
 
-        // A disc image holds its tracks in a layout ffmpeg reads only through the server's own
-        // disc handling, so it goes out whole or not at all. Disc folders were refused above:
-        // the server cannot send a folder, and its own download refuses them the same way.
         var plainFile = mediaSource.Protocol == MediaProtocol.File
             && mediaSource.VideoType is null or VideoType.VideoFile
             && mediaSource.IsoType is null;
@@ -266,7 +257,6 @@ public sealed class MoonfinDownloadsController : ControllerBase
             return Refuse(StatusCodes.Status409Conflict, "not_ready");
         }
 
-        // The deletion clock starts once a response that sent the last byte finished whole.
         var range = Request.Headers.Range.ToString();
         var context = HttpContext;
         context.Response.OnCompleted(() =>
@@ -326,8 +316,6 @@ public sealed class MoonfinDownloadsController : ControllerBase
     private ObjectResult Refuse(int statusCode, string reason) =>
         StatusCode(statusCode, new PreparedDownloadRefusal { Reason = reason });
 
-    // The film's own name with a .mkv ending. Windows forbids more characters than the server's
-    // own system may, and the browser saves the file under this name on the viewer's computer.
     private static string FileName(string path)
     {
         var name = Path.GetFileNameWithoutExtension(path);
@@ -392,7 +380,6 @@ public sealed class PreparedDownloadBody
     public int? AudioBitrate { get; set; }
 }
 
-// The host serializes member names verbatim, so the documented camelCase is pinned here.
 public sealed class PreparedDownloadResponse
 {
     /// <summary>The download to poll, or null when the answer is the server's own download link.</summary>

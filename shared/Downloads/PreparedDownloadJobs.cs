@@ -119,7 +119,6 @@ public sealed class PreparedDownloadJobs
     private readonly List<Job> _queue = new();
     private readonly Dictionary<string, Gone> _gone = new(StringComparer.Ordinal);
 
-    // Conversions removed while ffmpeg may still be exiting: each keeps its slot until then.
     private readonly HashSet<Job> _stopping = new();
     private bool _lowOnSpace;
     private readonly IPreparedDownloadRunner _runner;
@@ -268,10 +267,6 @@ public sealed class PreparedDownloadJobs
             preparing = _jobs.Values.Where(j => j.State == PreparedDownloadState.Preparing).Select(j => j.Id).ToList();
         }
 
-        // The estimates leave out what the server cannot measure, such as subtitles inside a film
-        // and Jellyfin's own playback conversions on the same disk, so the disk itself is the
-        // last check. It is read outside the lock: a disk that stops answering would otherwise
-        // hold every request for every download.
         var low = preparing
             .Where(id => (freeBytesOf is null ? freeBytes : freeBytesOf(id)) < LowSpaceBytes)
             .ToHashSet(StringComparer.Ordinal);
@@ -367,7 +362,6 @@ public sealed class PreparedDownloadJobs
             }
         }
 
-        // Cancelled or stopped for space while ffmpeg was starting: there was no run to stop.
         if (cancelled)
         {
             run.Stop();
@@ -425,8 +419,6 @@ public sealed class PreparedDownloadJobs
         promoted.ForEach(Launch);
     }
 
-    // Runs outside the lock: stopping waits for ffmpeg to exit, and ffmpeg's own progress
-    // callback takes the lock on its way out.
     private void Clean(List<Removed> removed)
     {
         foreach (var (job, run) in removed)
@@ -434,7 +426,6 @@ public sealed class PreparedDownloadJobs
             run?.Stop();
             _runner.DeleteFiles(job.Id);
 
-            // Without a run, ffmpeg was still starting; Launch stops it and frees the slot.
             if (run is not null)
             {
                 Release(job);
