@@ -12,6 +12,7 @@ using MediaBrowser.Model.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Moonfin.Calendar;
 using Moonfin.Server.Helpers;
@@ -38,6 +39,7 @@ public class MoonfinController : ControllerBase
     private readonly MoonfinSimilarItemsService _similarItemsService;
     private readonly ItemCardDtoMapper _cardMapper;
     private readonly DefaultHiddenLibraries _hiddenLibraries;
+    private readonly IHostApplicationLifetime _lifetime;
     private readonly ILogger<MoonfinController> _logger;
     
     private static readonly Type? _userManagerType = Type.GetType("MediaBrowser.Controller.Library.IUserManager, MediaBrowser.Controller");
@@ -55,6 +57,7 @@ public class MoonfinController : ControllerBase
         MoonfinSimilarItemsService similarItemsService,
         ItemCardDtoMapper cardMapper,
         DefaultHiddenLibraries hiddenLibraries,
+        IHostApplicationLifetime lifetime,
         ILogger<MoonfinController> logger)
     {
         _settingsService = settingsService;
@@ -65,6 +68,7 @@ public class MoonfinController : ControllerBase
         _similarItemsService = similarItemsService;
         _cardMapper = cardMapper;
         _hiddenLibraries = hiddenLibraries;
+        _lifetime = lifetime;
         _logger = logger;
     }
 
@@ -248,16 +252,21 @@ public class MoonfinController : ControllerBase
         Response.Headers.CacheControl = "no-cache";
         Response.Headers["X-Accel-Buffering"] = "no";
 
+        // An open stream would otherwise hold up a server shutdown until its timeout.
+        using var streamEnd = CancellationTokenSource.CreateLinkedTokenSource(
+            HttpContext.RequestAborted,
+            _lifetime.ApplicationStopping);
+
         var channel = _settingsService.RegisterSseChannel(userId.Value);
 
         try
         {
-            await Response.WriteAsync(":connected\n\n", HttpContext.RequestAborted);
-            await Response.Body.FlushAsync(HttpContext.RequestAborted);
+            await Response.WriteAsync(":connected\n\n", streamEnd.Token);
+            await Response.Body.FlushAsync(streamEnd.Token);
 
-            while (!HttpContext.RequestAborted.IsCancellationRequested)
+            while (!streamEnd.Token.IsCancellationRequested)
             {
-                using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted);
+                using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(streamEnd.Token);
                 heartbeatCts.CancelAfter(TimeSpan.FromSeconds(30));
 
                 bool hasData;
@@ -267,13 +276,13 @@ public class MoonfinController : ControllerBase
                 }
                 catch (OperationCanceledException)
                 {
-                    if (HttpContext.RequestAborted.IsCancellationRequested)
+                    if (streamEnd.Token.IsCancellationRequested)
                     {
                         break;
                     }
 
-                    await Response.WriteAsync(":heartbeat\n\n", HttpContext.RequestAborted);
-                    await Response.Body.FlushAsync(HttpContext.RequestAborted);
+                    await Response.WriteAsync(":heartbeat\n\n", streamEnd.Token);
+                    await Response.Body.FlushAsync(streamEnd.Token);
                     continue;
                 }
 
@@ -295,8 +304,8 @@ public class MoonfinController : ControllerBase
                         payload = JsonSerializer.Serialize(new { type = payload });
                     }
 
-                    await Response.WriteAsync($"data: {payload}\n\n", HttpContext.RequestAborted);
-                    await Response.Body.FlushAsync(HttpContext.RequestAborted);
+                    await Response.WriteAsync($"data: {payload}\n\n", streamEnd.Token);
+                    await Response.Body.FlushAsync(streamEnd.Token);
                 }
             }
         }
