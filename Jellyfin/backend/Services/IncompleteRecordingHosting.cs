@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Moonfin.LeavingSoon;
 using Moonfin.LiveTv;
 
 namespace Moonfin.Server.Services;
@@ -131,10 +132,29 @@ internal sealed class JellyfinRecordingLog : IRecordingLog
 }
 
 /// <summary>Keeps the feature's state file with the plugin's own safe-write helper.</summary>
-internal sealed class JellyfinStateFile : IStateFile
+internal sealed class JellyfinStateFile : ILeavingSoonRequestFile
 {
     public T? Read<T>(string path, Func<string, T?> parse)
         where T : class => AtomicFile.ReadWithRecovery(path, parse);
+
+    public T? ReadExact<T>(string path, Func<string, T?> parse)
+        where T : class
+    {
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        var text = File.ReadAllText(path);
+        try
+        {
+            return parse(text);
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     public void Write(string path, string contents) => AtomicFile.WriteAllText(path, contents);
 }

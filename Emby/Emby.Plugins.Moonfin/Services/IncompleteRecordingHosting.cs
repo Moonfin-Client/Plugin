@@ -1,5 +1,6 @@
 using System;
 using MediaBrowser.Model.Logging;
+using Moonfin.LeavingSoon;
 using Moonfin.LiveTv;
 
 namespace Emby.Plugins.Moonfin.Services
@@ -46,10 +47,29 @@ namespace Emby.Plugins.Moonfin.Services
     }
 
     /// <summary>Keeps the feature's state file with the plugin's own safe-write helper.</summary>
-    internal sealed class EmbyStateFile : IStateFile
+    internal sealed class EmbyStateFile : ILeavingSoonRequestFile
     {
         public T? Read<T>(string path, Func<string, T?> parse)
             where T : class => AtomicFile.ReadWithRecovery(path, parse);
+
+        public T? ReadExact<T>(string path, Func<string, T?> parse)
+            where T : class
+        {
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+
+            var text = File.ReadAllText(path);
+            try
+            {
+                return parse(text);
+            }
+            catch
+            {
+                return null;
+            }
+        }
 
         public void Write(string path, string contents) => AtomicFile.WriteAllText(path, contents);
     }

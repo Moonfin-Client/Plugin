@@ -61,6 +61,7 @@
     <Compile Include="../../shared/Notifications/*.cs" Link="Notifications/%(Filename)%(Extension)" />
     <Compile Include="../../shared/MiniGames/*.cs" Link="MiniGames/%(Filename)%(Extension)" />
     <Compile Include="../../shared/Pin/*.cs" Link="Pin/%(Filename)%(Extension)" />
+    <Compile Include="../../shared/LeavingSoon/*.cs" Link="LeavingSoon/%(Filename)%(Extension)" />
     <Compile Include="../../shared/Seasonal/*.cs" Link="Seasonal/%(Filename)%(Extension)" />
     <Compile Include="../../shared/Seerr/*.cs" Link="Seerr/%(Filename)%(Extension)" />
     <Compile Include="../../shared/Tmdb/*.cs" Link="Tmdb/%(Filename)%(Extension)" />

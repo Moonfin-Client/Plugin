@@ -2797,6 +2797,108 @@
                         </div>
                     </div>
 
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle">Leaving Soon</h3>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label>
+                                <input type="checkbox" id="LeavingSoonEnabled" is="emby-checkbox" />
+                                <span>Show a Leaving Soon row</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Adds a Leaving Soon row to every user's Home with the movies and shows nobody added to,
+                                played or kept for a while, each with a countdown and a Keep button. Users only see titles
+                                they can already access, and the row hides itself when it's empty. It only warns:
+                                the countdown itself never deletes anything from your library.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="LeavingSoonInactiveDays">Days without activity before the countdown</label>
+                            <input type="number" id="LeavingSoonInactiveDays" is="emby-input" min="1" max="3650" step="1" />
+                            <div class="fieldDescription">
+                                A title joins the row once this many days passed since it was added (for a show, its newest
+                                episode), last played by anyone, or kept (default 90). A title Moonbase sees for the first time
+                                counts as added that day, so turning this on never lists old files at once.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="LeavingSoonGraceDays">Countdown length (days)</label>
+                            <input type="number" id="LeavingSoonGraceDays" is="emby-input" min="1" max="365" step="1" />
+                            <div class="fieldDescription">
+                                How many days the countdown runs (default 14). A title leaves the row once it reaches zero.
+                                Nothing is deleted, and a play or a Keep starts its clock again.
+                            </div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label>
+                                <input type="checkbox" id="LeavingSoonKeepAdminsOnly" is="emby-checkbox" />
+                                <span>Only admins can keep titles</span>
+                            </label>
+                            <div class="fieldDescription">Everyone still sees the row. Keep restarts a title's clock as if it was just played.</div>
+                        </div>
+                        <div class="inputContainer" id="LeavingSoonLibraryPickerContainer">
+                            <label class="inputLabel inputLabelUnfocused">Libraries</label>
+                            <div id="LeavingSoonLibraryPicker" style="max-height:200px;overflow-y:auto;border:1px solid rgba(128,128,128,0.2);border-radius:4px;padding:4px;"></div>
+                            <div class="fieldDescription">
+                                Only movies and shows in the checked libraries count. Leave every box empty to cover all of them.
+                                The <em>Moonfin Leaving Soon Scan</em> task reads plays at startup and once a night; run it from
+                                Scheduled Tasks to start tracking right away. The first scan counts every title as added that day,
+                                so the first titles show up once the days without activity have passed.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle">Deletion requests</h3>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label>
+                                <input type="checkbox" id="LeavingSoonRequestsEnabled" is="emby-checkbox" />
+                                <span>Let users request a deletion</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Adds a Request deletion button to a movie's or show's details page, with a reason. A request
+                                does nothing until you approve it in the queue below with a date. From then on the title shows
+                                in everyone's Leaving Soon row with that date, and nobody can Keep it.
+                            </div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label>
+                                <input type="checkbox" id="LeavingSoonDeleteEnabled" is="emby-checkbox" />
+                                <span>Delete approved titles on their date</span>
+                            </label>
+                            <div class="fieldDescription" style="color:#ff5252;">
+                                <strong>Danger.</strong> With this on and dry run off, the <em>Moonfin Leaving Soon Delete</em>
+                                task permanently deletes an approved movie or show and its files from disk once its date has
+                                come, at most 10 titles per run. It cannot be undone. It never deletes anything you did not
+                                approve in the queue, and the idle countdown never deletes anything. Off by default.
+                            </div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label>
+                                <input type="checkbox" id="LeavingSoonDeleteDryRun" is="emby-checkbox" />
+                                <span>Dry run (only log what would be deleted)</span>
+                            </label>
+                            <div class="fieldDescription">
+                                On by default. While it is on, the task only writes a "would delete" line to the server log for
+                                each due title and deletes nothing. Check those lines, then turn this off to delete for real.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="LeavingSoonRequestFilter">Queue</label>
+                            <select id="LeavingSoonRequestFilter" is="emby-select">
+                                <option value="">All requests</option>
+                                <option value="pending" selected>Waiting for a decision</option>
+                                <option value="scheduled">Scheduled</option>
+                                <option value="rejected">Rejected</option>
+                                <option value="cancelled">Cancelled</option>
+                                <option value="deleted">Deleted</option>
+                                <option value="failed">Failed</option>
+                            </select>
+                            <button type="button" id="LeavingSoonRequestsRefresh" class="raised" style="margin-top:8px;">Refresh</button>
+                            <div id="LeavingSoonRequestsMessage" class="fieldDescription" style="color:#ff5252;"></div>
+                            <div id="LeavingSoonRequestsList" style="margin-top:8px;"></div>
+                        </div>
+                    </div>
+
                     </section>
                     <section class="moonfinTabPanel" data-tab="games">
                     <div class="verticalSection">

@@ -36,6 +36,8 @@ internal sealed class FakeLibraryManager : ILibraryManager
 
     internal Func<System.Guid, MediaBrowser.Controller.Entities.BaseItem?>? ItemByIdHandler { get; set; }
 
+    internal Action<MediaBrowser.Controller.Entities.BaseItem, MediaBrowser.Controller.Library.DeleteOptions>? DeleteItemHandler { get; set; }
+
     List<VirtualFolderInfo> ILibraryManager.GetVirtualFolders()
     {
         _beforeGetVirtualFolders?.Invoke();
@@ -248,7 +250,8 @@ internal sealed class FakeLibraryManager : ILibraryManager
 
     void ILibraryManager.DeleteItem(MediaBrowser.Controller.Entities.BaseItem item, MediaBrowser.Controller.Library.DeleteOptions options)
     {
-        throw new NotImplementedException();
+        if (DeleteItemHandler == null) throw new NotImplementedException();
+        DeleteItemHandler(item, options);
     }
 
     void ILibraryManager.DeleteItem(MediaBrowser.Controller.Entities.BaseItem item, MediaBrowser.Controller.Library.DeleteOptions options, System.Boolean notifyParentItem)

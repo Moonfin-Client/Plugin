@@ -65,6 +65,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<SeasonalSuggestionsCacheService>();
         serviceCollection.AddSingleton<SeerrAvailabilityService>();
         serviceCollection.AddSingleton<SeasonalRowService>();
+        serviceCollection.AddSingleton<LeavingSoonService>();
         serviceCollection.AddSingleton<CustomRowCacheService>();
         serviceCollection.AddSingleton<CustomRowFetchService>();
         serviceCollection.AddSingleton<CollectionOrderService>();
