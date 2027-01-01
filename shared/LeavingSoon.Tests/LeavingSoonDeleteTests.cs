@@ -76,9 +76,10 @@ public sealed class LeavingSoonDeleteTests : IDisposable
         Assert.Equal(409, queue.Cancel(rejected, "admin").Status);
         Assert.Equal(404, queue.Approve("missing", Now, "admin").Status);
 
-        // A scheduled title can be moved, then cancelled, and is then off the schedule.
-        Assert.True(queue.Approve(approved, Now.AddDays(3), "admin").Ok);
-        Assert.Equal(Now.AddDays(3), queue.Scheduled()["a"]);
+        // A stale pending card can't move a date already set. Only cancel takes it off the schedule.
+        Assert.Equal(409, queue.Approve(approved, Now.AddDays(3), "other").Status);
+        Assert.Equal(Now.AddDays(7), queue.Scheduled()["a"]);
+        Assert.Equal("admin", queue.Get(approved)!.DecidedBy);
         Assert.True(queue.Cancel(approved, "admin").Ok);
         Assert.Empty(queue.Scheduled());
         Assert.Equal(LeavingSoonRequestStatus.Cancelled, queue.Get(approved)!.Status);

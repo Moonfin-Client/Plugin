@@ -186,15 +186,15 @@ public sealed class LeavingSoonDeleteQueue : ILeavingSoonSchedule
         }
     }
 
-    /// <summary>Schedules a waiting or already scheduled request for <paramref name="deleteAt"/>, which moves a scheduled one.</summary>
+    /// <summary>Schedules a waiting request for <paramref name="deleteAt"/>. A scheduled one is refused.</summary>
     public Outcome Approve(string? id, DateTime deleteAt, string adminName)
     {
         var now = _utcNow();
         return Change(id, request =>
         {
-            if (request.Status != LeavingSoonRequestStatus.Pending && request.Status != LeavingSoonRequestStatus.Scheduled)
+            if (request.Status != LeavingSoonRequestStatus.Pending)
             {
-                return "Only a waiting or scheduled request can be approved";
+                return "Only a waiting request can be approved";
             }
 
             request.Status = LeavingSoonRequestStatus.Scheduled;

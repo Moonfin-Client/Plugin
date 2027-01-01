@@ -116,7 +116,7 @@ public sealed class LeavingSoonRequests
 
     /// <summary>
     /// Schedules a request for deletion on <paramref name="deleteAt"/>, which is the countdown
-    /// length from now when empty. The date can be moved by approving again.
+    /// length from now when empty. A date once set is not moved; cancel takes it off.
     /// </summary>
     public (int Status, LeavingSoonAdminActionResponse Body) Approve(LeavingSoonDeleteSettings deleteSettings, LeavingSoonViewer? viewer, string? id, string? deleteAt)
     {
