@@ -183,6 +183,54 @@ public sealed class LeavingSoonDeleteTests : IDisposable
         Assert.Equal(again, Assert.Single(Queue().DueIds(Now.AddDays(10))));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TwoApprovalsForOneTitleSendTheDeleteOnce(bool interrupted)
+    {
+        _library.Add("a", "Heat", "Movie");
+        var queue = Queue();
+        var ids = new[] { "u1", "u2" }.Select(user => queue.Submit("a", "Heat", 1995, "Movie", user, user, "r").Outcome.Request!.Id).ToList();
+        foreach (var id in ids) queue.Approve(id, Now, "admin");
+
+        if (interrupted)
+        {
+            // The server stopped between saving the claim and hearing back.
+            Assert.True(queue.Claim(ids[0], Now));
+            queue = Queue();
+        }
+        else
+        {
+            _library.ThrowOn.Add("a");
+            Deleter(queue).Run(() => Switches(deleteEnabled: true, dryRun: false), CancellationToken.None);
+        }
+
+        _library.ThrowOn.Clear();
+        Deleter(queue).Run(() => Switches(deleteEnabled: true, dryRun: false), CancellationToken.None);
+
+        Assert.Equal(interrupted ? 0 : 1, _library.Attempted.Count);
+        var other = queue.Get(ids[1])!;
+        Assert.Equal((LeavingSoonRequestStatus.Pending, (DateTime?)null, (string?)null), (other.Status, other.DeleteAt, other.DecidedBy));
+
+        // A new approval is what sends it again.
+        Assert.True(queue.Approve(ids[1], Now, "admin").Ok);
+        Deleter(queue).Run(() => Switches(deleteEnabled: true, dryRun: false), CancellationToken.None);
+        Assert.Equal("a", Assert.Single(_library.Deleted));
+    }
+
+    [Fact]
+    public void AClaimThatCannotBeSavedLeavesBothApprovals()
+    {
+        var queue = Queue();
+        var ids = new[] { "u1", "u2" }.Select(user => queue.Submit("a", "Heat", 1995, "Movie", user, user, "r").Outcome.Request!.Id).ToList();
+        foreach (var id in ids) queue.Approve(id, Now, "admin");
+
+        _files.FailWrites = true;
+        Assert.False(queue.Claim(ids[0], Now));
+
+        Assert.All(ids, id => Assert.Equal(LeavingSoonRequestStatus.Scheduled, queue.Get(id)!.Status));
+    }
+
     [Fact]
     public void AChangeThatCouldNotBeSavedIsUndone()
     {

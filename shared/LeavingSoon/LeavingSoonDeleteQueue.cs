@@ -261,27 +261,36 @@ public sealed class LeavingSoonDeleteQueue : ILeavingSoonSchedule
 
     /// <summary>
     /// Takes a request that is due for its delete, saving that before the delete starts: the
-    /// request becomes failed until the delete is confirmed. A delete that is interrupted
-    /// therefore never runs a second time. False when the request isn't scheduled and due any more.
+    /// request becomes failed until the delete is confirmed, and any other approval for the same
+    /// title goes back to waiting. A delete that fails or is interrupted therefore never runs again
+    /// without a new approval. False when the request isn't scheduled and due any more.
     /// </summary>
     public bool Claim(string id, DateTime now)
     {
-        var claimed = false;
-        var outcome = Change(id, request =>
+        lock (_gate)
         {
-            if (request.Status != LeavingSoonRequestStatus.Scheduled || request.DeleteAt is not { } at || at > now)
+            var requests = Load();
+            var request = requests.FirstOrDefault(r => r.Id == id);
+            if (request == null || request.Status != LeavingSoonRequestStatus.Scheduled || request.DeleteAt is not { } at || at > now)
             {
-                return "Not due";
+                return false;
             }
 
+            var before = requests.Select(r => r.Copy()).ToList();
             request.Status = LeavingSoonRequestStatus.Failed;
             request.Result = null;
             request.Error = "The delete started and was not confirmed. Check the library.";
-            claimed = true;
-            return null;
-        });
+            foreach (var other in requests.Where(r => r.Id != id && r.ItemId == request.ItemId && r.Status == LeavingSoonRequestStatus.Scheduled))
+            {
+                other.Status = LeavingSoonRequestStatus.Pending;
+                other.DeleteAt = null;
+                other.DecidedBy = null;
+                other.DecidedAt = null;
+                other.Result = null;
+            }
 
-        return claimed && outcome.Ok;
+            return TrySave(requests, () => Restore(requests, before));
+        }
     }
 
     /// <summary>
