@@ -40,7 +40,12 @@ public static class QuickConnectPage
     /// </summary>
     public static string Page(string? serverName, string serverId, string publicBase, string code, bool hasWebApp)
     {
-        var web = publicBase + (hasWebApp ? "/Moonfin/Web/#/quick-connect?code=" : "/web/#/quickconnect?code=") + code;
+        // The web app may be signed in to another server, so it gets this one's id and address too.
+        var web = hasWebApp
+            ? publicBase + "/Moonfin/Web/#/quick-connect?code=" + code
+                + "&serverId=" + Uri.EscapeDataString(serverId)
+                + "&address=" + Uri.EscapeDataString(publicBase)
+            : publicBase + "/web/#/quickconnect?code=" + code;
         var host = Uri.TryCreate(publicBase, UriKind.Absolute, out var uri) ? uri.Authority : publicBase;
         return Template.Value
             .Replace("{{host}}", WebUtility.HtmlEncode(host), StringComparison.Ordinal)
