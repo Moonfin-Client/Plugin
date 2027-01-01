@@ -687,7 +687,7 @@ public sealed class LeavingSoonTests : IDisposable
             .ToDictionary(key => key, key => new LeavingSoonVisibleItem(key, () => "card " + key));
     }
 
-    internal sealed class MemoryStateFile : IStateFile
+    internal sealed class MemoryStateFile : ILeavingSoonRequestFile
     {
         private readonly Dictionary<string, string> _files = new Dictionary<string, string>();
         private readonly List<string> _written = new List<string>();
@@ -702,12 +702,31 @@ public sealed class LeavingSoonTests : IDisposable
         public T? Read<T>(string path, Func<string, T?> parse)
             where T : class => Path.GetFileName(path) != FailReadsOf && _files.TryGetValue(path, out var text) ? parse(text) : null;
 
+        /// <summary>One copy only. A file in <see cref="FailReadsOf"/> can't be opened.</summary>
+        public T? ReadExact<T>(string path, Func<string, T?> parse)
+            where T : class
+        {
+            if (Path.GetFileName(path) == FailReadsOf) throw new IOException("access denied");
+            if (!_files.TryGetValue(path, out var text)) return null;
+            try { return parse(text); }
+            catch (System.Text.Json.JsonException) { return null; }
+        }
+
+        /// <summary>Leaves a file with contents nothing can parse, its backup untouched.</summary>
+        public void Corrupt(string path) => _files[path] = "{";
+
+        /// <summary>Removes a file, its backup untouched.</summary>
+        public void Lose(string path) => _files.Remove(path);
+
         /// <summary>Makes every write fail, as a full or read-only disk would.</summary>
         public bool FailWrites { get; set; }
 
         public void Write(string path, string contents)
         {
             if (FailWrites) throw new IOException("disk full");
+
+            // Like the server's writer, the previous contents stay behind as the backup.
+            if (_files.TryGetValue(path, out var previous)) _files[path + ".bak"] = previous;
             _files[path] = contents;
             _written.Add(path);
         }

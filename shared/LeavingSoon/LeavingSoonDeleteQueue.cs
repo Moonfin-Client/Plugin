@@ -11,6 +11,20 @@ public interface ILeavingSoonSchedule
 }
 
 /// <summary>
+/// The queue's file. Unlike the other state files, its backup copy can't stand in for it unnoticed:
+/// it is one write old, so it can still have a date on a delete that was cancelled or already tried.
+/// </summary>
+public interface ILeavingSoonRequestFile : IStateFile
+{
+    /// <summary>
+    /// This file alone, never its backup: null when it is missing or invalid. Throws when it is
+    /// there but can't be opened.
+    /// </summary>
+    T? ReadExact<T>(string path, Func<string, T?> parse)
+        where T : class;
+}
+
+/// <summary>
 /// The admin's queue of deletion requests, kept in memory and in <c>requests.json</c>. Each change
 /// is saved before it is reported, and undone in memory when the save fails, so what the queue
 /// says is what a restart will read back. Nothing in here deletes anything.
@@ -30,8 +44,11 @@ public sealed class LeavingSoonDeleteQueue : ILeavingSoonSchedule
     /// </summary>
     public const int MaxKept = 1000;
 
+    /// <summary>What a scheduled request says once its date was found only in the backup copy.</summary>
+    public const string RecoveredError = "Restored from a backup copy, so this delete was stopped. Ask again if the title should still be deleted.";
+
     private readonly string _folder;
-    private readonly IStateFile _files;
+    private readonly ILeavingSoonRequestFile _files;
     private readonly Action<string> _warn;
     private readonly Func<DateTime> _utcNow;
     private readonly object _gate = new object();
@@ -40,7 +57,7 @@ public sealed class LeavingSoonDeleteQueue : ILeavingSoonSchedule
     // Set while the file is there but can't be read. Nothing is saved then, or the requests in it would be lost.
     private bool _unreadable;
 
-    public LeavingSoonDeleteQueue(string folder, IStateFile files, Action<string> warn, Func<DateTime>? utcNow = null)
+    public LeavingSoonDeleteQueue(string folder, ILeavingSoonRequestFile files, Action<string> warn, Func<DateTime>? utcNow = null)
     {
         _folder = folder;
         _files = files;
@@ -424,12 +441,18 @@ public sealed class LeavingSoonDeleteQueue : ILeavingSoonSchedule
 
         var path = Path.Combine(_folder, FileName);
         LeavingSoonRequestFile? saved = null;
+        var recovered = false;
         string? error = null;
         try
         {
-            saved = _files.Read(path, text => JsonSerializer.Deserialize<LeavingSoonRequestFile>(text));
+            saved = ReadCopy(path);
+            if (saved == null)
+            {
+                saved = ReadCopy(path + ".bak");
+                recovered = saved != null;
+            }
 
-            // The server's reader answers null both for a file that is missing and for one it can't read.
+            // A copy that is missing and one that is invalid both read as null.
             if (saved == null && (File.Exists(path) || File.Exists(path + ".bak")))
             {
                 error = "the file is there but can't be read";
@@ -458,6 +481,34 @@ public sealed class LeavingSoonDeleteQueue : ILeavingSoonSchedule
             request.DeleteAt = request.DeleteAt is { } at ? LeavingSoonClock.Utc(at) ?? at : null;
         }
 
+        if (recovered)
+        {
+            StopRecoveredDeletes(_requests);
+        }
+
         return _requests;
+    }
+
+    private LeavingSoonRequestFile? ReadCopy(string path) =>
+        _files.ReadExact(path, text => JsonSerializer.Deserialize<LeavingSoonRequestFile>(text));
+
+    // The backup is one write old: a delete it has as scheduled may since have been cancelled, moved
+    // or tried. None of them runs until a user asks again and an admin approves it.
+    private void StopRecoveredDeletes(List<LeavingSoonDeleteRequest> requests)
+    {
+        var stopped = 0;
+        foreach (var request in requests.Where(r => r.Status == LeavingSoonRequestStatus.Scheduled))
+        {
+            request.Status = LeavingSoonRequestStatus.Failed;
+            request.Result = null;
+            request.Error = RecoveredError;
+            stopped++;
+        }
+
+        _warn("the deletion requests were restored from their backup copy, and " + stopped + " scheduled deletes were stopped");
+
+        // Saved so the file is whole again. If that fails, the next start reads the backup and
+        // stops them again.
+        TrySave(requests, () => { });
     }
 }

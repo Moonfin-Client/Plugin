@@ -123,6 +123,66 @@ public sealed class LeavingSoonDeleteTests : IDisposable
         Assert.Equal(2, restarted.List(null).Count);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACancelledDeleteDoesNotComeBackFromTheBackup(bool lost)
+    {
+        var queue = Queue();
+        var id = queue.Submit("a", "Heat", 1995, "Movie", "u1", "sam", "r").Outcome.Request!.Id;
+        queue.Approve(id, Now.AddDays(7), "admin");
+        queue.Cancel(id, "admin");
+
+        // The backup still has the request scheduled.
+        var path = Path.Combine(_folder, LeavingSoonDeleteQueue.FileName);
+        if (lost) _files.Lose(path); else _files.Corrupt(path);
+        var restarted = Queue();
+
+        Assert.Empty(restarted.DueIds(Now.AddDays(8)));
+        Assert.Empty(restarted.Scheduled());
+        Assert.False(restarted.Claim(id, Now.AddDays(8)));
+        var request = restarted.Get(id)!;
+        Assert.Equal((LeavingSoonRequestStatus.Failed, LeavingSoonDeleteQueue.RecoveredError), (request.Status, request.Error));
+        Assert.Contains(_warnings, w => w.Contains("1 scheduled deletes were stopped"));
+
+        // The stop is saved, so it holds after another restart.
+        Assert.Empty(Queue().DueIds(Now.AddDays(8)));
+    }
+
+    [Fact]
+    public void AnInterruptedDeleteIsNotTriedAgainFromTheBackup()
+    {
+        var queue = Queue();
+        var id = queue.Submit("a", "Heat", 1995, "Movie", "u1", "sam", "r").Outcome.Request!.Id;
+        queue.Approve(id, Now, "admin");
+        Assert.True(queue.Claim(id, Now));
+
+        _files.Corrupt(Path.Combine(_folder, LeavingSoonDeleteQueue.FileName));
+
+        Assert.Empty(Queue().DueIds(Now.AddDays(1)));
+    }
+
+    [Fact]
+    public void ARecoveredDeleteStaysStoppedWhileItCannotBeSaved()
+    {
+        var queue = Queue();
+        var id = queue.Submit("a", "Heat", 1995, "Movie", "u1", "sam", "r").Outcome.Request!.Id;
+        queue.Approve(id, Now.AddDays(7), "admin");
+        queue.Cancel(id, "admin");
+        _files.Corrupt(Path.Combine(_folder, LeavingSoonDeleteQueue.FileName));
+
+        _files.FailWrites = true;
+        Assert.Empty(Queue().DueIds(Now.AddDays(8)));
+        var restarted = Queue();
+        Assert.Empty(restarted.DueIds(Now.AddDays(8)));
+
+        // A user can ask again, and an admin's new approval runs as usual.
+        _files.FailWrites = false;
+        var again = restarted.Submit("a", "Heat", 1995, "Movie", "u1", "sam", "r").Outcome.Request!.Id;
+        restarted.Approve(again, Now.AddDays(9), "admin");
+        Assert.Equal(again, Assert.Single(Queue().DueIds(Now.AddDays(10))));
+    }
+
     [Fact]
     public void AChangeThatCouldNotBeSavedIsUndone()
     {
