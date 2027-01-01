@@ -319,7 +319,7 @@ public class MoonfinWebController : ControllerBase
         return builder.Uri.GetLeftPart(UriPartial.Path).TrimEnd('/');
     }
 
-    private string ResolveWebRoot()
+    internal static string ResolveWebRoot()
     {
         var overridePath = NormalizeOptionalText(Environment.GetEnvironmentVariable("MOONFIN_WEB_ROOT"));
         if (!string.IsNullOrWhiteSpace(overridePath) && Directory.Exists(overridePath))
@@ -327,7 +327,7 @@ public class MoonfinWebController : ControllerBase
             return Path.GetFullPath(overridePath);
         }
 
-        var assemblyDir = Path.GetDirectoryName(_assembly.Location);
+        var assemblyDir = Path.GetDirectoryName(typeof(MoonfinWebController).Assembly.Location);
         if (!string.IsNullOrWhiteSpace(assemblyDir))
         {
             var localFrontend = Path.Combine(assemblyDir, "frontend");
@@ -359,6 +359,13 @@ public class MoonfinWebController : ControllerBase
         }
 
         return string.Empty;
+    }
+
+    /// <summary>Whether this server has the web app to send a browser to.</summary>
+    internal static bool HasWebApp()
+    {
+        var webRoot = ResolveWebRoot();
+        return !string.IsNullOrWhiteSpace(webRoot) && System.IO.File.Exists(Path.Combine(webRoot, "index.html"));
     }
 
     /// <summary>
