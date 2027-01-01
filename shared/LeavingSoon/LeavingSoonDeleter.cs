@@ -36,7 +36,7 @@ public sealed class LeavingSoonDeleteRun
 
     public int Failed { get; set; }
 
-    /// <summary>Requests the run looked at, which is what the cap counts.</summary>
+    /// <summary>Requests the run looked at. The cap counts these when it deletes.</summary>
     public int Handled { get; set; }
 
     /// <summary>True when an error ended the run early.</summary>
@@ -50,7 +50,7 @@ public sealed class LeavingSoonDeleteRun
 /// </summary>
 public sealed class LeavingSoonDeleter
 {
-    /// <summary>The most requests one run handles. The rest wait for the next run.</summary>
+    /// <summary>The most requests one run deletes. The rest wait for the next run. A dry run has no cap.</summary>
     public const int MaxPerRun = 10;
 
     private readonly LeavingSoonDeleteQueue _queue;
@@ -85,18 +85,15 @@ public sealed class LeavingSoonDeleter
 
         foreach (var id in _queue.DueIds(_utcNow()))
         {
-            if (run.Handled >= MaxPerRun)
-            {
-                break;
-            }
-
             cancellationToken.ThrowIfCancellationRequested();
 
             // Everything is looked at again here, since the admin may have changed it since the list was made.
             var current = settings();
             var now = _utcNow();
             var request = _queue.Get(id);
-            if (!current.DeleteEnabled)
+            // The cap limits deletes. A dry run lists every due request, or the later ones would
+            // first be seen when they are deleted.
+            if (!current.DeleteEnabled || (!current.DryRun && run.Handled >= MaxPerRun))
             {
                 break;
             }

@@ -642,6 +642,32 @@ public sealed class LeavingSoonDeleteTests : IDisposable
     }
 
     [Fact]
+    public void ADryRunListsEveryDueRequestAndTheDeleteStaysCapped()
+    {
+        var (queue, ids) = Scheduled(Enumerable.Range(0, 12).Select(i => ("t" + i.ToString("00"), -12 + i)).ToArray());
+
+        var preview = Deleter(queue).Run(() => Switches(deleteEnabled: true, dryRun: true), CancellationToken.None);
+
+        Assert.Equal(12, preview.WouldDelete);
+        Assert.All(ids.Values, id => Assert.NotNull(queue.Get(id)!.Result));
+        Assert.Empty(_library.Attempted);
+
+        var live = Deleter(queue).Run(() => Switches(deleteEnabled: true, dryRun: false), CancellationToken.None);
+        Assert.Equal(LeavingSoonDeleter.MaxPerRun, live.Deleted);
+    }
+
+    [Fact]
+    public void SwitchingDryRunOffDuringARunKeepsTheCap()
+    {
+        var (queue, _) = Scheduled(Enumerable.Range(0, 14).Select(i => ("t" + i.ToString("00"), -14 + i)).ToArray());
+        var asked = 0;
+
+        Deleter(queue).Run(() => Switches(deleteEnabled: true, dryRun: asked++ < 13), CancellationToken.None);
+
+        Assert.Empty(_library.Attempted);
+    }
+
+    [Fact]
     public void ARealRunDeletesOnlyScheduledTitlesWhoseDateCame()
     {
         var (queue, ids) = Scheduled(("due", -1), ("later", 3));
