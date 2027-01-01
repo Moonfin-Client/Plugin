@@ -225,20 +225,13 @@ namespace Emby.Plugins.Moonfin.Api
             }
 
             // A user with a parental limit gets Seerr held to it: lists lose the titles above it,
-            // a details page above it is refused, and so is a request for one. Everyone else, and
+            // a details page above it is refused, and so are its seasons and a request for one. Everyone else, and
             // every other call, is passed through as it was.
             var verdict = SeerrParentalFilter.IsJudged(method.Method, path) ? await VerdictFor(user!).ConfigureAwait(false) : null;
             if (verdict != null && method == HttpMethod.Post && SeerrParentalFilter.IsRequestPath(path))
             {
                 var target = SeerrParentalFilter.RequestTarget(body);
                 if (target == null || !await verdict(target.Value.MediaType, target.Value.TmdbId).ConfigureAwait(false))
-                { Request.Response.StatusCode = 403; return new { message = AboveLimit }; }
-            }
-
-            if (verdict != null && method == HttpMethod.Get && SeerrParentalFilter.IsSeasonPath(path))
-            {
-                var showId = SeerrParentalFilter.SeasonShowId(path);
-                if (showId == null || !await verdict("tv", showId.Value).ConfigureAwait(false))
                 { Request.Response.StatusCode = 403; return new { message = AboveLimit }; }
             }
 
@@ -251,6 +244,13 @@ namespace Emby.Plugins.Moonfin.Api
                 {
                     var tmdbId = SeerrParentalFilter.DetailsTmdbId(result.Body);
                     if (tmdbId == null || !await verdict(mediaType, tmdbId.Value).ConfigureAwait(false))
+                    { Request.Response.StatusCode = 403; return new { message = AboveLimit }; }
+                }
+
+                if (SeerrParentalFilter.IsSeasonPath(path))
+                {
+                    var showId = SeerrParentalFilter.SeasonShowId(path);
+                    if (showId == null || !await verdict("tv", showId.Value).ConfigureAwait(false))
                     { Request.Response.StatusCode = 403; return new { message = AboveLimit }; }
                 }
 

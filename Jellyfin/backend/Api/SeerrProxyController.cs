@@ -534,7 +534,7 @@ public class SeerrProxyController : ControllerBase
         }
 
         // A user with a parental limit gets Seerr held to it: lists lose the titles above it,
-        // a details page above it is refused, and so is a request for one. Everyone else, and
+        // a details page above it is refused, and so are its seasons and a request for one. Everyone else, and
         // every other call, is passed through as it was.
         var verdict = SeerrParentalFilter.IsJudged(method.Method, path)
             ? await _ratings.SeerrVerdictForAsync(_ratingLimits, _settings, userId.Value, HttpContext.RequestAborted).ConfigureAwait(false)
@@ -543,15 +543,6 @@ public class SeerrProxyController : ControllerBase
         {
             var target = SeerrParentalFilter.RequestTarget(body);
             if (target == null || !await verdict(target.Value.MediaType, target.Value.TmdbId).ConfigureAwait(false))
-            {
-                return StatusCode(StatusCodes.Status403Forbidden, new { message = AboveLimit });
-            }
-        }
-
-        if (verdict != null && method == HttpMethod.Get && SeerrParentalFilter.IsSeasonPath(path))
-        {
-            var showId = SeerrParentalFilter.SeasonShowId(path);
-            if (showId == null || !await verdict("tv", showId.Value).ConfigureAwait(false))
             {
                 return StatusCode(StatusCodes.Status403Forbidden, new { message = AboveLimit });
             }
@@ -577,6 +568,15 @@ public class SeerrProxyController : ControllerBase
             {
                 var tmdbId = SeerrParentalFilter.DetailsTmdbId(result.Body);
                 if (tmdbId == null || !await verdict(mediaType, tmdbId.Value).ConfigureAwait(false))
+                {
+                    return StatusCode(StatusCodes.Status403Forbidden, new { message = AboveLimit });
+                }
+            }
+
+            if (SeerrParentalFilter.IsSeasonPath(path))
+            {
+                var showId = SeerrParentalFilter.SeasonShowId(path);
+                if (showId == null || !await verdict("tv", showId.Value).ConfigureAwait(false))
                 {
                     return StatusCode(StatusCodes.Status403Forbidden, new { message = AboveLimit });
                 }
