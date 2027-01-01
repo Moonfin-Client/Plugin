@@ -33,6 +33,9 @@ public static class SeerrParentalFilter
 
     private static readonly Regex DetailsPath = new Regex(@"^(movie|tv)/(tvdb/)?[^/]+$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+    // A season answer carries the season's own id, so the show is read from the path.
+    private static readonly Regex SeasonPath = new Regex(@"^tv/([^/]+)/season/[^/]+$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
     // A collection's parts are movies by contract, and Seerr does not promise the mediaType
     // field on each of them.
     private static readonly Regex CollectionPath = new Regex(@"^collection/[^/]+$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -81,6 +84,22 @@ public static class SeerrParentalFilter
         return match.Success ? match.Groups[1].Value.ToLowerInvariant() : null;
     }
 
+    /// <summary>Whether a GET on this path answers with a season of a show and its episodes.</summary>
+    public static bool IsSeasonPath(string? path) => SeasonPath.IsMatch(Normalize(path));
+
+    /// <summary>
+    /// The TMDB id of the show a season path names, or null when it is not written as plain
+    /// digits. Seerr would still read 0x226 or 5.5e2, so the proxy refuses a null.
+    /// </summary>
+    public static long? SeasonShowId(string? path)
+    {
+        var match = SeasonPath.Match(Normalize(path));
+        return match.Success
+            && long.TryParse(match.Groups[1].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id)
+            ? id
+            : (long?)null;
+    }
+
     /// <summary>Whether a POST on this path names a title to request or to watch.</summary>
     public static bool IsRequestPath(string? path)
     {
@@ -89,8 +108,8 @@ public static class SeerrParentalFilter
     }
 
     /// <summary>
-    /// Whether a call on this method and path is one the limit applies to: a GET of a list or
-    /// of a details page, or a POST that names a title. The proxy resolves a user's limit for
+    /// Whether a call on this method and path is one the limit applies to: a GET of a list, of
+    /// a details page or of a season, or a POST that names a title. The proxy resolves a user's limit for
     /// these calls only.
     /// </summary>
     public static bool IsJudged(string? method, string? path)
@@ -101,7 +120,7 @@ public static class SeerrParentalFilter
             return IsRequestPath(path);
         }
 
-        return m == "GET" && (IsListPath(path) || DetailsMediaType(path) != null);
+        return m == "GET" && (IsListPath(path) || DetailsMediaType(path) != null || IsSeasonPath(path));
     }
 
     /// <summary>

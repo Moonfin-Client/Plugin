@@ -235,6 +235,13 @@ namespace Emby.Plugins.Moonfin.Api
                 { Request.Response.StatusCode = 403; return new { message = AboveLimit }; }
             }
 
+            if (verdict != null && method == HttpMethod.Get && SeerrParentalFilter.IsSeasonPath(path))
+            {
+                var showId = SeerrParentalFilter.SeasonShowId(path);
+                if (showId == null || !await verdict("tv", showId.Value).ConfigureAwait(false))
+                { Request.Response.StatusCode = 403; return new { message = AboveLimit }; }
+            }
+
             var result = await Session.ProxyRequestAsync(userId.Value, method, path ?? string.Empty, Http.QueryString(Request), body, contentType).ConfigureAwait(false);
 
             if (verdict != null && method == HttpMethod.Get && result.StatusCode == 200 && result.Body != null && IsJson(result.ContentType))

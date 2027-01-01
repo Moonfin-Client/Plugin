@@ -548,6 +548,15 @@ public class SeerrProxyController : ControllerBase
             }
         }
 
+        if (verdict != null && method == HttpMethod.Get && SeerrParentalFilter.IsSeasonPath(path))
+        {
+            var showId = SeerrParentalFilter.SeasonShowId(path);
+            if (showId == null || !await verdict("tv", showId.Value).ConfigureAwait(false))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = AboveLimit });
+            }
+        }
+
         var result = await _sessionService.ProxyRequestAsync(
             userId.Value,
             method,

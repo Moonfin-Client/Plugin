@@ -162,6 +162,7 @@ public sealed class SeerrParentalFilterTests
     [InlineData("GET", "discover/trending", true)]
     [InlineData("GET", "movie/7340", true)]
     [InlineData("GET", "tv/tvdb/81189", true)]
+    [InlineData("GET", "tv/30/season/1", true)]
     [InlineData("POST", "request", true)]
     [InlineData("POST", "watchlist", true)]
     [InlineData("GET", "settings/public", false)]
@@ -177,11 +178,24 @@ public sealed class SeerrParentalFilterTests
     [Theory]
     [InlineData("movie/0x226")]
     [InlineData("tv/5.5e2")]
+    [InlineData("tv/5.5e2/season/1")]
     [InlineData("movie/0x226/similar")]
     [InlineData("collection/0xA")]
     public void AnIdSeerrWouldStillReadIsJudged(string path)
     {
         Assert.True(SeerrParentalFilter.IsJudged("GET", path));
+    }
+
+    [Theory]
+    [InlineData("tv/30/season/1", 30L)]
+    [InlineData("/tv/30/season/0?language=en", 30L)]
+    [InlineData("TV/30/Season/1", 30L)]
+    [InlineData("tv/0x1E/season/1", null)]
+    [InlineData("tv/3e1/season/1", null)]
+    [InlineData("tv/30", null)]
+    public void ASeasonIsJudgedByTheShowInItsPath(string path, long? showId)
+    {
+        Assert.Equal(showId, SeerrParentalFilter.SeasonShowId(path));
     }
 
     [Theory]
