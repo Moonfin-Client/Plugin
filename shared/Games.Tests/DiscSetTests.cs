@@ -80,6 +80,25 @@ public sealed class DiscSetTests : IDisposable
     }
 
     [Fact]
+    public void ForCueSheet_NamesEachTrackAsTheSheetSpellsIt()
+    {
+        var cue = Write("Game.cue",
+            "FILE \"GAME (Track 1).BIN\" BINARY\n  TRACK 01 MODE2/2352\n" +
+            "FILE \"Game (Track 2).bin\" BINARY\n  TRACK 02 AUDIO\n");
+        Write("Game (Track 1).bin", "one");
+        Write("Game (Track 2).bin", "two");
+
+        var discSet = DiscSet.ForCueSheet(cue)!;
+        var bytes = WriteToForwardOnlyStream(discSet);
+
+        Assert.Equal(discSet.Length, bytes.Length);
+        using var zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
+        Assert.Equal(new[] { "Game.cue", "GAME (Track 1).BIN", "Game (Track 2).bin" }, zip.Entries.Select(e => e.FullName));
+        Assert.Equal("one", ReadText(zip.GetEntry("GAME (Track 1).BIN")!));
+        Assert.Equal("two", ReadText(zip.GetEntry("Game (Track 2).bin")!));
+    }
+
+    [Fact]
     public void ForSevenZip_FlattensEveryFile_AndWritesExactlyItsLength()
     {
         var archive = Path.Combine(_root, "Game.7z");

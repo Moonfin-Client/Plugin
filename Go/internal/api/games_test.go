@@ -186,16 +186,21 @@ func TestCueSheetsListTheirTracks(t *testing.T) {
 		}
 	}
 
+	entries := discEntries(filepath.Join(dir, "Game.cue"))
 	var buf bytes.Buffer
-	if err := writeStoredZip(&buf, discEntries(files)); err != nil {
+	if err := writeStoredZip(&buf, entries); err != nil {
 		t.Fatal(err)
 	}
-	if int64(buf.Len()) != storedZipLength(discEntries(files)) {
-		t.Fatalf("disc zip is %d bytes, promised %d", buf.Len(), storedZipLength(discEntries(files)))
+	if int64(buf.Len()) != storedZipLength(entries) {
+		t.Fatalf("disc zip is %d bytes, promised %d", buf.Len(), storedZipLength(entries))
 	}
 	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
 	if err != nil {
 		t.Fatal(err)
+	}
+	entryNames := []string{"Game.cue", "game (track 1).BIN", "Game (Track 2).bin"}
+	if len(zr.File) != len(entryNames) {
+		t.Fatalf("disc zip holds %d entries, want %d", len(zr.File), len(entryNames))
 	}
 	for i, f := range zr.File {
 		b, _ := os.ReadFile(files[i])
@@ -204,8 +209,8 @@ func TestCueSheetsListTheirTracks(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, err := io.ReadAll(rc)
-		if err != nil || f.Name != filepath.Base(files[i]) || !bytes.Equal(got, b) {
-			t.Fatalf("entry %s doesn't match %s: %v", f.Name, files[i], err)
+		if err != nil || f.Name != entryNames[i] || !bytes.Equal(got, b) {
+			t.Fatalf("entry %s doesn't match %s: %v", f.Name, entryNames[i], err)
 		}
 	}
 }
@@ -342,7 +347,7 @@ func TestFolderGameLibraryServesTheAppsScreens(t *testing.T) {
 	cue := gameToken(files["cue"])
 	_, disc := getJSON[M](t, s, userMain, "/Moonfin/Games/section-7/Games/"+cue, nil)
 	bios, _ := disc["bios"].([]any)
-	if disc["fileName"] != "Loose Game.zip" || disc["sizeBytes"] != float64(storedZipLength(discEntries(cueSetFiles(files["cue"])))) || len(bios) != 1 || bios[0].(map[string]any)["fileName"] != "scph5501.bin" {
+	if disc["fileName"] != "Loose Game.zip" || disc["sizeBytes"] != float64(storedZipLength(discEntries(files["cue"]))) || len(bios) != 1 || bios[0].(map[string]any)["fileName"] != "scph5501.bin" {
 		t.Fatalf("disc detail = %v", disc)
 	}
 	b := readAll(t, serve(context.Background(), s, userMain, "GET", "/Moonfin/Games/section-7/Rom/"+cue, "", nil))

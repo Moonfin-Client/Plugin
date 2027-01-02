@@ -474,7 +474,7 @@ func folderDetail(gameID string, f libraryFile) M {
 	// The ROM route sends a loose disc or a PlayStation .7z as one zip and
 	// unpacks other archives, so the detail names what the app will get.
 	if isCueSheet(f.path) {
-		if n := storedZipLength(discEntries(cueSetFiles(f.path))); n >= 0 {
+		if n := storedZipLength(discEntries(f.path)); n >= 0 {
 			name, size = strings.TrimSuffix(name, filepath.Ext(name))+".zip", n
 		}
 	} else if repackForCore(core, f.path) {
@@ -548,7 +548,7 @@ func (g *games) handleRom(w http.ResponseWriter, r *http.Request) {
 	core := f.core()
 	switch {
 	case isCueSheet(f.path):
-		serveStoredZip(w, r, discEntries(cueSetFiles(f.path)))
+		serveStoredZip(w, r, discEntries(f.path))
 	case repackForCore(core, f.path):
 		entries, done, err := readArchive(f.path)
 		if err != nil {
