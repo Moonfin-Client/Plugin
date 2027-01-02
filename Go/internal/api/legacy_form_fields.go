@@ -195,6 +195,7 @@ var formFields = []formField{
 	{Entry: "defaultsLibraries", Field: "showMediaDetailsOnLibraryPage", Key: "showMediaDetailsOnLibraryPage", Defaults: true, Kind: kindTribool},
 	{Entry: "defaultsLibraries", Field: "libraryOriginalTitleMode", Key: "libraryOriginalTitleMode", Defaults: true, Kind: kindString},
 	{Entry: "defaultsLibraries", Field: "useDetailedSubHeadings", Key: "useDetailedSubHeadings", Defaults: true, Kind: kindTribool},
+	{Entry: "defaultsLibraries", Field: "showAlphabeticalFilters", Key: "showAlphabeticalFilters", Defaults: true, Kind: kindTribool},
 	{Entry: "defaultsLibraries", Field: "hideBackdropsInLibraries", Key: "hideBackdropsInLibraries", Defaults: true, Kind: kindTribool},
 	{Entry: "defaultsLibraries", Field: "libraryPosterSize", Key: "libraryPosterSize", Defaults: true, Kind: kindString},
 	{Entry: "defaultsLibraries", Field: "playlistPosterSize", Key: "playlistPosterSize", Defaults: true, Kind: kindString},

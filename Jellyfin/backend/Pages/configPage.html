@@ -4719,6 +4719,14 @@
                                 </select>
                             </div>
                             <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultShowAlphabeticalFilters">Show Alphabetical Filters</label>
+                                <select id="DefaultShowAlphabeticalFilters" is="emby-select">
+                                    <option value="">Not set (user decides)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="DefaultHideBackdropsInLibraries">Hide Backdrops in Libraries</label>
                                 <select id="DefaultHideBackdropsInLibraries" is="emby-select">
                                     <option value="">Not set (user decides)</option>
@@ -13312,6 +13320,7 @@
                     setNullableBoolSelect('#DefaultShowMediaDetailsOnLibraryPage', defaults.showMediaDetailsOnLibraryPage);
                     setNullableBoolSelect('#DefaultLibraryCardTitles', defaults.libraryCardTitles);
                     setNullableBoolSelect('#DefaultUseDetailedSubHeadings', defaults.useDetailedSubHeadings);
+                    setNullableBoolSelect('#DefaultShowAlphabeticalFilters', defaults.showAlphabeticalFilters);
                     setNullableBoolSelect('#DefaultHideBackdropsInLibraries', defaults.hideBackdropsInLibraries);
                     setNullableBoolSelect('#DefaultHideLibraryWatchProgress', defaults.hideLibraryWatchProgress);
                     setNullableBoolSelect('#DefaultHideLibraryUnwatchedCount', defaults.hideLibraryUnwatchedCount);
@@ -14632,6 +14641,7 @@
                     ds.showMediaDetailsOnLibraryPage = getNullableBoolSelect('#DefaultShowMediaDetailsOnLibraryPage');
                     ds.libraryCardTitles = getNullableBoolSelect('#DefaultLibraryCardTitles');
                     ds.useDetailedSubHeadings = getNullableBoolSelect('#DefaultUseDetailedSubHeadings');
+                    ds.showAlphabeticalFilters = getNullableBoolSelect('#DefaultShowAlphabeticalFilters');
                     ds.hideBackdropsInLibraries = getNullableBoolSelect('#DefaultHideBackdropsInLibraries');
                     ds.hideLibraryWatchProgress = getNullableBoolSelect('#DefaultHideLibraryWatchProgress');
                     ds.hideLibraryUnwatchedCount = getNullableBoolSelect('#DefaultHideLibraryUnwatchedCount');
