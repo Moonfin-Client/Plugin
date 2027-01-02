@@ -268,17 +268,22 @@ const maxCueBytes = 64 << 10
 // cueSetFiles is a cue sheet followed by the tracks it lists, all from its
 // own folder, or nil when a track is missing or the sheet lists none.
 func cueSetFiles(cuePath string) []string {
+	files, _ := cueSet(cuePath)
+	return files
+}
+
+func cueSet(cuePath string) (files, names []string) {
 	info, err := os.Stat(cuePath)
 	if err != nil || info.Size() > maxCueBytes {
-		return nil
+		return nil, nil
 	}
 	f, err := os.Open(cuePath)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	defer f.Close()
 	_, folderFiles := dirEntries(filepath.Dir(cuePath))
-	out := []string{cuePath}
+	files, names = []string{cuePath}, []string{filepath.Base(cuePath)}
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		name := cueTrackName(sc.Text())
@@ -287,16 +292,16 @@ func cueSetFiles(cuePath string) []string {
 		}
 		track := findInFolder(folderFiles, name)
 		if track == "" {
-			return nil
+			return nil, nil
 		}
-		if !slices.Contains(out, track) {
-			out = append(out, track)
+		if !slices.Contains(files, track) {
+			files, names = append(files, track), append(names, name)
 		}
 	}
-	if len(out) < 2 {
-		return nil
+	if len(files) < 2 {
+		return nil, nil
 	}
-	return out
+	return files, names
 }
 
 // cueTrackName reads the file a line names, from FILE "name.bin" BINARY or an
@@ -374,10 +379,11 @@ func readArchive(archive string) (entries []archiveEntry, done func() error, err
 
 // discEntries is a loose disc set as archive entries, so it goes out the same
 // way a repacked .7z does.
-func discEntries(files []string) []archiveEntry {
+func discEntries(cuePath string) []archiveEntry {
+	files, names := cueSet(cuePath)
 	out := make([]archiveEntry, 0, len(files))
-	for _, f := range files {
-		out = append(out, archiveEntry{name: f, size: uint64(fileSize(f)), open: func() (io.ReadCloser, error) { return os.Open(f) }})
+	for i, f := range files {
+		out = append(out, archiveEntry{name: names[i], size: uint64(fileSize(f)), open: func() (io.ReadCloser, error) { return os.Open(f) }})
 	}
 	return out
 }
