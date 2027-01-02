@@ -3706,6 +3706,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         setNullableBoolSelect(view, '#DefaultShowMediaDetailsOnLibraryPage', defaults.showMediaDetailsOnLibraryPage);
         setNullableBoolSelect(view, '#DefaultLibraryCardTitles', defaults.libraryCardTitles);
         setNullableBoolSelect(view, '#DefaultUseDetailedSubHeadings', defaults.useDetailedSubHeadings);
+        setNullableBoolSelect(view, '#DefaultShowAlphabeticalFilters', defaults.showAlphabeticalFilters);
         setNullableBoolSelect(view, '#DefaultHideBackdropsInLibraries', defaults.hideBackdropsInLibraries);
         setNullableBoolSelect(view, '#DefaultHideLibraryWatchProgress', defaults.hideLibraryWatchProgress);
         setNullableBoolSelect(view, '#DefaultHideLibraryUnwatchedCount', defaults.hideLibraryUnwatchedCount);
@@ -4181,6 +4182,7 @@ define(['baseView', 'loading', 'emby-input', 'emby-button', 'emby-checkbox', 'em
         d.showMediaDetailsOnLibraryPage = getNullableBoolSelect(view, '#DefaultShowMediaDetailsOnLibraryPage');
         d.libraryCardTitles = getNullableBoolSelect(view, '#DefaultLibraryCardTitles');
         d.useDetailedSubHeadings = getNullableBoolSelect(view, '#DefaultUseDetailedSubHeadings');
+        d.showAlphabeticalFilters = getNullableBoolSelect(view, '#DefaultShowAlphabeticalFilters');
         d.hideBackdropsInLibraries = getNullableBoolSelect(view, '#DefaultHideBackdropsInLibraries');
         d.hideLibraryWatchProgress = getNullableBoolSelect(view, '#DefaultHideLibraryWatchProgress');
         d.hideLibraryUnwatchedCount = getNullableBoolSelect(view, '#DefaultHideLibraryUnwatchedCount');

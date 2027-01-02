@@ -60,6 +60,7 @@ namespace Emby.Plugins.Moonfin.Models
         [JsonPropertyName("mergeLibrariesByType")] public bool? MergeLibrariesByType { get; set; }
         [JsonPropertyName("enableFolderView")] public bool? EnableFolderView { get; set; }
         [JsonPropertyName("useDetailedSubHeadings")] public bool? UseDetailedSubHeadings { get; set; }
+        [JsonPropertyName("showAlphabeticalFilters")] public bool? ShowAlphabeticalFilters { get; set; }
         [JsonPropertyName("confirmExit")] public bool? ConfirmExit { get; set; }
         [JsonPropertyName("mediaBarMode")] public string? MediaBarMode { get; set; }
         [JsonPropertyName("mediaBarItemCount")] public int? MediaBarItemCount { get; set; }

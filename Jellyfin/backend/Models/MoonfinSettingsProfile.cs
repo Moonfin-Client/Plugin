@@ -188,6 +188,9 @@ public class MoonfinSettingsProfile
     [JsonPropertyName("showLibrariesIndividually")]
     public bool? ShowLibrariesIndividually { get; set; }
 
+    [JsonPropertyName("showAlphabeticalFilters")]
+    public bool? ShowAlphabeticalFilters { get; set; }
+
     [JsonPropertyName("shuffleContentType")]
     public string? ShuffleContentType { get; set; }
 
