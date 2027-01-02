@@ -277,7 +277,7 @@ func cueSetFiles(cuePath string) []string {
 		return nil
 	}
 	defer f.Close()
-	folder := filepath.Dir(cuePath)
+	_, folderFiles := dirEntries(filepath.Dir(cuePath))
 	out := []string{cuePath}
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
@@ -285,7 +285,7 @@ func cueSetFiles(cuePath string) []string {
 		if name == "" {
 			continue
 		}
-		track := findInFolder(folder, name)
+		track := findInFolder(folderFiles, name)
 		if track == "" {
 			return nil
 		}
@@ -321,21 +321,21 @@ func cueTrackName(line string) string {
 
 // findInFolder matches a bare name without case, since sheets written on
 // Windows often disagree with the disk about it.
-func findInFolder(folder, name string) string {
+func findInFolder(folderFiles []string, name string) string {
 	if strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
 		return ""
 	}
-	exact := filepath.Join(folder, name)
-	if info, err := os.Stat(exact); err == nil && info.Mode().IsRegular() {
-		return exact
-	}
-	_, files := dirEntries(folder)
-	for _, f := range files {
-		if strings.EqualFold(filepath.Base(f), name) {
+	caseless := ""
+	for _, f := range folderFiles {
+		base := filepath.Base(f)
+		if base == name {
 			return f
 		}
+		if caseless == "" && strings.EqualFold(base, name) {
+			caseless = f
+		}
 	}
-	return ""
+	return caseless
 }
 
 // archiveEntry is one file in a .zip, a .7z or a loose disc set.

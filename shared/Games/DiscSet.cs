@@ -117,6 +117,7 @@ public sealed class DiscSet
             return null;
         }
 
+        var folderFiles = Directory.GetFiles(sheet.DirectoryName);
         var files = new List<string> { sheet.FullName };
         foreach (var line in File.ReadLines(sheet.FullName))
         {
@@ -126,7 +127,7 @@ public sealed class DiscSet
                 continue;
             }
 
-            var track = FindInFolder(sheet.DirectoryName, name);
+            var track = FindInFolder(folderFiles, name);
             if (track == null)
             {
                 return null;
@@ -169,21 +170,15 @@ public sealed class DiscSet
 
     // A track has to be a bare name in the sheet's own folder. It's matched without case, since
     // sheets written on Windows often disagree with the disk about it.
-    private static string? FindInFolder(string folder, string name)
+    private static string? FindInFolder(string[] folderFiles, string name)
     {
         if (name.Contains('\\') || Path.GetFileName(name) != name || name is "." or "..")
         {
             return null;
         }
 
-        var exact = Path.Combine(folder, name);
-        if (File.Exists(exact))
-        {
-            return exact;
-        }
-
-        return Directory.EnumerateFiles(folder)
-            .FirstOrDefault(file => string.Equals(Path.GetFileName(file), name, StringComparison.OrdinalIgnoreCase));
+        return folderFiles.FirstOrDefault(file => string.Equals(Path.GetFileName(file), name, StringComparison.Ordinal))
+            ?? folderFiles.FirstOrDefault(file => string.Equals(Path.GetFileName(file), name, StringComparison.OrdinalIgnoreCase));
     }
 
     // Writes an uncompressed zip in one pass. Each entry's CRC follows its data in a descriptor,
